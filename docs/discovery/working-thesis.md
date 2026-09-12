@@ -16,7 +16,13 @@ The jobs that currently hurt, in his order:
 4. Keep filenames consistent
 5. Build setlists that work live
 
-That is a pipeline, not a booth app. Acquisition and file honesty are ahead of performance features until he says otherwise.
+That is a pipeline, not a booth app. The confirmed path is:
+
+**SoundCloud / Beatport → metadata + art → filename → processed → move → duplicate record → Rekordbox (analyze, grid, cues, playlists).**
+
+Rekordbox owns performance prep. Muse's first home is the work that must be true *before* import, plus the ledger that says "I already have this."
+
+Duplicates: same track in `wav`, `mp3`, or `m4a` is allowed. Same track in the same format is not.
 
 ## What that is trying to say
 
@@ -87,18 +93,18 @@ You keep the better encode, Muse moves the cues and playlist membership to it, a
 
 You audition the rest in a listening view that does not look like a booth. One track gets a note: "late-night closer, 4am, don't play early." Another gets an energy and a mix-name you actually trust.
 
-You drop three tracks into a crate for Thursday. Muse can export that crate to Rekordbox later. You do not open Rekordbox today.
+You drop three tracks into a crate for Thursday. They are now eligible for Rekordbox, where grids and cues still happen.
 
-That scene is a thought exercise, not a commitment. If it feels wrong, the thesis is wrong.
+That scene is a thought exercise, not a commitment. If it feels wrong, the thesis is wrong. The current evidence says Rekordbox stays in the week; Muse should not pretend the booth work disappears.
 
 ## First-slice candidates (not a roadmap yet)
 
 When we are ready to prototype, the useful slices now look more like this — still not a roadmap:
 
-1. **Quality intake.** Get a file, judge whether it is good enough to keep, quarantine it.
-2. **Inbox → identity → commit.** Accurate album/metadata, then a filename and folder policy.
-3. **Set construction.** Playlists that are written for a room, not a shuffle.
-4. **Library health / duplicates.** Only after the happy path is honest.
-5. **Export adapter.** Only if the live set still has to leave Muse for the booth.
+1. **The processed gate.** Metadata, album art, filename policy, then an explicit yes/no before the file may move.
+2. **The track ledger.** A record that prevents same-format duplicates and allows `wav` / `mp3` / `m4a` variants.
+3. **Inbox → commit to disk.** Move only processed files into the library location Rekordbox is allowed to see.
+4. **Handoff to Rekordbox.** Import after honesty, not instead of it.
+5. **Set construction.** Still a named struggle; it currently starts only after cues exist in Rekordbox.
 
-Cues, grids, and bit-perfect playback remain possible later. They are not in the felt list yet.
+Cues and grids are confirmed craft. They are not the first Muse surface unless the pre-Rekordbox gate is already trustworthy.

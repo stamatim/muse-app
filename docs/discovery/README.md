@@ -28,3 +28,4 @@ Keep short, dated notes here when a preference or constraint becomes real.
 
 - 2026-09-12 — Started discovery. Repo is greenfield. Working name: Muse. Framing from Stamati: local-first music management for DJs, audiophiles, and power users. Requirements are intentionally incomplete.
 - 2026-09-12 — Stamati: local DJ + audiophile, frequent shows. Felt jobs: source quality files → organize files → accurate metadata/album → consistent filenames → live setlists. Ask questions one at a time.
+- 2026-09-12 — Path: SoundCloud/Beatport → metadata+art → filename → processed → move → track record → Rekordbox analyze/grid/cues → playlists. Same work allowed across wav/mp3/m4a.

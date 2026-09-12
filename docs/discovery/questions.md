@@ -13,8 +13,10 @@ These matter more than any competitor matrix.
 1. **What is your real relationship to music right now?** Playing out, bedroom mixing, collecting, hi-fi listening, producing, all of it at different intensities? Which one hurts when the software is bad?
    - *Answered 2026-09-12.* Local DJ + audiophile, frequent shows. Hurts: source quality files, organize files, accurate metadata/album, consistent filenames, live setlists.
 2. **Walk through a real week.** Where does new music arrive? Where do you listen? Where do you prepare? Where do you get angry?
+   - *Answered 2026-09-12 as a path, not a week.* SoundCloud/Beatport → metadata+art → filename → processed → move → duplicate record → Rekordbox analyze/grid/cues → playlists. Same track allowed in wav/mp3/m4a.
 3. **What does your library look like?** Rough size, formats (MP3 / AIFF / FLAC / WAV / DSD), folder religion, one disk or many, laptops plus a desktop, NAS or not.
 4. **Which apps do you already live in?** Which do you love despite their flaws? Which do you open only because you have to?
+   - *Partial 2026-09-12.* Rekordbox is the booth. Sources are SoundCloud and Beatport. Pre-Rekordbox tools for tags/art/renaming/ledger are still unknown.
 5. **What have you already tried to build or script?** A personal toolchain is often the first draft of the product.
 
 ## Taste
@@ -50,4 +52,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking question 2, narrowed to a single path: download → live setlist.
+Currently asking: how the duplicate record works, and what makes two files the same track.

@@ -2,7 +2,11 @@
 
 Features are downstream of jobs. This document lists the jobs a serious music person actually hires software for, and the pains that show up when the job is split across five apps.
 
-Stamati's felt order, 2026-09-12: **source quality files → organize files → accurate metadata/album → consistent filenames → live setlists.** The sections below still describe the wider job space; his list is the filter we should keep returning to.
+Stamati's felt order, 2026-09-12: **source quality files → organize files → accurate metadata/album → consistent filenames → live setlists.**
+
+Confirmed path: **SoundCloud / Beatport → metadata + art → filename → processed → move → duplicate record → Rekordbox (analyze, grid, cues, playlists).** Rekordbox is the booth. The librarian work, including an explicit processed gate and a same-track ledger, happens before import. Same track in `wav` / `mp3` / `m4a` is an allowed duplicate.
+
+The sections below still describe the wider job space; his path is the filter we should keep returning to.
 
 ## Jobs to be done
 
