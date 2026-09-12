@@ -49,6 +49,7 @@ These matter more than any competitor matrix.
 19. **Do you care about streaming as a source, a reference, both, or a contaminant?**
 20. **How wide is "music"?** Club 12"s only? Also albums, classical, jazz, mixtapes, radio rips, live recordings, video? The ontology changes if Grateful Dead tapers and CDJ users share an app.
 21. **Is analysis (BPM, key, energy, phrase, cues) something Muse should compute, import, or both?**
+   - *Partial 2026-09-12.* Sequencing needs key, energy, genre, BPM, vocals, phrasing. Source of truth (Muse vs Rekordbox vs ear) still open.
 22. **Multi-library or one universe?** DJ tools vs listening library vs archival vault — same app, same database, or hard walls?
 
 ## How you want this discovery to feel
