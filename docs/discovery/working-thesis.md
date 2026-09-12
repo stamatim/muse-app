@@ -20,7 +20,11 @@ That is a pipeline, not a booth app. The confirmed path is:
 
 **SoundCloud (`scdl` ≈ m4a, or Hypedit/manual ≈ mp3/wav) / Beatport → Crates Inbox → manual metadata → processed → Collection or DJ Library → Rekordbox (analyze, grid, cues, playlists).** `scdl --archive` is the SoundCloud-only duplicate ledger.
 
-Rekordbox owns performance prep. **Crates is the current workshop and the product to replace.** It is slow, the UI is awful, it is not intuitive enough, and it is buggy. Muse should overlap Crates (inbox → process → Collection / DJ Library → Rekordbox) and add what Crates lacks. Those missing features are not listed yet.
+Rekordbox owns performance prep. **Crates is the current workshop and the product to replace.**
+
+Keep from Crates: crates of tracks, playlists, export playlists to Rekordbox.
+
+Add / do better: an explicit **processed** state; a UI that is fast, reliable, simple, and hand-crafted; large-library management (undefined); **yt-dlp** in the app; **optional AI**; a **cliamp-like visualizer**.
 
 Picard / MusicBrainz is a rejected path: coverage is too thin for the music he plays. Do not build "Picard, but ours."
 
@@ -76,7 +80,7 @@ The missing shape is a *home* that respects all three clocks — years, weeks, t
 - A replacement for CDJs or Serato on Saturday night
 - A companion that leaves him living in Crates forever
 - A metadata cloud
-- A "smart AI DJ" that builds sets as the headline feature
+- A "smart AI DJ" that builds sets as the headline feature (optional AI for tasks is wanted; it is not the product)
 - An everything-app that also rips CDs, sells tracks, and hosts a community
 
 Those can be later conversations. They should not be the first impression.
@@ -93,8 +97,9 @@ These are the arguments the product will keep having with itself. Better to name
 | Delivery | Play the library file | Persist a downward transcode for USB / old players |
 | Quality | One global "good file" bar | Fitness for bedroom / small / club / festival |
 | Automation | Inbox that cleans itself | Never write a tag I did not see |
+| AI | Optional help on tasks | Forced lookup / auto-write |
 | Audience | Stamati's own library | Other DJs / audiophiles |
-| Surface | Keyboard-dense power tool | Warm, browsable listening room |
+| Surface | Hand-crafted, simple, delightful | Crowded utility / generic Electron |
 | Scope | Librarian that exports | Player that also manages |
 | Platforms | One OS done deeply | Desktop + mobile from day one |
 
@@ -116,12 +121,13 @@ That scene is a thought exercise, not a commitment. If it feels wrong, the thesi
 
 When we are ready to prototype, the useful slices now look more like this — still not a roadmap:
 
-1. **The processed gate.** Metadata, album art, filename policy, then an explicit yes/no before the file may move.
-2. **A source-agnostic ledger.** Generalize `scdl --archive` so Beatport (and later sources) attach to the same track when the waveform matches. Store ids are aliases; audio is the key.
-3. **Match review + cold storage.** When waveforms collide, compare quality / tags / art, keep one file in the library, demote the loser to cold storage.
-4. **USB derivatives.** If the keeper is wav and the stick needs `mp3`/`m4a`, transcode downward and **keep the result on disk**. Never promote m4a to wav.
-5. **Quality fitness.** Precautionary speaker-scale flags. If it sounds unplayable, it never becomes a working track and is probably deleted. Do not treat the container as the cause.
-6. **Handoff to Rekordbox.** Import after honesty, not instead of it.
-7. **Set construction.** Still a named struggle; it currently starts only after cues exist in Rekordbox.
+1. **The processed gate.** An explicit processed mark — Crates does not have this. Metadata, art, filename, then yes/no.
+2. **yt-dlp in the app.** Acquisition without leaving for `scdl` in a terminal — still local, still archive-aware.
+3. **Large-library management.** Still undefined; this is a named Crates failure.
+4. **Match review + cold storage.** When waveforms collide, compare quality / tags / art, keep one file in the library, demote the loser to cold storage.
+5. **USB derivatives.** If the keeper is wav and the stick needs `mp3`/`m4a`, transcode downward and **keep the result on disk**. Never promote m4a to wav.
+6. **Quality fitness.** Precautionary speaker-scale flags. If it sounds unplayable, it never becomes a working track and is probably deleted. Do not treat the container as the cause.
+7. **Handoff to Rekordbox.** Crates, playlists, and playlist export stay. Import after honesty.
+8. **Visualizer.** cliamp-like delight. Not the first librarian slice.
 
 Cues and grids are confirmed craft. They are not the first Muse surface unless the pre-Rekordbox gate is already trustworthy.

@@ -23,16 +23,19 @@ These matter more than any competitor matrix.
 ## Taste
 
 6. **What does intuitive mean to you?** Invisible automation, or visible power with humane defaults? Do you want to feel the machinery?
-   - *Partial 2026-09-12.* Crates is "not as intuitive as I would like." Fast + clear UI + fewer bugs are named. The positive definition is still open.
+   - *Partial 2026-09-12.* Performant, reliable, beautiful, delightful, simple. "Look like a senior design engineer crafted it by hand." Still not a definition of the interaction model.
 7. **Which room should the UI feel like?** Dark studio, warm listening room, archival reading room, something else. Can it be more than one mode?
 8. **Keyboard, mouse, or both?** Do you think in tables and queries, or in covers and crates?
 9. **How do you feel about AI touching tags?** Fine if local / reviewable, exciting if it saves Sundays, or a last resort after fingerprints and MusicBrainz?
+   - *Partial 2026-09-12.* Wants **optional AI assistance for tasks**. Not a forced Picard. Which tasks is still open.
 10. **How precious are the files?** May Muse rewrite tags and rename by default, or must every write be a reviewed commit?
 
 ## Big-picture goals
 
 11. **Who is this for first?** You for the next year, a small public of people like you, or a real product from the beginning?
+   - *Partial 2026-09-12.* Immediate job: replace Crates in his own workflow. Broader audience still open.
 12. **What would make Muse a failure even if it shipped a lot of features?** Examples: feels like Electron junk; writes tags you did not approve; never leaves your machine so you abandon it; becomes Rekordbox with extra steps.
+   - *Partial 2026-09-12.* Slow, ugly, unintuitive, or buggy like Crates would fail even with more features. The positive craft bar is set.
 13. **What is local-first, in your mouth?** No account ever; optional encrypted sync later; self-hosted on a NAS; "the files stay, the index can travel."
 14. **How should Muse relate to Rekordbox / Serato / Roon / beets / Crates?** Replace, sit above, sit beside, import-only, export-only?
     - *Answered 2026-09-12.* Replace Crates eventually. Rekordbox stays the booth. Overlap with Crates is expected; Muse must also add what Crates lacks.
@@ -52,7 +55,8 @@ These matter more than any competitor matrix.
 
 23. **What should the next few turns look like?** More landscape (deeper dives on 2–3 products), a taste interview, sketches of UI modes, a domain model, or a tiny prototype you can click?
 24. **Are there reference objects outside music software?** A notes app, a photo library, a DAW, a file manager, a game you think has the right density of power.
+   - *Partial 2026-09-12.* [cliamp](https://www.cliamp.stream/) is the visualizer taste reference. UI craft: "senior design engineer, by hand."
 
 ---
 
-Currently asking: which features Crates lacks that he already knows he wants in Muse.
+Currently asking: when Crates fails at a large library, what actually breaks.

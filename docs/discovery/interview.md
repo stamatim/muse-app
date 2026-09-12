@@ -231,6 +231,35 @@ Also offered, unprompted:
 - Scope bar vs Crates: keep the jobs that work (inbox → process → Collection / DJ Library → Rekordbox), add the jobs Crates does not do (waveform ledger, Beatport archive, quality fitness, USB derivatives, setlists — candidates, not a locked list).
 - The missing-feature list is still his to name.
 
+## 2026-09-12 — Taste bar, keep from Crates, add what it lacks
+
+**Asked:** Which features does Crates lack that you already know you want in Muse?
+
+**Answer:**
+
+UI: performant, reliable, beautiful, delightful, simple. Should look like a **senior design engineer crafted it by hand**.
+
+Crates has **no first-class "processed"** mark. (Inbox vs Collection is his workaround.)
+
+Keep from Crates: building crates of tracks, creating playlists, exporting playlists to Rekordbox.
+
+Lacks, in his words:
+
+- A good way to **manage a large library**
+- A way to **download music with yt-dlp**
+- **Optional AI assistance** for tasks
+- A beautiful **music visualizer**, in the spirit of [cliamp](https://www.cliamp.stream/) (spectrum / waveform / particle, Winamp-for-the-shell energy)
+
+**What this changes:**
+
+- Craft UI is a **requirement**, not a later skin. Slow or generic UI is a failed Muse even if features land.
+- **Processed** must be an explicit state, not "I moved it out of Inbox."
+- Crates overlap is now specific: crates, playlists, Rekordbox playlist export stay.
+- yt-dlp moves from a side CLI (`scdl`) to an in-app acquisition job.
+- AI is welcome if optional — not a Picard-style forced lookup.
+- A visualizer is a named delight feature, with cliamp as the taste reference. It is not the librarian.
+- "Large library" is named and still undefined (scale, search, folders, performance).
+
 ## Next question
 
-Which features does Crates lack that you already know you want in Muse?
+When you say Crates is bad at managing a large library, what actually breaks — search, browsing, speed, folders, or something else?
