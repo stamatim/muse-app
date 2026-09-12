@@ -20,9 +20,11 @@ That is a pipeline, not a booth app. The confirmed path is:
 
 **SoundCloud / Beatport → metadata + art → filename → processed → move → duplicate record → Rekordbox (analyze, grid, cues, playlists).**
 
-Rekordbox owns performance prep. Muse's first home is the work that must be true *before* import, plus the ledger that says "I already have this."
+Rekordbox owns performance prep. Muse's first home is the work that must be true *before* import, plus a ledger that says "I already have this."
 
-Duplicates: same track in `wav`, `mp3`, or `m4a` is allowed. Same track in the same format is not.
+Current ledger: `scdl --archive` (SoundCloud ids in a txt file). Beatport cannot write that file.
+
+Desired identity: **same waveform = same track**, across stores, names, and formats. Store ids are aliases. Filenames are not identity.
 
 ## What that is trying to say
 
@@ -75,8 +77,8 @@ These are the arguments the product will keep having with itself. Better to name
 | Tension | One pole | Other pole |
 | --- | --- | --- |
 | Truth | Files and tags on disk | Rich app database |
-| Identity | MusicBrainz recording | "The tune I play at 1am" |
-| Duplicates | One canonical file | Intentional versions |
+| Identity | Waveform / acoustic match | Store id, filename, or MusicBrainz |
+| Duplicates | One canonical file | Intentional extra encodes (`wav` + `mp3`) |
 | Automation | Inbox that cleans itself | Never write a tag I did not see |
 | Audience | Stamati's own library | Other DJs / audiophiles |
 | Surface | Keyboard-dense power tool | Warm, browsable listening room |
@@ -102,7 +104,7 @@ That scene is a thought exercise, not a commitment. If it feels wrong, the thesi
 When we are ready to prototype, the useful slices now look more like this — still not a roadmap:
 
 1. **The processed gate.** Metadata, album art, filename policy, then an explicit yes/no before the file may move.
-2. **The track ledger.** A record that prevents same-format duplicates and allows `wav` / `mp3` / `m4a` variants.
+2. **A source-agnostic ledger.** Generalize `scdl --archive` so Beatport (and later sources) attach to the same track when the waveform matches. Store ids are aliases; audio is the key.
 3. **Inbox → commit to disk.** Move only processed files into the library location Rekordbox is allowed to see.
 4. **Handoff to Rekordbox.** Import after honesty, not instead of it.
 5. **Set construction.** Still a named struggle; it currently starts only after cues exist in Rekordbox.

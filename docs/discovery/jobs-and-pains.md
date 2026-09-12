@@ -4,7 +4,9 @@ Features are downstream of jobs. This document lists the jobs a serious music pe
 
 Stamati's felt order, 2026-09-12: **source quality files → organize files → accurate metadata/album → consistent filenames → live setlists.**
 
-Confirmed path: **SoundCloud / Beatport → metadata + art → filename → processed → move → duplicate record → Rekordbox (analyze, grid, cues, playlists).** Rekordbox is the booth. The librarian work, including an explicit processed gate and a same-track ledger, happens before import. Same track in `wav` / `mp3` / `m4a` is an allowed duplicate.
+Confirmed path: **SoundCloud / Beatport → metadata + art → filename → processed → move → duplicate record → Rekordbox (analyze, grid, cues, playlists).** Rekordbox is the booth. The librarian work, including an explicit processed gate and a same-track ledger, happens before import.
+
+The live ledger is `scdl --archive` (SoundCloud ids in a txt file). Beatport purchases cannot be added. Desired identity: **same waveform = same track**, regardless of store, filename, or format. Whether a second encode should still be kept is unresolved.
 
 The sections below still describe the wider job space; his path is the filter we should keep returning to.
 

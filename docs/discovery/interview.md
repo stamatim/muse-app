@@ -72,6 +72,26 @@ flowchart LR
   Prep --> Lists["Playlists / sets"]
 ```
 
+## 2026-09-12 — The duplicate record, and what "same track" means
+
+**Asked:** How do you keep the record that stops duplicates — what is it, and what makes two files "the same track"?
+
+**Answer:**
+
+- SoundCloud downloads go through `scdl` (`pipx install scdl`), which uses yt-dlp.
+- `scdl --archive` writes each downloaded SoundCloud track id to a txt file. That file *is* the current ledger.
+- Beatport purchases have no way into that archive today.
+- Ideal identity: two files are the same track if their **waveforms** match, regardless of file format.
+- Example: the same tune from Beatport and from SoundCloud is the same track, even if names and formats differ.
+
+**What this changes:**
+
+- The live ledger is a **store-specific download archive**, not an acoustic index. It only knows SoundCloud ids.
+- Beatport is a first-class hole in the same-track story, not a minor extra source.
+- Desired identity is **waveform equality**, not filename, tags, or store id.
+- This sits in tension with the earlier note that format variants (`wav` / `mp3` / `m4a`) are kept on purpose. Waveform-same files *are* the same track even across formats. Whether a second encode should still be stored is the next question.
+- Muse, if it owns intake, should generalize `--archive` into a source-agnostic ledger keyed by audio, with store ids as aliases.
+
 ## Next question
 
-How do you keep the record that stops duplicates — what is it, and what makes two files "the same track"?
+When two files share a waveform (SoundCloud and Beatport, or `mp3` and `wav`), what should happen to the files?

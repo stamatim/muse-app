@@ -16,8 +16,9 @@ These matter more than any competitor matrix.
    - *Answered 2026-09-12 as a path, not a week.* SoundCloud/Beatport → metadata+art → filename → processed → move → duplicate record → Rekordbox analyze/grid/cues → playlists. Same track allowed in wav/mp3/m4a.
 3. **What does your library look like?** Rough size, formats (MP3 / AIFF / FLAC / WAV / DSD), folder religion, one disk or many, laptops plus a desktop, NAS or not.
 4. **Which apps do you already live in?** Which do you love despite their flaws? Which do you open only because you have to?
-   - *Partial 2026-09-12.* Rekordbox is the booth. Sources are SoundCloud and Beatport. Pre-Rekordbox tools for tags/art/renaming/ledger are still unknown.
+   - *Partial 2026-09-12.* Rekordbox is the booth. Sources are SoundCloud (`scdl` / yt-dlp + `--archive`) and Beatport. Pre-Rekordbox tools for tags/art/renaming are still unknown.
 5. **What have you already tried to build or script?** A personal toolchain is often the first draft of the product.
+   - *Partial 2026-09-12.* `scdl --archive` is the current script-shaped ledger. Identity wish: waveform match across stores.
 
 ## Taste
 
@@ -52,4 +53,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: how the duplicate record works, and what makes two files the same track.
+Currently asking: when two files share a waveform, what should happen to the files.
