@@ -162,8 +162,21 @@ Also offered, unprompted:
 - The target is **perceived clarity on the PA you will actually play**, not a universal lossless religion.
 - Room size / speaker scale is the axis he named. Bedroom → festival is a proxy for that axis.
 - Bitrate may appear in a future heuristic. It is **not** the spec. Do not invent kbps tables yet.
-- The standard is still felt, not measured. Next evidence should be a night a file failed, not a guess at thresholds.
+- The standard is still felt, not measured.
+
+## 2026-09-12 — No PA-scale failure yet; SoundCloud can sound bad anyway
+
+**Asked:** When has a file sounded wrong on a bigger system than you prepared for — what did you notice, and what kind of file was it?
+
+**Answer:** He has not encountered that himself. He wants precautions so it never happens. Some SoundCloud downloads already don't sound good, and that **may have nothing to do with file format**.
+
+**What this changes:**
+
+- Speaker-scale fitness is a **precaution**, not a scar. Do not overfit the product to a festival disaster that has not happened.
+- The live quality pain is **SoundCloud files that sound bad**, cause unknown, container not assumed.
+- Format, bitrate, and "m4a vs wav" are insufficient explanations. The encode, the upload master, clipping, loudness, or the mix itself may be the problem.
+- A useful check would hear or inspect the audio, not only read the header.
 
 ## Next question
 
-When has a file sounded wrong on a bigger system than you prepared for — what did you notice, and what kind of file was it?
+When a SoundCloud file doesn't sound good, what do you notice — and what do you do with that file?
