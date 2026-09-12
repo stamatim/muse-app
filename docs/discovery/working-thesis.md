@@ -30,7 +30,7 @@ When two files match, compare and keep the better one by **quality + metadata + 
 
 USB needs a lighter file sometimes (`mp3`/`m4a` for space and older players). If the library only has wav, **create the lighter file and keep it on disk**. Do not go hunt another download. Do not invent a wav from an m4a.
 
-Quality is **scenario-relative**: bedroom, small venue, club, festival. A file can be the honest keeper and still be unfit for a bigger room. The bars for those rooms are not defined yet.
+Quality is **fitness for the speaker system you will play**. Bedroom / small venue / club / festival are size proxies. The goal is clarity on that system. Bitrate is a possible signal, not a decided rule. No numeric bars yet.
 
 ## What that is trying to say
 
@@ -115,7 +115,7 @@ When we are ready to prototype, the useful slices now look more like this — st
 2. **A source-agnostic ledger.** Generalize `scdl --archive` so Beatport (and later sources) attach to the same track when the waveform matches. Store ids are aliases; audio is the key.
 3. **Match review + cold storage.** When waveforms collide, compare quality / tags / art, keep one file in the library, demote the loser to cold storage.
 4. **USB derivatives.** If the keeper is wav and the stick needs `mp3`/`m4a`, transcode downward and **keep the result on disk**. Never promote m4a to wav.
-5. **Quality fitness.** Judge whether the keeper is good enough for bedroom / small venue / club / festival — criteria still unknown.
+5. **Quality fitness.** Flag whether a keeper is appropriate for the speaker scale of the gig. Signals TBD; bitrate is a guess, not a rule.
 6. **Handoff to Rekordbox.** Import after honesty, not instead of it.
 7. **Set construction.** Still a named struggle; it currently starts only after cues exist in Rekordbox.
 

@@ -151,6 +151,19 @@ Also offered, unprompted:
 - "High quality" is not one number. Fitness depends on the room. An m4a can be honest and still fail a festival.
 - Hypedit is a real intake path, not a footnote.
 
+## 2026-09-12 — Quality means fitness for the speakers
+
+**Asked:** For bedroom, small venue, club, and festival, what makes you say a file is not good enough?
+
+**Answer:** He wants the most appropriate quality for the **size of the speaker system**. Clarity on that system should be accounted for. Bitrate is an example of a signal; he is not sure it is the right one.
+
+**What this changes:**
+
+- The target is **perceived clarity on the PA you will actually play**, not a universal lossless religion.
+- Room size / speaker scale is the axis he named. Bedroom → festival is a proxy for that axis.
+- Bitrate may appear in a future heuristic. It is **not** the spec. Do not invent kbps tables yet.
+- The standard is still felt, not measured. Next evidence should be a night a file failed, not a guess at thresholds.
+
 ## Next question
 
-For bedroom, small venue, club, and festival, what makes you say a file is not good enough?
+When has a file sounded wrong on a bigger system than you prepared for — what did you notice, and what kind of file was it?

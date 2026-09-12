@@ -8,7 +8,7 @@ Confirmed path: **SoundCloud (`scdl` ≈ m4a, Hypedit/manual ≈ mp3/wav) / Beat
 
 The live ledger is `scdl --archive` (SoundCloud ids in a txt file). Beatport purchases cannot be added. Desired identity: **same waveform = same track**, regardless of store, filename, or format.
 
-Matched files are compared; a keeper is chosen by quality, metadata, and art. The keeper stays in the library. The loser is demoted to **cold storage**, not deleted. If only wav exists and the stick needs something lighter, **create** `mp3`/`m4a` and **keep it on disk**. Never treat m4a→wav as a quality upgrade. Quality must be judged per scenario (bedroom, small venue, club, festival); the bars are not defined yet.
+Matched files are compared; a keeper is chosen by quality, metadata, and art. The keeper stays in the library. The loser is demoted to **cold storage**, not deleted. If only wav exists and the stick needs something lighter, **create** `mp3`/`m4a` and **keep it on disk**. Never treat m4a→wav as a quality upgrade. Quality means **clarity on the speaker system you will play**; bedroom → festival is a size proxy. Bitrate is a possible signal, not a spec.
 
 The sections below still describe the wider job space; his path is the filter we should keep returning to.
 

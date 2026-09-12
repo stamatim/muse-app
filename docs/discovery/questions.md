@@ -53,4 +53,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: what makes a file not good enough for bedroom, small venue, club, and festival.
+Currently asking: when a file sounded wrong on a bigger system, what failed, and what kind of file was it.
