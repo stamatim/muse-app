@@ -128,8 +128,29 @@ USB half: not answered yet.
 
 - A second format is a **derivative**, not a second acquisition. Do not send the user back to SoundCloud/Beatport just to get an `mp3`.
 - Transcode-from-keeper is in scope for USB prep.
-- Still open: after creation, does that `mp3`/`m4a` stay on disk for the next stick, or exist only on the USB?
+- Still open at the time: after creation, does that `mp3`/`m4a` stay on disk?
+
+## 2026-09-12 — Derivatives stay on disk; quality is scenario-relative
+
+**Asked:** When that lighter file is created, should it stay on disk for the next stick, or exist only on the USB?
+
+**Answer:** Stay on disk.
+
+Also offered, unprompted:
+
+- `scdl` / yt-dlp SoundCloud downloads are almost always `.m4a`.
+- A manual Hypedit (or similar) download of a SoundCloud track may be `mp3` or `wav`.
+- You should not "turn an m4a into a wav" to gain quality. That direction is fake.
+- There needs to be a way to tell whether a file meets the quality bar for a **scenario**: bedroom, small venue, club, festival stage, etc.
+
+**What this changes:**
+
+- A track may have a **keeper plus persisted derivatives** on disk. Derivatives are children, not second acquisitions. Acquired waveform-matches still lose to cold storage.
+- Transcode is **downward only**: wav → mp3/m4a is allowed. m4a → wav is not a quality upgrade.
+- Source predicts container: CLI SoundCloud ≈ m4a; Hypedit/manual ≈ mp3 or wav; Beatport still its own path.
+- "High quality" is not one number. Fitness depends on the room. An m4a can be honest and still fail a festival.
+- Hypedit is a real intake path, not a footnote.
 
 ## Next question
 
-When that lighter file is created, should it stay on disk for the next stick, or exist only on the USB?
+For bedroom, small venue, club, and festival, what makes you say a file is not good enough?

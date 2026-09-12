@@ -33,3 +33,4 @@ Keep short, dated notes here when a preference or constraint becomes real.
 - 2026-09-12 — Matched files are compared; keeper wins on quality + metadata + art. USB may still want mp3/m4a because wav is large and slower on older players.
 - 2026-09-12 — Library holds one keeper. The loser is demoted to cold storage, not permanently deleted.
 - 2026-09-12 — USB lighter files are created from the keeper, not sourced as a second download. Persist-on-disk vs stick-only is still open.
+- 2026-09-12 — Created lighter files stay on disk. scdl ≈ m4a; Hypedit/manual ≈ mp3 or wav. Do not promote m4a to wav. Quality is scenario-relative (bedroom / small venue / club / festival).

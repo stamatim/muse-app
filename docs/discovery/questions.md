@@ -16,7 +16,7 @@ These matter more than any competitor matrix.
    - *Answered 2026-09-12 as a path, not a week.* SoundCloud/Beatport → metadata+art → filename → processed → move → duplicate record → Rekordbox analyze/grid/cues → playlists. Ledger is `scdl --archive` (SoundCloud ids). Ideal same-track test is waveform, not name or format.
 3. **What does your library look like?** Rough size, formats (MP3 / AIFF / FLAC / WAV / DSD), folder religion, one disk or many, laptops plus a desktop, NAS or not.
 4. **Which apps do you already live in?** Which do you love despite their flaws? Which do you open only because you have to?
-   - *Partial 2026-09-12.* Rekordbox is the booth. Sources are SoundCloud (`scdl` / yt-dlp + `--archive`) and Beatport. Pre-Rekordbox tools for tags/art/renaming are still unknown.
+   - *Partial 2026-09-12.* Rekordbox is the booth. Sources: SoundCloud via `scdl` / yt-dlp (usually m4a), SoundCloud via Hypedit/manual (mp3 or wav), and Beatport. Pre-Rekordbox tools for tags/art/renaming are still unknown.
 5. **What have you already tried to build or script?** A personal toolchain is often the first draft of the product.
    - *Partial 2026-09-12.* `scdl --archive` is the current script-shaped ledger. Identity wish: waveform match across stores.
 
@@ -53,4 +53,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: after a lighter USB encode is created, does it stay on disk or exist only on the stick.
+Currently asking: what makes a file not good enough for bedroom, small venue, club, and festival.

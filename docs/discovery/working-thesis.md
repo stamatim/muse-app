@@ -18,7 +18,7 @@ The jobs that currently hurt, in his order:
 
 That is a pipeline, not a booth app. The confirmed path is:
 
-**SoundCloud / Beatport → metadata + art → filename → processed → move → duplicate record → Rekordbox (analyze, grid, cues, playlists).**
+**SoundCloud (`scdl` ≈ m4a, or Hypedit/manual ≈ mp3/wav) / Beatport → metadata + art → filename → processed → move → duplicate record → Rekordbox (analyze, grid, cues, playlists).**
 
 Rekordbox owns performance prep. Muse's first home is the work that must be true *before* import, plus a ledger that says "I already have this."
 
@@ -28,7 +28,9 @@ Desired identity: **same waveform = same track**, across stores, names, and form
 
 When two files match, compare and keep the better one by **quality + metadata + art**. The keeper stays in the library. The loser is **demoted to cold storage**, not deleted — still reachable later.
 
-USB needs a lighter file sometimes (`mp3`/`m4a` for space and older players). If the library only has wav, **create the lighter file** — do not go hunt another download. Whether that derivative stays on disk or lives only on the stick is still open.
+USB needs a lighter file sometimes (`mp3`/`m4a` for space and older players). If the library only has wav, **create the lighter file and keep it on disk**. Do not go hunt another download. Do not invent a wav from an m4a.
+
+Quality is **scenario-relative**: bedroom, small venue, club, festival. A file can be the honest keeper and still be unfit for a bigger room. The bars for those rooms are not defined yet.
 
 ## What that is trying to say
 
@@ -83,7 +85,8 @@ These are the arguments the product will keep having with itself. Better to name
 | Truth | Files and tags on disk | Rich app database |
 | Identity | Waveform / acoustic match | Store id, filename, or MusicBrainz |
 | Duplicates | One library keeper; loser in cold storage | Several active encodes in the library |
-| Delivery | Play the library file | Export a USB-sized encode for old players |
+| Delivery | Play the library file | Persist a downward transcode for USB / old players |
+| Quality | One global "good file" bar | Fitness for bedroom / small / club / festival |
 | Automation | Inbox that cleans itself | Never write a tag I did not see |
 | Audience | Stamati's own library | Other DJs / audiophiles |
 | Surface | Keyboard-dense power tool | Warm, browsable listening room |
@@ -111,8 +114,9 @@ When we are ready to prototype, the useful slices now look more like this — st
 1. **The processed gate.** Metadata, album art, filename policy, then an explicit yes/no before the file may move.
 2. **A source-agnostic ledger.** Generalize `scdl --archive` so Beatport (and later sources) attach to the same track when the waveform matches. Store ids are aliases; audio is the key.
 3. **Match review + cold storage.** When waveforms collide, compare quality / tags / art, keep one file in the library, demote the loser to cold storage.
-4. **USB derivatives.** If the keeper is wav and the stick needs `mp3`/`m4a`, transcode it. Do not re-acquire the track.
-4. **Handoff to Rekordbox.** Import after honesty, not instead of it.
-5. **Set construction.** Still a named struggle; it currently starts only after cues exist in Rekordbox.
+4. **USB derivatives.** If the keeper is wav and the stick needs `mp3`/`m4a`, transcode downward and **keep the result on disk**. Never promote m4a to wav.
+5. **Quality fitness.** Judge whether the keeper is good enough for bedroom / small venue / club / festival — criteria still unknown.
+6. **Handoff to Rekordbox.** Import after honesty, not instead of it.
+7. **Set construction.** Still a named struggle; it currently starts only after cues exist in Rekordbox.
 
 Cues and grids are confirmed craft. They are not the first Muse surface unless the pre-Rekordbox gate is already trustworthy.

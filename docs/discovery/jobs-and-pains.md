@@ -4,11 +4,11 @@ Features are downstream of jobs. This document lists the jobs a serious music pe
 
 Stamati's felt order, 2026-09-12: **source quality files → organize files → accurate metadata/album → consistent filenames → live setlists.**
 
-Confirmed path: **SoundCloud / Beatport → metadata + art → filename → processed → move → duplicate record → Rekordbox (analyze, grid, cues, playlists).** Rekordbox is the booth. The librarian work, including an explicit processed gate and a same-track ledger, happens before import.
+Confirmed path: **SoundCloud (`scdl` ≈ m4a, Hypedit/manual ≈ mp3/wav) / Beatport → metadata + art → filename → processed → move → duplicate record → Rekordbox (analyze, grid, cues, playlists).** Rekordbox is the booth. The librarian work, including an explicit processed gate and a same-track ledger, happens before import.
 
 The live ledger is `scdl --archive` (SoundCloud ids in a txt file). Beatport purchases cannot be added. Desired identity: **same waveform = same track**, regardless of store, filename, or format.
 
-Matched files are compared; a keeper is chosen by quality, metadata, and art. The keeper stays in the library. The loser is demoted to **cold storage**, not deleted. A lighter `mp3`/`m4a` may still be what goes on a USB, because wav costs space and can load slowly on older players. If only wav exists, **create** the lighter file — do not source a second download. Whether the derivative stays on disk is unresolved.
+Matched files are compared; a keeper is chosen by quality, metadata, and art. The keeper stays in the library. The loser is demoted to **cold storage**, not deleted. If only wav exists and the stick needs something lighter, **create** `mp3`/`m4a` and **keep it on disk**. Never treat m4a→wav as a quality upgrade. Quality must be judged per scenario (bedroom, small venue, club, festival); the bars are not defined yet.
 
 The sections below still describe the wider job space; his path is the filter we should keep returning to.
 
