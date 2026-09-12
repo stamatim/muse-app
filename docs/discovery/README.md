@@ -46,3 +46,4 @@ Keep short, dated notes here when a preference or constraint becomes real.
 - 2026-09-12 — Sequence is the hard part: whether a seat sounds good, and how each song mixes into the next.
 - 2026-09-12 — Handoff constraints (all matter): key, energy, genre, BPM, vocals, phrasing.
 - 2026-09-12 — Trusts key, genre, BPM, vocals as data. Energy and phrasing are ear calls.
+- 2026-09-12 — Correction: vocals clash (A vs B) is also an ear call. Energy/phrasing/clash are not written down.

@@ -335,9 +335,23 @@ Where it falls apart: not answered yet.
 
 - Muse can treat key / genre / BPM / vocals as **fields to show, filter, and check** on a handoff (once we know where they live).
 - Energy and phrasing are **human judgments**. Auto-filling them as if they were BPM would be a lie. Optional AI might *suggest*; he still decides.
-- Vocals are trusted data, not ear-only — contrary to the earlier guess.
-- Where those four fields actually come from (Rekordbox, Crates, his tags) is still open.
+- Vocals as a *track fact* seemed trusted; see the correction below.
+- Where key / genre / BPM actually come from (Rekordbox, Crates, his tags) is still open.
+
+## 2026-09-12 — Vocals clash is ear; judgments are not written down
+
+**Asked:** When you determine energy and phrasing yourself, do you write that down anywhere, or does it stay in your head?
+
+**Answer:** **Vocals are also an ear call** — Track A can fail with Track B because the vocals clash. He does **not write energy or phrasing down** anywhere.
+
+**What this changes:**
+
+- Split vocals into two things: a possible track field ("has vocals") vs **pairwise clash**, which is ear-only like energy and phrasing.
+- Trusted **track data** for sequencing: **key, genre, BPM**.
+- Ear / pairwise: **energy, phrasing, vocal clash**.
+- Those judgments **live only in his head**. They evaporate between sessions. Muse could remember them *after* he decides — he does not do that today.
+- Do not auto-write energy, phrasing, or "mixes with" as if they were BPM.
 
 ## Next question
 
-When you determine energy and phrasing yourself, do you write that down anywhere, or does it stay in your head?
+If you decide energy, phrasing, or that A clashes with B, should Muse remember that for next time?
