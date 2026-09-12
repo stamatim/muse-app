@@ -32,7 +32,7 @@ USB needs a lighter file sometimes (`mp3`/`m4a` for space and older players). If
 
 Quality is **fitness for the speaker system you will play**, as a precaution — he has not had a file fail on a bigger PA. Bedroom / small venue / club / festival are size proxies. Bitrate is a possible signal, not a rule.
 
-The quality pain he already has: some **SoundCloud** files sound bad, and format may be the wrong explanation. Header-only checks are not enough.
+The quality pain he already has: some **SoundCloud** files sound bad, and format may be the wrong explanation. If it sounds **unplayable**, it is not used. That is an ear gate. Where the rejected file goes is still open.
 
 ## What that is trying to say
 

@@ -36,3 +36,4 @@ Keep short, dated notes here when a preference or constraint becomes real.
 - 2026-09-12 — Created lighter files stay on disk. scdl ≈ m4a; Hypedit/manual ≈ mp3 or wav. Do not promote m4a to wav. Quality is scenario-relative (bedroom / small venue / club / festival).
 - 2026-09-12 — Quality target: appropriate clarity for speaker-system size. Bitrate is an example signal; he is not sure it is the right measure. No numeric bars.
 - 2026-09-12 — No personal PA-scale failure; speaker fitness is precautionary. Some SoundCloud files sound bad; format may be unrelated.
+- 2026-09-12 — If a file sounds unplayable, it is not used. Ear gate; destination of the file still unknown.

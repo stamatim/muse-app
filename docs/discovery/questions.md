@@ -53,4 +53,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: when a SoundCloud file doesn't sound good, what do you notice, and what do you do with it.
+Currently asking: when a file is unplayable, does it get deleted, sent to cold storage, or left in the inbox.

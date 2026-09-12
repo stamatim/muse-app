@@ -177,6 +177,18 @@ Also offered, unprompted:
 - Format, bitrate, and "m4a vs wav" are insufficient explanations. The encode, the upload master, clipping, loudness, or the mix itself may be the problem.
 - A useful check would hear or inspect the audio, not only read the header.
 
+## 2026-09-12 — Unplayable means do not use
+
+**Asked:** When a SoundCloud file doesn't sound good, what do you notice — and what do you do with that file?
+
+**Answer:** If it sounds **unplayable**, he will not use it.
+
+**What this changes:**
+
+- Playability is a binary gate on the way into the working library: playable enough, or not used.
+- "Unplayable" is an ear call, not a format call. What it sounds like is still unnamed.
+- The file's destination after rejection is unknown (delete, cold storage, sit in inbox).
+
 ## Next question
 
-When a SoundCloud file doesn't sound good, what do you notice — and what do you do with that file?
+When you decide a file is unplayable, what happens to it — delete, cold storage, or leave it in the inbox?
