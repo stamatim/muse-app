@@ -59,4 +59,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: when a mix from A to B gets stuck, what usually fails.
+Currently asking: which of key, energy, genre, BPM, vocals, and phrasing are trusted data vs ear-only.

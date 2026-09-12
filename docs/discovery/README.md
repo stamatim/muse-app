@@ -44,3 +44,4 @@ Keep short, dated notes here when a preference or constraint becomes real.
 - 2026-09-12 — "Large library" = at 10k+ tracks, hard to track, organize, and find music for sets. Wants help creating/curating timed sets (45 / 60 / 120 min).
 - 2026-09-12 — Set method: vibe + crowd → genre/energy arc → hunt old sets/crates/recent/WIPs/unreleased → order + mix plans, in key. Break point not yet named.
 - 2026-09-12 — Sequence is the hard part: whether a seat sounds good, and how each song mixes into the next.
+- 2026-09-12 — Handoff constraints (all matter): key, energy, genre, BPM, vocals, phrasing.

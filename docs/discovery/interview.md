@@ -312,6 +312,19 @@ Where it falls apart: not answered yet.
 - A set helper that only suggests a bag of compatible keys is incomplete. It has to help **audition and decide the handoff**.
 - Rekordbox still owns live mixing. Muse's job here is prep: hear the join, not perform it on Saturday.
 
+## 2026-09-12 — What a handoff has to respect
+
+**Asked:** When a mix from A to B gets you stuck, what usually fails — key, energy, BPM, vocals, phrase, or something you only hear when you try it?
+
+**Answer:** **Key, energy, genre, BPM, vocals, and phrasing** are all important. He added genre to the list. No single winner.
+
+**What this changes:**
+
+- A transition is a **six-way fit**, not a Camelot-only problem.
+- Genre sits with energy and key as a sequencing constraint, not only as a tag for filing.
+- Vocals and phrasing are first-class. Those are often ear-only unless Muse (or Rekordbox) stores phrase/vocal info.
+- Do not rank these until he does. Software that optimizes one and ignores the others will feel wrong.
+
 ## Next question
 
-When a mix from A to B gets you stuck, what usually fails — key, energy, BPM, vocals, phrase, or something you only hear when you try it?
+Which of those six do you already trust as data in Crates or Rekordbox, and which do you only know by listening?
