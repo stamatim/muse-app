@@ -325,6 +325,19 @@ Where it falls apart: not answered yet.
 - Vocals and phrasing are first-class. Those are often ear-only unless Muse (or Rekordbox) stores phrase/vocal info.
 - Do not rank these until he does. Software that optimizes one and ignores the others will feel wrong.
 
+## 2026-09-12 — Trusted data vs ear
+
+**Asked:** Which of those six do you already trust as data, and which do you only know by listening?
+
+**Answer:** He usually **trusts key, genre, BPM, and vocals** as data. **Phrasing and energy** he has to determine himself.
+
+**What this changes:**
+
+- Muse can treat key / genre / BPM / vocals as **fields to show, filter, and check** on a handoff (once we know where they live).
+- Energy and phrasing are **human judgments**. Auto-filling them as if they were BPM would be a lie. Optional AI might *suggest*; he still decides.
+- Vocals are trusted data, not ear-only — contrary to the earlier guess.
+- Where those four fields actually come from (Rekordbox, Crates, his tags) is still open.
+
 ## Next question
 
-Which of those six do you already trust as data in Crates or Rekordbox, and which do you only know by listening?
+When you determine energy and phrasing yourself, do you write that down anywhere, or does it stay in your head?

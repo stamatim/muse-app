@@ -123,7 +123,7 @@ When we are ready to prototype, the useful slices now look more like this — st
 
 1. **The processed gate.** An explicit processed mark — Crates does not have this. Metadata, art, filename, then yes/no.
 2. **yt-dlp in the app.** Acquisition without leaving for `scdl` in a terminal — still local, still archive-aware.
-3. **Timed set curation, especially sequence.** A handoff has to respect **key, energy, genre, BPM, vocals, and phrasing**. Help decide A → B on all six, not Camelot alone.
+3. **Timed set curation, especially sequence.** Handoff needs all six. **Key, genre, BPM, vocals** can be treated as data. **Energy and phrasing** are his ear — show space for the judgment, do not fake the numbers.
 4. **Match review + cold storage.** When waveforms collide, compare quality / tags / art, keep one file in the library, demote the loser to cold storage.
 5. **USB derivatives.** If the keeper is wav and the stick needs `mp3`/`m4a`, transcode downward and **keep the result on disk**. Never promote m4a to wav.
 6. **Quality fitness.** Precautionary speaker-scale flags. If it sounds unplayable, it never becomes a working track and is probably deleted. Do not treat the container as the cause.
