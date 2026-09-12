@@ -26,7 +26,9 @@ Current ledger: `scdl --archive` (SoundCloud ids in a txt file). Beatport cannot
 
 Desired identity: **same waveform = same track**, across stores, names, and formats. Store ids are aliases. Filenames are not identity.
 
-When two files match, compare and keep the better one by **quality + metadata + art**. The keeper stays in the library. The loser is **demoted to cold storage**, not deleted — still reachable later. USB export is a second choice: `wav` can lose to `mp3`/`m4a` because of stick space and older players loading slowly. Whether that gig encode is stored or created at export is still open.
+When two files match, compare and keep the better one by **quality + metadata + art**. The keeper stays in the library. The loser is **demoted to cold storage**, not deleted — still reachable later.
+
+USB needs a lighter file sometimes (`mp3`/`m4a` for space and older players). If the library only has wav, **create the lighter file** — do not go hunt another download. Whether that derivative stays on disk or lives only on the stick is still open.
 
 ## What that is trying to say
 
@@ -108,7 +110,8 @@ When we are ready to prototype, the useful slices now look more like this — st
 
 1. **The processed gate.** Metadata, album art, filename policy, then an explicit yes/no before the file may move.
 2. **A source-agnostic ledger.** Generalize `scdl --archive` so Beatport (and later sources) attach to the same track when the waveform matches. Store ids are aliases; audio is the key.
-3. **Match review.** When waveforms collide, compare quality / tags / art and pick a keeper. USB format is a later delivery choice, not the identity.
+3. **Match review + cold storage.** When waveforms collide, compare quality / tags / art, keep one file in the library, demote the loser to cold storage.
+4. **USB derivatives.** If the keeper is wav and the stick needs `mp3`/`m4a`, transcode it. Do not re-acquire the track.
 4. **Handoff to Rekordbox.** Import after honesty, not instead of it.
 5. **Set construction.** Still a named struggle; it currently starts only after cues exist in Rekordbox.
 

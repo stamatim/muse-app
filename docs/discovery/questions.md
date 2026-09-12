@@ -53,4 +53,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: is the lighter USB encode kept on disk, or created when building the stick.
+Currently asking: after a lighter USB encode is created, does it stay on disk or exist only on the stick.

@@ -117,8 +117,19 @@ USB half: not answered yet.
 - A track now has three file states: **inbox / unprocessed**, **library (one keeper)**, **cold storage (losers, recoverable)**.
 - Cold storage is a first-class place, not Trash and not the collection Rekordbox should see.
 - Delete is the wrong verb. Demote is the right one.
-- The USB encode question is still open.
+
+## 2026-09-12 — The USB encode is created, not sourced
+
+**Asked:** Is the lighter USB file something you keep on disk, or something you would create when you build the stick?
+
+**Answer:** If the only copy is a wav, he would not try to source another format of the same track. The lighter file would **need to be created**.
+
+**What this changes:**
+
+- A second format is a **derivative**, not a second acquisition. Do not send the user back to SoundCloud/Beatport just to get an `mp3`.
+- Transcode-from-keeper is in scope for USB prep.
+- Still open: after creation, does that `mp3`/`m4a` stay on disk for the next stick, or exist only on the USB?
 
 ## Next question
 
-Is the lighter USB file (`mp3` / `m4a`) something you keep on disk, or something you would create when you build the stick?
+When that lighter file is created, should it stay on disk for the next stick, or exist only on the USB?
