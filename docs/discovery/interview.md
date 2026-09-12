@@ -274,6 +274,31 @@ Lacks, in his words:
 - Help should **create and curate**, not only store playlists. How much automation vs steering is still open.
 - Neighbors exist (SetFlow and similar). Muse still has to feel like the hand-crafted home, not a set-generator sidecar.
 
+## 2026-09-12 — How a set is built
+
+**Asked:** When you build a 60-minute set today, how do you do it — and where does it fall apart?
+
+**Answer (how):**
+
+1. Start from **vibe** and **crowd**.
+2. Decide genre shape: all house? which house (tech, bass, minimal, afro, minimal tech, …)? mix in dubstep or trap?
+3. Decide **progression** — how it should feel, where energy needs to rise.
+4. Hunt **existing library**: previous sets, crates; keep a pile of candidates.
+5. Hunt **recent** tracks.
+6. May include **his own clips in progress** and **unreleased music from other artists**.
+7. Then **order** start to finish and plan **how each mix happens**.
+8. **Mix in key** — the set has to sound right, not only look right on paper.
+
+Where it falls apart: not answered yet.
+
+**What this changes:**
+
+- A set starts as **intent** (vibe, crowd, genre palette, energy arc, duration), then becomes a **candidate pile**, then a **sequence with mix plans**.
+- Previous sets are a source, not just history.
+- The library is not only processed commercial files. **WIPs and unreleased** tracks are legal set members.
+- Harmonic mixing is a real constraint, not a nice-to-have.
+- Muse should not jump to "generate a playlist." The thinking at the top is the product too.
+
 ## Next question
 
-When you build a 60-minute set today, how do you do it — and where does it fall apart?
+Where does this process fall apart or get painful?

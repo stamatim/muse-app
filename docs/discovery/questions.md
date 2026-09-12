@@ -59,4 +59,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: when he builds a 60-minute set today, how, and where it falls apart.
+Currently asking: where the set-building process falls apart or gets painful.
