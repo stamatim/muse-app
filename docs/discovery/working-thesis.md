@@ -123,7 +123,7 @@ When we are ready to prototype, the useful slices now look more like this — st
 
 1. **The processed gate.** An explicit processed mark — Crates does not have this. Metadata, art, filename, then yes/no.
 2. **yt-dlp in the app.** Acquisition without leaving for `scdl` in a terminal — still local, still archive-aware.
-3. **Timed set curation.** Intent first (vibe, crowd, genre palette, energy arc, length), then a candidate pile (old sets, crates, recent, WIPs, unreleased), then order and mix-in-key. Not an auto-playlist dump.
+3. **Timed set curation, especially sequence.** Intent and candidate pile matter; the hard part is order plus *how* A mixes into B, and whether the seat sounds right. Help the handoff decision, do not only emit a keyed list.
 4. **Match review + cold storage.** When waveforms collide, compare quality / tags / art, keep one file in the library, demote the loser to cold storage.
 5. **USB derivatives.** If the keeper is wav and the stick needs `mp3`/`m4a`, transcode downward and **keep the result on disk**. Never promote m4a to wav.
 6. **Quality fitness.** Precautionary speaker-scale flags. If it sounds unplayable, it never becomes a working track and is probably deleted. Do not treat the container as the cause.

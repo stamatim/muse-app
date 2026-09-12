@@ -59,4 +59,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: where the set-building process falls apart or gets painful.
+Currently asking: when a mix from A to B gets stuck, what usually fails.

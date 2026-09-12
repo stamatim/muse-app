@@ -299,6 +299,19 @@ Where it falls apart: not answered yet.
 - Harmonic mixing is a real constraint, not a nice-to-have.
 - Muse should not jump to "generate a playlist." The thinking at the top is the product too.
 
+## 2026-09-12 — Sequence is the hard part
+
+**Asked:** Where does this process fall apart or get painful?
+
+**Answer:** **Sequence** is probably the hardest part. He gets stuck on whether something **sounds good**, and on **how each song mixes into the next** — and *how* that mix happens.
+
+**What this changes:**
+
+- The wound is not "I cannot find any tracks." It is **committing to an order and a transition**.
+- Two stuck points: (1) does this track belong / sound right in this seat, (2) can I mix A → B, and by what method.
+- A set helper that only suggests a bag of compatible keys is incomplete. It has to help **audition and decide the handoff**.
+- Rekordbox still owns live mixing. Muse's job here is prep: hear the join, not perform it on Saturday.
+
 ## Next question
 
-Where does this process fall apart or get painful?
+When a mix from A to B gets you stuck, what usually fails — key, energy, BPM, vocals, phrase, or something you only hear when you try it?
