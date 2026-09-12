@@ -41,3 +41,4 @@ Keep short, dated notes here when a preference or constraint becomes real.
 - 2026-09-12 — Workshop is Crates (inbox → manual metadata → Collection or DJ Library → Rekordbox). Picard abandoned: clunky, MusicBrainz coverage too thin.
 - 2026-09-12 — Muse replaces Crates. Crates hurts: slow, awful UI, not intuitive, buggy. Overlap is fine; Muse must also add features Crates lacks.
 - 2026-09-12 — UI bar: performant, reliable, beautiful, delightful, simple; hand-crafted. Keep: crates, playlists, Rekordbox playlist export. Add: explicit processed, large-library management, yt-dlp, optional AI, cliamp-like visualizer. Crates has no processed flag.
+- 2026-09-12 — "Large library" = at 10k+ tracks, hard to track, organize, and find music for sets. Wants help creating/curating timed sets (45 / 60 / 120 min).

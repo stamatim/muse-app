@@ -260,6 +260,20 @@ Lacks, in his words:
 - A visualizer is a named delight feature, with cliamp as the taste reference. It is not the librarian.
 - "Large library" is named and still undefined (scale, search, folders, performance).
 
+## 2026-09-12 — Large library means set-finding at 10k+
+
+**Asked:** When Crates fails at a large library, what actually breaks — search, browsing, speed, folders, or something else?
+
+**Answer:** At **10,000+** tracks it becomes hard to keep track of the library, organize it, and **find music to put in sets**. He wants help **creating and curating a set** of a given length — 45, 60, 120 minutes, etc.
+
+**What this changes:**
+
+- "Large library" is not primarily a slow table. It is **lost in the collection when you need a set**.
+- Original struggle #5 (live setlists) and this gap are the same job.
+- Duration is a first-class constraint: a set is a timed object, not an endless crate.
+- Help should **create and curate**, not only store playlists. How much automation vs steering is still open.
+- Neighbors exist (SetFlow and similar). Muse still has to feel like the hand-crafted home, not a set-generator sidecar.
+
 ## Next question
 
-When you say Crates is bad at managing a large library, what actually breaks — search, browsing, speed, folders, or something else?
+When you build a 60-minute set today, how do you do it — and where does it fall apart?
