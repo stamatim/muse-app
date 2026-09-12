@@ -8,7 +8,7 @@ The product is not specified yet. That is intentional. We are treating discovery
 
 1. **Observe first.** Map existing tools, workflows, and pain before inventing features.
 2. **Keep a working thesis, not a spec.** The thesis can be wrong. We rewrite it when evidence changes.
-3. **Ask before assuming.** Personal taste, music habits, and big-picture goals matter more than a generic "DJ + audiophile" feature list.
+3. **Ask before assuming.** Personal taste, music habits, and big-picture goals matter more than a generic "DJ + audiophile" feature list. Ask one question at a time.
 4. **Decide in layers.** Intent → jobs → capabilities → first slice → roadmap. Skip a layer and the product becomes a pile of features.
 5. **Prototype to learn, not to ship.** Diagrams, thought exercises, and thin verticals exist to make tradeoffs visible.
 
@@ -19,10 +19,12 @@ The product is not specified yet. That is intentional. We are treating discovery
 | [landscape.md](./landscape.md) | What already exists, who it serves, and where it breaks |
 | [jobs-and-pains.md](./jobs-and-pains.md) | Jobs to be done and the structural problems underneath them |
 | [working-thesis.md](./working-thesis.md) | Current guess at what Muse is and is not |
-| [questions.md](./questions.md) | Open questions that still need Stamati's taste and intent |
+| [interview.md](./interview.md) | Answers, in order, as they arrive |
+| [questions.md](./questions.md) | Remaining questions; ask one at a time |
 
 ## Decision log
 
 Keep short, dated notes here when a preference or constraint becomes real.
 
 - 2026-09-12 — Started discovery. Repo is greenfield. Working name: Muse. Framing from Stamati: local-first music management for DJs, audiophiles, and power users. Requirements are intentionally incomplete.
+- 2026-09-12 — Stamati: local DJ + audiophile, frequent shows. Felt jobs: source quality files → organize files → accurate metadata/album → consistent filenames → live setlists. Ask questions one at a time.

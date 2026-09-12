@@ -2,6 +2,8 @@
 
 Features are downstream of jobs. This document lists the jobs a serious music person actually hires software for, and the pains that show up when the job is split across five apps.
 
+Stamati's felt order, 2026-09-12: **source quality files → organize files → accurate metadata/album → consistent filenames → live setlists.** The sections below still describe the wider job space; his list is the filter we should keep returning to.
+
 ## Jobs to be done
 
 ### Keep the collection trustworthy

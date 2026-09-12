@@ -1,5 +1,7 @@
 # Open questions
 
+Ask **one question at a time.** Capture the answer in [interview.md](./interview.md) before asking the next.
+
 Answer in whatever form is natural: a rant, a list, "I don't know yet," or "this question is the wrong question." Wrong questions are useful too.
 
 Priority is about *how much the answer changes the product*, not about how easy the question is.
@@ -9,6 +11,7 @@ Priority is about *how much the answer changes the product*, not about how easy 
 These matter more than any competitor matrix.
 
 1. **What is your real relationship to music right now?** Playing out, bedroom mixing, collecting, hi-fi listening, producing, all of it at different intensities? Which one hurts when the software is bad?
+   - *Answered 2026-09-12.* Local DJ + audiophile, frequent shows. Hurts: source quality files, organize files, accurate metadata/album, consistent filenames, live setlists.
 2. **Walk through a real week.** Where does new music arrive? Where do you listen? Where do you prepare? Where do you get angry?
 3. **What does your library look like?** Rough size, formats (MP3 / AIFF / FLAC / WAV / DSD), folder religion, one disk or many, laptops plus a desktop, NAS or not.
 4. **Which apps do you already live in?** Which do you love despite their flaws? Which do you open only because you have to?
@@ -47,4 +50,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Reply to any subset. A vivid answer to questions 1, 2, 12, and 18 will move us further than a complete questionnaire.
+Currently asking question 2, narrowed to a single path: download → live setlist.

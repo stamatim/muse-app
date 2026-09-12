@@ -6,6 +6,18 @@ Status: provisional. Rewrite this when a better sentence appears.
 
 Muse is a local-first music *operating system*: the place a person takes music in, learns what it is, keeps it honest, prepares it for the contexts they care about, and lives with it — without handing the collection to a vendor database.
 
+## What Stamati has confirmed so far
+
+The jobs that currently hurt, in his order:
+
+1. Source high-quality files
+2. Organize the files on disk
+3. Keep metadata and album data accurate
+4. Keep filenames consistent
+5. Build setlists that work live
+
+That is a pipeline, not a booth app. Acquisition and file honesty are ahead of performance features until he says otherwise.
+
 ## What that is trying to say
 
 Not a DJ app. Not Roon. Not beets with a coat of paint.
@@ -81,12 +93,12 @@ That scene is a thought exercise, not a commitment. If it feels wrong, the thesi
 
 ## First-slice candidates (not a roadmap yet)
 
-When we are ready to prototype, the useful slices are probably one of these, not "build the whole OS":
+When we are ready to prototype, the useful slices now look more like this — still not a roadmap:
 
-1. **Inbox → identity → commit.** Quarantine, fingerprint, review, write tags / rename by policy.
-2. **Duplicate politics.** Acoustic + metadata match, keeper rules, preserve cues and memberships.
-3. **Library health.** Missing files, unanalysed tracks, junk tags, neglected regions.
-4. **Listening shell over an honest index.** Fast browse, audition, notes, queues — no decks.
-5. **Export adapter.** One outbound path to Rekordbox or M3U, to prove Muse can be a hub.
+1. **Quality intake.** Get a file, judge whether it is good enough to keep, quarantine it.
+2. **Inbox → identity → commit.** Accurate album/metadata, then a filename and folder policy.
+3. **Set construction.** Playlists that are written for a room, not a shuffle.
+4. **Library health / duplicates.** Only after the happy path is honest.
+5. **Export adapter.** Only if the live set still has to leave Muse for the booth.
 
-We should not pick a slice until the questions in the next document have some answers. A beautiful inbox is wasted if the real wound is booth export. A perfect Rekordbox bridge is wasted if the real wound is living with 40,000 poorly identified files.
+Cues, grids, and bit-perfect playback remain possible later. They are not in the felt list yet.
