@@ -23,6 +23,7 @@ These matter more than any competitor matrix.
 ## Taste
 
 6. **What does intuitive mean to you?** Invisible automation, or visible power with humane defaults? Do you want to feel the machinery?
+   - *Partial 2026-09-12.* Crates is "not as intuitive as I would like." Fast + clear UI + fewer bugs are named. The positive definition is still open.
 7. **Which room should the UI feel like?** Dark studio, warm listening room, archival reading room, something else. Can it be more than one mode?
 8. **Keyboard, mouse, or both?** Do you think in tables and queries, or in covers and crates?
 9. **How do you feel about AI touching tags?** Fine if local / reviewable, exciting if it saves Sundays, or a last resort after fingerprints and MusicBrainz?
@@ -33,7 +34,8 @@ These matter more than any competitor matrix.
 11. **Who is this for first?** You for the next year, a small public of people like you, or a real product from the beginning?
 12. **What would make Muse a failure even if it shipped a lot of features?** Examples: feels like Electron junk; writes tags you did not approve; never leaves your machine so you abandon it; becomes Rekordbox with extra steps.
 13. **What is local-first, in your mouth?** No account ever; optional encrypted sync later; self-hosted on a NAS; "the files stay, the index can travel."
-14. **How should Muse relate to Rekordbox / Serato / Roon / beets?** Replace, sit above, sit beside, import-only, export-only?
+14. **How should Muse relate to Rekordbox / Serato / Roon / beets / Crates?** Replace, sit above, sit beside, import-only, export-only?
+    - *Answered 2026-09-12.* Replace Crates eventually. Rekordbox stays the booth. Overlap with Crates is expected; Muse must also add what Crates lacks.
 15. **Platforms you will actually use daily?** macOS, Windows, Linux, iOS, Android. Which one is home?
 16. **Open source, personal, or commercial?** This changes what "done" looks like and how sharp the first slice can be.
 17. **Which anti-jobs are real?** See the list in [jobs-and-pains.md](./jobs-and-pains.md). Especially: is live performance in-scope ever?
@@ -53,4 +55,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: what still hurts about Crates — why isn't it already enough.
+Currently asking: which features Crates lacks that he already knows he wants in Muse.

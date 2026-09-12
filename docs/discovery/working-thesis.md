@@ -4,7 +4,7 @@ Status: provisional. Rewrite this when a better sentence appears.
 
 ## One sentence
 
-Muse is a local-first music *operating system*: the place a person takes music in, learns what it is, keeps it honest, prepares it for the contexts they care about, and lives with it — without handing the collection to a vendor database.
+Muse is a local-first music *operating system* that **replaces Crates**: the place a person takes music in, learns what it is, keeps it honest, prepares it for the contexts they care about, and lives with it — without handing the collection to a vendor database.
 
 ## What Stamati has confirmed so far
 
@@ -20,7 +20,7 @@ That is a pipeline, not a booth app. The confirmed path is:
 
 **SoundCloud (`scdl` ≈ m4a, or Hypedit/manual ≈ mp3/wav) / Beatport → Crates Inbox → manual metadata → processed → Collection or DJ Library → Rekordbox (analyze, grid, cues, playlists).** `scdl --archive` is the SoundCloud-only duplicate ledger.
 
-Rekordbox owns performance prep. **Crates is the current workshop.** Muse is not a greenfield librarian in his life; it has to win jobs Crates still fails, or stay a thought experiment.
+Rekordbox owns performance prep. **Crates is the current workshop and the product to replace.** It is slow, the UI is awful, it is not intuitive enough, and it is buggy. Muse should overlap Crates (inbox → process → Collection / DJ Library → Rekordbox) and add what Crates lacks. Those missing features are not listed yet.
 
 Picard / MusicBrainz is a rejected path: coverage is too thin for the music he plays. Do not build "Picard, but ours."
 
@@ -74,6 +74,7 @@ The missing shape is a *home* that respects all three clocks — years, weeks, t
 ## What Muse is not, until proven otherwise
 
 - A replacement for CDJs or Serato on Saturday night
+- A companion that leaves him living in Crates forever
 - A metadata cloud
 - A "smart AI DJ" that builds sets as the headline feature
 - An everything-app that also rips CDs, sells tracks, and hosts a community

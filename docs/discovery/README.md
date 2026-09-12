@@ -39,3 +39,4 @@ Keep short, dated notes here when a preference or constraint becomes real.
 - 2026-09-12 — If a file sounds unplayable, it is not used. Ear gate; destination of the file still unknown.
 - 2026-09-12 — Unplayable files are probably deleted. Cold storage remains for match losers, not for junk audio.
 - 2026-09-12 — Workshop is Crates (inbox → manual metadata → Collection or DJ Library → Rekordbox). Picard abandoned: clunky, MusicBrainz coverage too thin.
+- 2026-09-12 — Muse replaces Crates. Crates hurts: slow, awful UI, not intuitive, buggy. Overlap is fine; Muse must also add features Crates lacks.

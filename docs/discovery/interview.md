@@ -218,6 +218,19 @@ Also offered, unprompted:
 - Muse must explain itself *against Crates*, not only against Rekordbox and Picard.
 - Filename tool is still unnamed; it may be Crates rename, or still by hand.
 
+## 2026-09-12 — Muse replaces Crates
+
+**Asked:** What still hurts about Crates — why isn't it already enough?
+
+**Answer:** Slow. Awful UI. Not intuitive enough. Lots of bugs. He wants to **eventually replace Crates with Muse**. Muse will overlap with Crates, and must also include **features Crates lacks**.
+
+**What this changes:**
+
+- Relationship is decided: **replace**, not sit beside. Overlap is expected and fine.
+- Taste bar vs Crates: **fast, good-looking, intuitive, reliable.**
+- Scope bar vs Crates: keep the jobs that work (inbox → process → Collection / DJ Library → Rekordbox), add the jobs Crates does not do (waveform ledger, Beatport archive, quality fitness, USB derivatives, setlists — candidates, not a locked list).
+- The missing-feature list is still his to name.
+
 ## Next question
 
-What still hurts about Crates — why isn't it already enough?
+Which features does Crates lack that you already know you want in Muse?
