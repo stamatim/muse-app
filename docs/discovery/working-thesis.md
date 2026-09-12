@@ -123,7 +123,7 @@ When we are ready to prototype, the useful slices now look more like this — st
 
 1. **The processed gate.** An explicit processed mark — Crates does not have this. Metadata, art, filename, then yes/no.
 2. **yt-dlp in the app.** Acquisition without leaving for `scdl` in a terminal — still local, still archive-aware.
-3. **Directed mix graph + timed sets.** Remember **A→B** (directed) and **how** (gradual, fader swap, echo out, …). Seed a set from track 1; next options = known edges, key, genre. Also remember energy / phrasing / clash after he decides. Never invent the edges.
+3. **Directed mix graph + timed sets.** Remember **A→B** (directed) and **how** (gradual, fader swap, echo out, …). Edges are usually learned **while prepping**. Seed a set from track 1; next options = known edges, key, genre. Never invent the edges.
 4. **Match review + cold storage.** When waveforms collide, compare quality / tags / art, keep one file in the library, demote the loser to cold storage.
 5. **USB derivatives.** If the keeper is wav and the stick needs `mp3`/`m4a`, transcode downward and **keep the result on disk**. Never promote m4a to wav.
 6. **Quality fitness.** Precautionary speaker-scale flags. If it sounds unplayable, it never becomes a working track and is probably deleted. Do not treat the container as the cause.

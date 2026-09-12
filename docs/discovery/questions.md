@@ -60,6 +60,6 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: when he would add an A→B edge — prep, after a gig, or both.
+Currently asking: how he tries A→B while prepping (Rekordbox, headphones, in his head).
 
 Filename format is parked (asked 2026-09-12; he continued the mix-graph thread).

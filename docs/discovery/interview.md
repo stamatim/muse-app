@@ -374,6 +374,14 @@ Filename question parked — he continued the set thread.
 
 Picking the **first song** should immediately offer next-track options: similar genre, in key, or a **transition he already knows works**.
 
+```mermaid
+flowchart LR
+  A --> B
+  A --> D
+  C --> D
+  D --> C
+```
+
 **What this changes:**
 
 - The memory is a **directed graph of transitions**, not a flat "sounds good" flag. Edge data includes **mix technique**.
@@ -381,6 +389,18 @@ Picking the **first song** should immediately offer next-track options: similar 
 - Clash can be a negative edge later; the named want is **positive known-good** plus *how*.
 - Filename format is still unknown.
 
+## 2026-09-12 — Edges are learned in prep
+
+**Asked:** When would you add "A goes into B" — while prepping, after you played it out, or both?
+
+**Answer:** Usually he figures this out **while prepping**.
+
+**What this changes:**
+
+- The mix graph is a **studio/prep artifact**, not a gig diary (unless that comes later).
+- Muse must be useful in the same session where he tries A→B — mark the edge while the mix is still in his ears.
+- After-gig capture is not the default path. Do not design the first slice around show history.
+
 ## Next question
 
-When would you add "A goes into B" — while prepping, after you played it out, or both?
+When you are prepping, how do you try A→B today — Rekordbox decks, headphones only, or in your head?
