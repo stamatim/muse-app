@@ -352,6 +352,18 @@ Where it falls apart: not answered yet.
 - Those judgments **live only in his head**. They evaporate between sessions. Muse could remember them *after* he decides — he does not do that today.
 - Do not auto-write energy, phrasing, or "mixes with" as if they were BPM.
 
+## 2026-09-12 — Remember the ear judgments
+
+**Asked:** If you decide energy, phrasing, or that A clashes with B, should Muse remember that for next time?
+
+**Answer:** **Yes.**
+
+**What this changes:**
+
+- Muse-owned work now includes **energy, phrasing, and pairwise vocal-clash** (and likely "mixes / does not mix") as first-class memory — written only after he decides.
+- That memory is why a local index exists beyond tags on disk. Rekordbox will not hold A-vs-B clash.
+- How he wants to express energy/phrasing (number, words, marks) is still open. Do not invent a scale yet.
+
 ## Next question
 
-If you decide energy, phrasing, or that A clashes with B, should Muse remember that for next time?
+What filename format are you trying to keep consistent?

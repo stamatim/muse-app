@@ -47,7 +47,7 @@ Not a DJ app. Not Roon. Not beets with a coat of paint.
 A daily environment whose source of truth is:
 
 1. **The files you own**, on disks you control
-2. **A local index** that can be rebuilt from those files plus an explicit Muse database for work that files cannot hold
+2. **A local index** that can be rebuilt from those files plus an explicit Muse database for work that files cannot hold (energy, phrasing, A-vs-B clash, processed, ledger)
 3. **Optional** network services (MusicBrainz, Discogs, cover art, later sync) that enrich but never own the library
 
 ```mermaid
@@ -123,7 +123,7 @@ When we are ready to prototype, the useful slices now look more like this — st
 
 1. **The processed gate.** An explicit processed mark — Crates does not have this. Metadata, art, filename, then yes/no.
 2. **yt-dlp in the app.** Acquisition without leaving for `scdl` in a terminal — still local, still archive-aware.
-3. **Timed set curation, especially sequence.** Trusted track data: **key, genre, BPM**. Ear / pairwise: **energy, phrasing, vocal clash**. Those judgments are not written down today. Offer to remember them after he decides; do not invent them.
+3. **Timed set curation, especially sequence.** Trusted track data: **key, genre, BPM**. Ear / pairwise: **energy, phrasing, vocal clash** — **remember after he decides**, never invent.
 4. **Match review + cold storage.** When waveforms collide, compare quality / tags / art, keep one file in the library, demote the loser to cold storage.
 5. **USB derivatives.** If the keeper is wav and the stick needs `mp3`/`m4a`, transcode downward and **keep the result on disk**. Never promote m4a to wav.
 6. **Quality fitness.** Precautionary speaker-scale flags. If it sounds unplayable, it never becomes a working track and is probably deleted. Do not treat the container as the cause.

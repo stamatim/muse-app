@@ -60,4 +60,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: if Muse should remember energy, phrasing, and vocal-clash judgments once he decides them.
+Currently asking: what filename format he tries to keep consistent.
