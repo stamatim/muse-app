@@ -32,7 +32,7 @@ USB needs a lighter file sometimes (`mp3`/`m4a` for space and older players). If
 
 Quality is **fitness for the speaker system you will play**, as a precaution — he has not had a file fail on a bigger PA. Bedroom / small venue / club / festival are size proxies. Bitrate is a possible signal, not a rule.
 
-The quality pain he already has: some **SoundCloud** files sound bad, and format may be the wrong explanation. If it sounds **unplayable**, it is not used. That is an ear gate. Where the rejected file goes is still open.
+The quality pain he already has: some **SoundCloud** files sound bad, and format may be the wrong explanation. If it sounds **unplayable**, it is not used and is **probably deleted**. That is a different exit from cold storage (which keeps waveform-match losers).
 
 ## What that is trying to say
 
@@ -117,7 +117,7 @@ When we are ready to prototype, the useful slices now look more like this — st
 2. **A source-agnostic ledger.** Generalize `scdl --archive` so Beatport (and later sources) attach to the same track when the waveform matches. Store ids are aliases; audio is the key.
 3. **Match review + cold storage.** When waveforms collide, compare quality / tags / art, keep one file in the library, demote the loser to cold storage.
 4. **USB derivatives.** If the keeper is wav and the stick needs `mp3`/`m4a`, transcode downward and **keep the result on disk**. Never promote m4a to wav.
-5. **Quality fitness.** Precautionary speaker-scale flags, plus a way to catch SoundCloud files that sound bad for reasons other than format. Do not treat the container as the cause.
+5. **Quality fitness.** Precautionary speaker-scale flags. If it sounds unplayable, it never becomes a working track and is probably deleted. Do not treat the container as the cause.
 6. **Handoff to Rekordbox.** Import after honesty, not instead of it.
 7. **Set construction.** Still a named struggle; it currently starts only after cues exist in Rekordbox.
 

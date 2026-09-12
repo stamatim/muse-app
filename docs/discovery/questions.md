@@ -53,4 +53,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: when a file is unplayable, does it get deleted, sent to cold storage, or left in the inbox.
+Currently asking: before Rekordbox, what is used to fix metadata, add album art, and rename the file.

@@ -189,6 +189,18 @@ Also offered, unprompted:
 - "Unplayable" is an ear call, not a format call. What it sounds like is still unnamed.
 - The file's destination after rejection is unknown (delete, cold storage, sit in inbox).
 
+## 2026-09-12 — Unplayable files are deleted
+
+**Asked:** When you decide a file is unplayable, what happens to it — delete, cold storage, or leave it in the inbox?
+
+**Answer:** He would **probably delete it**.
+
+**What this changes:**
+
+- Two different exits: waveform-match **losers go to cold storage**; **unplayable files are deleted**.
+- Delete is a probable habit, not a sworn law. Muse should make delete feel reversible enough that "probably" does not become a scare, but should not treat trash as the same room as cold storage.
+- The working library should never see an unplayable file.
+
 ## Next question
 
-When you decide a file is unplayable, what happens to it — delete, cold storage, or leave it in the inbox?
+Before Rekordbox, what do you use to fix metadata, add album art, and rename the file?
