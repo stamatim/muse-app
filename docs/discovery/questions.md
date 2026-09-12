@@ -60,4 +60,6 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: what filename format he tries to keep consistent.
+Currently asking: when he would add an A→B edge — prep, after a gig, or both.
+
+Filename format is parked (asked 2026-09-12; he continued the mix-graph thread).

@@ -364,6 +364,23 @@ Where it falls apart: not answered yet.
 - That memory is why a local index exists beyond tags on disk. Rekordbox will not hold A-vs-B clash.
 - How he wants to express energy/phrasing (number, words, marks) is still open. Do not invent a scale yet.
 
+Filename question parked — he continued the set thread.
+
+## 2026-09-12 — A directed mix graph
+
+**Asked:** (filename) He answered a deeper version of remember-the-judgments instead.
+
+**Answer:** Muse should track **which tracks go well together** and **how he likes to mix them** (gradual mix, sudden fader swap, echo out, etc.). Edges are **directed**: A→B can work when B→A does not; C↔D can be mutual. Example: A→B, C→D, D→C, A→D.
+
+Picking the **first song** should immediately offer next-track options: similar genre, in key, or a **transition he already knows works**.
+
+**What this changes:**
+
+- The memory is a **directed graph of transitions**, not a flat "sounds good" flag. Edge data includes **mix technique**.
+- Set building becomes: choose a seed → walk known-good edges, with key/genre/BPM as other lenses — not generate a whole set from scratch.
+- Clash can be a negative edge later; the named want is **positive known-good** plus *how*.
+- Filename format is still unknown.
+
 ## Next question
 
-What filename format are you trying to keep consistent?
+When would you add "A goes into B" — while prepping, after you played it out, or both?

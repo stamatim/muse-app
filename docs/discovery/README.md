@@ -48,3 +48,4 @@ Keep short, dated notes here when a preference or constraint becomes real.
 - 2026-09-12 — Trusts key, genre, BPM, vocals as data. Energy and phrasing are ear calls.
 - 2026-09-12 — Correction: vocals clash (A vs B) is also an ear call. Energy/phrasing/clash are not written down.
 - 2026-09-12 — Muse should remember energy, phrasing, and vocal-clash judgments after he decides them.
+- 2026-09-12 — Mix memory is a directed graph: A→B plus technique (gradual, fader swap, echo out, …). Seed track → next options (known edge, genre, key). Filename still open.
