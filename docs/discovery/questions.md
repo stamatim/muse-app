@@ -53,4 +53,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: after a keeper is chosen, does the other file leave the library, and is the USB encode stored or created at export time.
+Currently asking: is the lighter USB encode kept on disk, or created when building the stick.

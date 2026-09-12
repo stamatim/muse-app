@@ -102,8 +102,23 @@ flowchart LR
 - Same track is still one work. Choosing a keeper is a **review**, not an automatic "highest bitrate wins."
 - Keeper criteria are plural: audio quality *and* tag/art completeness.
 - **Library file** and **USB file** are different jobs. A lossless original can lose the gig because of stick space or old-player load time.
-- Unresolved: after the comparison, does the loser leave the disk, or can the library hold a master plus a gig encode?
+- Unresolved at the time: after the comparison, does the loser leave the disk?
+
+## 2026-09-12 — The loser leaves the library, not the world
+
+**Asked:** After you pick a keeper, does the other file leave the library — and is the lighter USB file kept on disk or created at export?
+
+**Answer (library half):** Yes. The other file leaves the library in favor of the kept file. It should not be permanently deleted. It goes to **cold storage**, still reachable later if needed.
+
+USB half: not answered yet.
+
+**What this changes:**
+
+- A track now has three file states: **inbox / unprocessed**, **library (one keeper)**, **cold storage (losers, recoverable)**.
+- Cold storage is a first-class place, not Trash and not the collection Rekordbox should see.
+- Delete is the wrong verb. Demote is the right one.
+- The USB encode question is still open.
 
 ## Next question
 
-After you pick a keeper, does the other file leave the library — and is the lighter USB file something you keep on disk, or something you would create when building the stick?
+Is the lighter USB file (`mp3` / `m4a`) something you keep on disk, or something you would create when you build the stick?

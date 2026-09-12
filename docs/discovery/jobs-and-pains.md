@@ -8,7 +8,7 @@ Confirmed path: **SoundCloud / Beatport → metadata + art → filename → proc
 
 The live ledger is `scdl --archive` (SoundCloud ids in a txt file). Beatport purchases cannot be added. Desired identity: **same waveform = same track**, regardless of store, filename, or format.
 
-Matched files are compared; a keeper is chosen by quality, metadata, and art. A lighter `mp3`/`m4a` may still be what goes on a USB, because wav costs space and can load slowly on older players. Whether the library stores one file or a master-plus-gig-encode is unresolved.
+Matched files are compared; a keeper is chosen by quality, metadata, and art. The keeper stays in the library. The loser is demoted to **cold storage**, not deleted. A lighter `mp3`/`m4a` may still be what goes on a USB, because wav costs space and can load slowly on older players. Whether that gig encode is stored or created at export is unresolved.
 
 The sections below still describe the wider job space; his path is the filter we should keep returning to.
 

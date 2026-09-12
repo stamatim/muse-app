@@ -26,7 +26,7 @@ Current ledger: `scdl --archive` (SoundCloud ids in a txt file). Beatport cannot
 
 Desired identity: **same waveform = same track**, across stores, names, and formats. Store ids are aliases. Filenames are not identity.
 
-When two files match, compare and keep the better one by **quality + metadata + art**. That choice is a review. USB export is a second choice: `wav` can lose to `mp3`/`m4a` because of stick space and older players loading slowly. Library master and gig file are not automatically the same object.
+When two files match, compare and keep the better one by **quality + metadata + art**. The keeper stays in the library. The loser is **demoted to cold storage**, not deleted — still reachable later. USB export is a second choice: `wav` can lose to `mp3`/`m4a` because of stick space and older players loading slowly. Whether that gig encode is stored or created at export is still open.
 
 ## What that is trying to say
 
@@ -80,7 +80,7 @@ These are the arguments the product will keep having with itself. Better to name
 | --- | --- | --- |
 | Truth | Files and tags on disk | Rich app database |
 | Identity | Waveform / acoustic match | Store id, filename, or MusicBrainz |
-| Duplicates | One reviewed keeper | Master in the library + lighter gig encode |
+| Duplicates | One library keeper; loser in cold storage | Several active encodes in the library |
 | Delivery | Play the library file | Export a USB-sized encode for old players |
 | Automation | Inbox that cleans itself | Never write a tag I did not see |
 | Audience | Stamati's own library | Other DJs / audiophiles |
@@ -108,7 +108,7 @@ When we are ready to prototype, the useful slices now look more like this — st
 
 1. **The processed gate.** Metadata, album art, filename policy, then an explicit yes/no before the file may move.
 2. **A source-agnostic ledger.** Generalize `scdl --archive` so Beatport (and later sources) attach to the same track when the waveform matches. Store ids are aliases; audio is the key.
-3. **Inbox → commit to disk.** Move only processed files into the library location Rekordbox is allowed to see.
+3. **Match review.** When waveforms collide, compare quality / tags / art and pick a keeper. USB format is a later delivery choice, not the identity.
 4. **Handoff to Rekordbox.** Import after honesty, not instead of it.
 5. **Set construction.** Still a named struggle; it currently starts only after cues exist in Rekordbox.
 
