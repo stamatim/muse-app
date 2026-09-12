@@ -83,6 +83,8 @@ These products exist because tribe 1 is a bad librarian. They sit *on top of* Re
 
 The honest read: this tribe proves there is demand for a *system of record above the booth apps*. It also proves the market has been willing to buy that as a Swiss Army knife, not as a beautiful daily driver.
 
+**Closest current home: [Crates](https://crates.app).** Stamati already lives here. Inbox holds unprocessed files; he tags each song by hand; processed tracks go to Collection or DJ Library; then Rekordbox. Crates also advertises Discogs/Bandcamp lookup, rename, USB convert, an Archive crate, and local-first storage. Picard was tried and abandoned: admirable idea, clunky, and **MusicBrainz often has no entry** for the music he actually plays. Any Muse auto-tag that assumes MusicBrainz will repeat that failure. Crates is the product Muse must beat or sit beside — not a footnote.
+
 ### 3. Collectors and tag obsessives
 
 beets, MusicBrainz Picard, MusicBee, foobar2000-as-librarian, Mp3tag, Kid3, Yate, SongKong, bliss, Graffiti, LexiTag, PMDA.

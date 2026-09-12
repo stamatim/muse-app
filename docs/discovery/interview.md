@@ -201,6 +201,23 @@ Also offered, unprompted:
 - Delete is a probable habit, not a sworn law. Muse should make delete feel reversible enough that "probably" does not become a scare, but should not treat trash as the same room as cold storage.
 - The working library should never see an unplayable file.
 
+## 2026-09-12 — Picard abandoned; Crates is the workshop
+
+**Asked:** Before Rekordbox, what do you use to fix metadata, add album art, and rename the file?
+
+**Answer:**
+
+- Tried **MusicBrainz Picard**. Idea admirable, product clunky. Many songs were **not in the database**, so he left it.
+- Now uses **[Crates](https://crates.app)**. It finds unprocessed files in the inbox. He updates metadata **manually, song by song**. Once processed, he adds the file to Crates **Collection** or **DJ Library**, then imports into Rekordbox.
+
+**What this changes:**
+
+- The pre-Rekordbox app is not hypothetical. **Crates already has Inbox / processed / Collection / DJ Library / Rekordbox handoff.**
+- Manual tagging is the current cost of honesty. Auto-lookup failed because **his catalog is not MusicBrainz-shaped** (SoundCloud, DJ tools, missing releases).
+- Collection vs DJ Library is a real split he already uses (listening keepers vs gig-ready).
+- Muse must explain itself *against Crates*, not only against Rekordbox and Picard.
+- Filename tool is still unnamed; it may be Crates rename, or still by hand.
+
 ## Next question
 
-Before Rekordbox, what do you use to fix metadata, add album art, and rename the file?
+What still hurts about Crates — why isn't it already enough?

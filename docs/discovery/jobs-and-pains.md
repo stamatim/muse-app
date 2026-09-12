@@ -4,7 +4,7 @@ Features are downstream of jobs. This document lists the jobs a serious music pe
 
 Stamati's felt order, 2026-09-12: **source quality files → organize files → accurate metadata/album → consistent filenames → live setlists.**
 
-Confirmed path: **SoundCloud (`scdl` ≈ m4a, Hypedit/manual ≈ mp3/wav) / Beatport → metadata + art → filename → processed → move → duplicate record → Rekordbox (analyze, grid, cues, playlists).** Rekordbox is the booth. The librarian work, including an explicit processed gate and a same-track ledger, happens before import.
+Confirmed path: **SoundCloud (`scdl` ≈ m4a, Hypedit/manual ≈ mp3/wav) / Beatport → Crates Inbox → manual metadata → processed → Collection or DJ Library → Rekordbox (analyze, grid, cues, playlists).** Rekordbox is the booth. Crates is the current workshop. Picard was abandoned (clunky; MusicBrainz misses his catalog).
 
 The live ledger is `scdl --archive` (SoundCloud ids in a txt file). Beatport purchases cannot be added. Desired identity: **same waveform = same track**, regardless of store, filename, or format.
 

@@ -38,3 +38,4 @@ Keep short, dated notes here when a preference or constraint becomes real.
 - 2026-09-12 — No personal PA-scale failure; speaker fitness is precautionary. Some SoundCloud files sound bad; format may be unrelated.
 - 2026-09-12 — If a file sounds unplayable, it is not used. Ear gate; destination of the file still unknown.
 - 2026-09-12 — Unplayable files are probably deleted. Cold storage remains for match losers, not for junk audio.
+- 2026-09-12 — Workshop is Crates (inbox → manual metadata → Collection or DJ Library → Rekordbox). Picard abandoned: clunky, MusicBrainz coverage too thin.

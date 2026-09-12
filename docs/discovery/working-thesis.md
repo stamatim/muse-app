@@ -18,9 +18,11 @@ The jobs that currently hurt, in his order:
 
 That is a pipeline, not a booth app. The confirmed path is:
 
-**SoundCloud (`scdl` ≈ m4a, or Hypedit/manual ≈ mp3/wav) / Beatport → metadata + art → filename → processed → move → duplicate record → Rekordbox (analyze, grid, cues, playlists).**
+**SoundCloud (`scdl` ≈ m4a, or Hypedit/manual ≈ mp3/wav) / Beatport → Crates Inbox → manual metadata → processed → Collection or DJ Library → Rekordbox (analyze, grid, cues, playlists).** `scdl --archive` is the SoundCloud-only duplicate ledger.
 
-Rekordbox owns performance prep. Muse's first home is the work that must be true *before* import, plus a ledger that says "I already have this."
+Rekordbox owns performance prep. **Crates is the current workshop.** Muse is not a greenfield librarian in his life; it has to win jobs Crates still fails, or stay a thought experiment.
+
+Picard / MusicBrainz is a rejected path: coverage is too thin for the music he plays. Do not build "Picard, but ours."
 
 Current ledger: `scdl --archive` (SoundCloud ids in a txt file). Beatport cannot write that file.
 
