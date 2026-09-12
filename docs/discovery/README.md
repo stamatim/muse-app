@@ -30,3 +30,4 @@ Keep short, dated notes here when a preference or constraint becomes real.
 - 2026-09-12 — Stamati: local DJ + audiophile, frequent shows. Felt jobs: source quality files → organize files → accurate metadata/album → consistent filenames → live setlists. Ask questions one at a time.
 - 2026-09-12 — Path: SoundCloud/Beatport → metadata+art → filename → processed → move → track record → Rekordbox analyze/grid/cues → playlists. Same work allowed across wav/mp3/m4a.
 - 2026-09-12 — Ledger today: `scdl --archive` (SoundCloud ids only). Beatport cannot join it. Desired identity: same waveform = same track, across store, name, and format.
+- 2026-09-12 — Matched files are compared; keeper wins on quality + metadata + art. USB may still want mp3/m4a because wav is large and slower on older players.

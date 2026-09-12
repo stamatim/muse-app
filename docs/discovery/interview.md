@@ -89,9 +89,21 @@ flowchart LR
 - The live ledger is a **store-specific download archive**, not an acoustic index. It only knows SoundCloud ids.
 - Beatport is a first-class hole in the same-track story, not a minor extra source.
 - Desired identity is **waveform equality**, not filename, tags, or store id.
-- This sits in tension with the earlier note that format variants (`wav` / `mp3` / `m4a`) are kept on purpose. Waveform-same files *are* the same track even across formats. Whether a second encode should still be stored is the next question.
 - Muse, if it owns intake, should generalize `--archive` into a source-agnostic ledger keyed by audio, with store ids as aliases.
+
+## 2026-09-12 — When two waveforms match
+
+**Asked:** When two files share a waveform, what should happen to the files?
+
+**Answer:** Compare them and keep the one worth keeping, judged on **quality, metadata, and album art**. WAV usually costs more USB space, so there are times to put `m4a` or `mp3` on the stick instead. WAV can also load more slowly on older DJ players.
+
+**What this changes:**
+
+- Same track is still one work. Choosing a keeper is a **review**, not an automatic "highest bitrate wins."
+- Keeper criteria are plural: audio quality *and* tag/art completeness.
+- **Library file** and **USB file** are different jobs. A lossless original can lose the gig because of stick space or old-player load time.
+- Unresolved: after the comparison, does the loser leave the disk, or can the library hold a master plus a gig encode?
 
 ## Next question
 
-When two files share a waveform (SoundCloud and Beatport, or `mp3` and `wav`), what should happen to the files?
+After you pick a keeper, does the other file leave the library — and is the lighter USB file something you keep on disk, or something you would create when building the stick?

@@ -13,7 +13,7 @@ These matter more than any competitor matrix.
 1. **What is your real relationship to music right now?** Playing out, bedroom mixing, collecting, hi-fi listening, producing, all of it at different intensities? Which one hurts when the software is bad?
    - *Answered 2026-09-12.* Local DJ + audiophile, frequent shows. Hurts: source quality files, organize files, accurate metadata/album, consistent filenames, live setlists.
 2. **Walk through a real week.** Where does new music arrive? Where do you listen? Where do you prepare? Where do you get angry?
-   - *Answered 2026-09-12 as a path, not a week.* SoundCloud/Beatport → metadata+art → filename → processed → move → duplicate record → Rekordbox analyze/grid/cues → playlists. Same track allowed in wav/mp3/m4a.
+   - *Answered 2026-09-12 as a path, not a week.* SoundCloud/Beatport → metadata+art → filename → processed → move → duplicate record → Rekordbox analyze/grid/cues → playlists. Ledger is `scdl --archive` (SoundCloud ids). Ideal same-track test is waveform, not name or format.
 3. **What does your library look like?** Rough size, formats (MP3 / AIFF / FLAC / WAV / DSD), folder religion, one disk or many, laptops plus a desktop, NAS or not.
 4. **Which apps do you already live in?** Which do you love despite their flaws? Which do you open only because you have to?
    - *Partial 2026-09-12.* Rekordbox is the booth. Sources are SoundCloud (`scdl` / yt-dlp + `--archive`) and Beatport. Pre-Rekordbox tools for tags/art/renaming are still unknown.
@@ -53,4 +53,4 @@ These matter more than any competitor matrix.
 
 ---
 
-Currently asking: when two files share a waveform, what should happen to the files.
+Currently asking: after a keeper is chosen, does the other file leave the library, and is the USB encode stored or created at export time.

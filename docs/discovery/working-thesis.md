@@ -26,6 +26,8 @@ Current ledger: `scdl --archive` (SoundCloud ids in a txt file). Beatport cannot
 
 Desired identity: **same waveform = same track**, across stores, names, and formats. Store ids are aliases. Filenames are not identity.
 
+When two files match, compare and keep the better one by **quality + metadata + art**. That choice is a review. USB export is a second choice: `wav` can lose to `mp3`/`m4a` because of stick space and older players loading slowly. Library master and gig file are not automatically the same object.
+
 ## What that is trying to say
 
 Not a DJ app. Not Roon. Not beets with a coat of paint.
@@ -78,7 +80,8 @@ These are the arguments the product will keep having with itself. Better to name
 | --- | --- | --- |
 | Truth | Files and tags on disk | Rich app database |
 | Identity | Waveform / acoustic match | Store id, filename, or MusicBrainz |
-| Duplicates | One canonical file | Intentional extra encodes (`wav` + `mp3`) |
+| Duplicates | One reviewed keeper | Master in the library + lighter gig encode |
+| Delivery | Play the library file | Export a USB-sized encode for old players |
 | Automation | Inbox that cleans itself | Never write a tag I did not see |
 | Audience | Stamati's own library | Other DJs / audiophiles |
 | Surface | Keyboard-dense power tool | Warm, browsable listening room |
