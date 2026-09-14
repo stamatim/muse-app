@@ -1,0 +1,74 @@
+import { Effect, Layer } from "effect"
+
+import { IdentityFailed } from "./errors.ts"
+import { IdentityEngine } from "./identity.ts"
+import type { AudioTags, ProbeResult } from "./types.ts"
+
+const blank = (value: string | null | undefined): string | undefined => value ?? undefined
+
+const toJsTags = (tags: AudioTags) => ({
+  title: blank(tags.title),
+  artist: blank(tags.artist),
+  albumArtist: blank(tags.albumArtist),
+  album: blank(tags.album),
+  date: blank(tags.date),
+  trackNumber: blank(tags.trackNumber),
+  genres: blank(tags.genres),
+  remixer: blank(tags.remixer),
+  label: blank(tags.label),
+  hasCover: tags.hasCover,
+})
+
+const toProbe = (result: ProbeResult): ProbeResult => ({
+  ...result,
+  unplayableReason: blank(result.unplayableReason),
+  pcmSha256: blank(result.pcmSha256),
+  tags: toJsTags(result.tags),
+})
+
+const toJsProbe = (result: ProbeResult) => ({
+  playable: result.playable,
+  unplayableReason: blank(result.unplayableReason),
+  pcmSha256: blank(result.pcmSha256),
+  fingerprint: result.fingerprint,
+  identityHint: result.identityHint,
+  format: result.format,
+  codec: result.codec,
+  sampleRate: result.sampleRate,
+  channels: result.channels,
+  bitsPerSample: result.bitsPerSample,
+  durationSecs: result.durationSecs,
+  tags: toJsTags(result.tags),
+})
+
+export const NativeIdentityLive = Layer.effect(
+  IdentityEngine,
+  Effect.tryPromise({
+    try: async () => {
+      const native = await import("@muse/identity")
+      const wrap = <A>(path: string, run: () => A) =>
+        Effect.try({
+          try: run,
+          catch: (cause) =>
+            new IdentityFailed({ path, cause: cause instanceof Error ? cause.message : String(cause) }),
+        })
+      return IdentityEngine.of({
+        probe: (path) => wrap(path, () => toProbe(native.probe(path))),
+        sameWork: (a, b) => Effect.sync(() => native.sameWork(toJsProbe(a), toJsProbe(b))),
+        readTags: (path) => wrap(path, () => toJsTags(native.readTags(path))),
+        writeTags: (path, tags) => wrap(path, () => native.writeTags(path, toJsTags(tags))),
+        readCover: (path) =>
+          wrap(path, () => {
+            const cover = native.readCover(path)
+            return cover ? { mime: cover.mime, bytes: new Uint8Array(cover.bytes) } : null
+          }),
+        writeCover: (path, mime, bytes) => wrap(path, () => native.writeCover(path, mime, Buffer.from(bytes))),
+      })
+    },
+    catch: (cause) =>
+      new IdentityFailed({
+        path: "",
+        cause: cause instanceof Error ? cause.message : String(cause),
+      }),
+  }),
+)

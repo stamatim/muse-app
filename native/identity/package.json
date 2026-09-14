@@ -1,0 +1,23 @@
+{
+  "name": "@muse/identity",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "files": ["index.js", "index.d.ts"],
+  "scripts": {
+    "build": "napi build --platform --manifest-path Cargo.toml",
+    "build:release": "napi build --platform --release --manifest-path Cargo.toml"
+  },
+  "napi": {
+    "binaryName": "identity",
+    "targets": [
+      "aarch64-apple-darwin",
+      "x86_64-apple-darwin",
+      "x86_64-unknown-linux-gnu"
+    ]
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "^3.8.6"
+  }
+}

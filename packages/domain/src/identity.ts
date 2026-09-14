@@ -1,0 +1,16 @@
+import { Context, Effect } from "effect"
+
+import { IdentityFailed } from "./errors.ts"
+import type { AudioTags, ProbeResult } from "./types.ts"
+
+export class IdentityEngine extends Context.Tag("IdentityEngine")<
+  IdentityEngine,
+  {
+    probe(path: string): Effect.Effect<ProbeResult, IdentityFailed>
+    sameWork(a: ProbeResult, b: ProbeResult): Effect.Effect<boolean>
+    readTags(path: string): Effect.Effect<AudioTags, IdentityFailed>
+    writeTags(path: string, tags: AudioTags): Effect.Effect<void, IdentityFailed>
+    readCover(path: string): Effect.Effect<{ mime: string; bytes: Uint8Array } | null, IdentityFailed>
+    writeCover(path: string, mime: string, bytes: Uint8Array): Effect.Effect<void, IdentityFailed>
+  }
+>() {}

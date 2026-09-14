@@ -1,0 +1,23 @@
+{
+  "name": "muse-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot app.tsx",
+    "build": "bun build --compile app.tsx --outfile dist/muse",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@gpuix/react": "^0.7.0",
+    "@muse/domain": "workspace:*",
+    "@muse/identity": "workspace:*",
+    "effect": "^3.22.2",
+    "react": "^19.2.4"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.0",
+    "@types/react": "^19.2.0",
+    "typescript": "^5.9.2"
+  }
+}

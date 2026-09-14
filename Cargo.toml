@@ -1,0 +1,8 @@
+[workspace]
+members = ["crates/identity", "native/identity"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "UNLICENSED"
+publish = false

@@ -1,0 +1,538 @@
+import { basename, dirname, extname, join } from "node:path"
+import { Effect } from "effect"
+
+import { formatFromPath } from "./audio.ts"
+import { IndexCache } from "./cache.ts"
+import { DjLibraryPathMissing, NotProcessed, TrackNotFound, VaultNotChosen, WindowsUnsupported } from "./errors.ts"
+import { formatFilename } from "./filename.ts"
+import { MuseFs } from "./fs.ts"
+import { IdentityEngine } from "./identity.ts"
+import { decideIdentity } from "./identity-policy.ts"
+import { Downloader } from "./ingest.ts"
+import { addSchemaField, ensureMuseSystem, listWorks, readSchema, readWork, removeSchemaField, writeWork } from "./muse-system.ts"
+import { destinationDirectory, resolveSettings, roomForPath } from "./rooms.ts"
+import { assertSupportedPlatform } from "./settings.ts"
+import type {
+  AppSettings,
+  AudioTags,
+  IdentityReport,
+  MetadataInput,
+  ProbeResult,
+  ProbeSnapshot,
+  ResolvedSettings,
+  Room,
+  SchemaField,
+  TrackRecord,
+  WorkRecord,
+} from "./types.ts"
+
+const asProbe = (track: TrackRecord): ProbeSnapshot => ({
+  path: track.path,
+  playable: track.playable,
+  unplayableReason: track.unplayableReason,
+  pcmSha256: track.pcmSha256,
+  fingerprint: track.fingerprint,
+  identityHint: track.identity,
+  format: track.format,
+  codec: track.codec,
+  sampleRate: track.sampleRate,
+  channels: track.channels,
+  bitsPerSample: track.bitsPerSample,
+  durationSecs: track.durationSecs,
+  tags: {
+    title: track.title,
+    artist: track.artist,
+    albumArtist: track.albumArtist,
+    album: track.album,
+    date: track.date,
+    trackNumber: track.trackNumber,
+    genres: track.genres,
+    remixer: track.remixer,
+    label: track.label,
+    hasCover: track.hasCover,
+  },
+})
+
+const tagsFromProbe = (probe: ProbeResult): AudioTags => probe.tags
+
+const toTrack = (args: {
+  path: string
+  identity: string
+  probe: ProbeResult
+  room: Room
+  processed: boolean
+  keeper: boolean
+  work: WorkRecord
+  mtimeMs: number
+  size: number
+}): TrackRecord => ({
+  identity: args.identity,
+  path: args.path,
+  format: args.probe.format || formatFromPath(args.path),
+  room: args.room,
+  processed: args.processed,
+  keeper: args.keeper,
+  playable: args.probe.playable,
+  unplayableReason: args.probe.unplayableReason,
+  title: args.probe.tags.title,
+  artist: args.probe.tags.artist,
+  albumArtist: args.probe.tags.albumArtist,
+  album: args.probe.tags.album,
+  date: args.probe.tags.date,
+  trackNumber: args.probe.tags.trackNumber,
+  genres: args.probe.tags.genres,
+  remixer: args.probe.tags.remixer,
+  label: args.probe.tags.label,
+  hasCover: args.probe.tags.hasCover,
+  receipt: args.work.acquired?.receipt ?? null,
+  source: args.work.acquired?.kind ?? null,
+  durationSecs: args.probe.durationSecs,
+  sampleRate: args.probe.sampleRate,
+  channels: args.probe.channels,
+  bitsPerSample: args.probe.bitsPerSample,
+  codec: args.probe.codec,
+  fingerprint: args.probe.fingerprint,
+  pcmSha256: args.probe.pcmSha256,
+  fields: args.work.fields,
+  mtimeMs: args.mtimeMs,
+  size: args.size,
+})
+
+const scanRoots = (settings: ResolvedSettings): string[] => {
+  const roots = [settings.inboxPath, settings.collectionPath, settings.coldStoragePath]
+  if (settings.djLibraryPath) roots.push(settings.djLibraryPath)
+  return roots
+}
+
+export const openResolved = (settings: AppSettings) =>
+  Effect.gen(function* () {
+    if (process.platform === "win32") {
+      return yield* Effect.fail(new WindowsUnsupported())
+    }
+    if (!settings.vaultPath) {
+      return yield* Effect.fail(new VaultNotChosen())
+    }
+    assertSupportedPlatform()
+    const resolved = resolveSettings({ ...settings, vaultPath: settings.vaultPath })
+    const fs = yield* MuseFs
+    yield* fs.mkdirp(resolved.vaultPath)
+    yield* fs.mkdirp(resolved.inboxPath)
+    yield* fs.mkdirp(resolved.collectionPath)
+    yield* fs.mkdirp(resolved.coldStoragePath)
+    yield* ensureMuseSystem(resolved)
+    const cache = IndexCache.open(resolved.cachePath)
+    return { settings: resolved, cache }
+  })
+
+const matchWork = (
+  incoming: ProbeResult,
+  known: readonly { identity: string; probe: ProbeResult }[],
+  sameWork: (a: ProbeResult, b: ProbeResult) => Effect.Effect<boolean>,
+) =>
+  Effect.gen(function* () {
+    for (const item of known) {
+      if (yield* sameWork(incoming, item.probe)) return item.identity
+    }
+    return incoming.identityHint || incoming.pcmSha256 || null
+  })
+
+export const rebuildIndex = (resolved: ResolvedSettings, cache: IndexCache) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    const identity = yield* IdentityEngine
+    const files = yield* fs.walkAudio(scanRoots(resolved))
+    const works = yield* listWorks(resolved)
+    cache.clear()
+    const known: { identity: string; probe: ProbeResult }[] = works
+      .filter((work) => work.fingerprint.length > 0 || work.pcmSha256)
+      .map((work) => ({
+        identity: work.identity,
+        probe: {
+          playable: true,
+          fingerprint: work.fingerprint,
+          identityHint: work.identity,
+          pcmSha256: work.pcmSha256,
+          format: "",
+          codec: "",
+          sampleRate: 0,
+          channels: 0,
+          bitsPerSample: 0,
+          durationSecs: 0,
+          tags: { hasCover: false },
+        },
+      }))
+    for (const path of files) {
+      const room = roomForPath(resolved, path)
+      if (!room) continue
+      const info = yield* fs.stat(path)
+      const probe = yield* identity.probe(path)
+      const matched = yield* matchWork(probe, known, (a, b) => identity.sameWork(a, b))
+      const id = matched || probe.identityHint || probe.pcmSha256 || path
+      const work = yield* readWork(resolved, id)
+      if (!work.fingerprint.length && probe.fingerprint.length) {
+        work.fingerprint = probe.fingerprint
+        work.pcmSha256 = probe.pcmSha256
+        yield* writeWork(resolved, { ...work, identity: id })
+      }
+      const record = toTrack({
+        path,
+        identity: id,
+        probe,
+        room,
+        processed: work.processed,
+        keeper: room !== "cold",
+        work: { ...work, identity: id },
+        mtimeMs: info.mtimeMs,
+        size: info.size,
+      })
+      cache.upsert(record)
+      if (probe.playable) {
+        known.push({ identity: id, probe })
+      }
+    }
+    return cache.all()
+  })
+
+const moveIntoRoom = (
+  resolved: ResolvedSettings,
+  path: string,
+  room: Room,
+  tags: AudioTags,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    const directory = destinationDirectory(resolved, room)
+    yield* fs.mkdirp(directory)
+    const filename =
+      formatFilename(resolved.filenamePattern, tags, extname(path).replace(/^\./, "")) ?? basename(path)
+    const dest = yield* uniqueDestinationEffect(directory, filename, path)
+    if (dest !== path) yield* fs.move(path, dest)
+    return dest
+  })
+
+const uniqueDestinationEffect = (directory: string, filename: string, currentPath: string) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    const first = join(directory, filename)
+    if (first === currentPath) return first
+    if (!(yield* fs.exists(first))) return first
+    const ext = extname(filename)
+    const stem = basename(filename, ext)
+    for (let n = 2; n < 1000; n++) {
+      const candidate = join(directory, `${stem} (${n})${ext}`)
+      if (candidate === currentPath || !(yield* fs.exists(candidate))) return candidate
+    }
+    return join(directory, `${stem} (${Date.now()})${ext}`)
+  })
+
+export const identifyPath = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  path: string,
+  acquired?: WorkRecord["acquired"],
+) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    const identity = yield* IdentityEngine
+    if (!(yield* fs.exists(path))) {
+      cache.removePath(path)
+      return { kind: "missing" as const, path }
+    }
+    const probe = yield* identity.probe(path)
+    const snapshot: ProbeSnapshot = { ...probe, path }
+    const others = cache.all().filter((track) => track.path !== path && track.playable)
+    let existing: TrackRecord | undefined
+    for (const track of others) {
+      if (yield* identity.sameWork(probe, asProbe(track))) {
+        existing = track
+        break
+      }
+    }
+    const decision = decideIdentity(snapshot, existing ? asProbe(existing) : null)
+    const info = yield* fs.stat(path)
+    const id =
+      existing?.identity || probe.identityHint || probe.pcmSha256 || path
+    const work = yield* readWork(resolved, id)
+    const nextWork: WorkRecord = {
+      ...work,
+      identity: id,
+      fingerprint: probe.fingerprint.length ? probe.fingerprint : work.fingerprint,
+      pcmSha256: probe.pcmSha256 ?? work.pcmSha256,
+      acquired: acquired ?? work.acquired,
+    }
+    yield* writeWork(resolved, nextWork)
+
+    if (decision.kind === "unplayable") {
+      const room = roomForPath(resolved, path) ?? "inbox"
+      cache.upsert(
+        toTrack({
+          path,
+          identity: id,
+          probe,
+          room,
+          processed: nextWork.processed,
+          keeper: false,
+          work: nextWork,
+          mtimeMs: info.mtimeMs,
+          size: info.size,
+        }),
+      )
+      return { kind: "unplayable" as const, path }
+    }
+
+    if (decision.kind === "reject-same-format") {
+      const drop = decision.dropPath
+      yield* fs.remove(drop)
+      cache.removePath(drop)
+      const keepPath = decision.keepPath === drop ? path : decision.keepPath
+      const keepProbe = keepPath === path ? probe : yield* identity.probe(keepPath)
+      const keepInfo = yield* fs.stat(keepPath)
+      const room = roomForPath(resolved, keepPath) ?? "inbox"
+      cache.upsert(
+        toTrack({
+          path: keepPath,
+          identity: id,
+          probe: keepProbe,
+          room,
+          processed: nextWork.processed,
+          keeper: true,
+          work: nextWork,
+          mtimeMs: keepInfo.mtimeMs,
+          size: keepInfo.size,
+        }),
+      )
+      return { kind: "rejected-same-format" as const, dropped: drop, kept: keepPath }
+    }
+
+    if (decision.kind === "demote-loser") {
+      const loser = decision.loserPath
+      const keeperPath = decision.keeperPath
+      const loserTrack = cache.byPath(loser)
+      const loserTags = loser === path ? tagsFromProbe(probe) : (loserTrack ? asProbe(loserTrack).tags : probe.tags)
+      const coldPath = yield* moveIntoRoom(resolved, loser, "cold", loserTags)
+      cache.removePath(loser)
+      const loserProbe = loser === path ? probe : yield* identity.probe(coldPath)
+      const loserInfo = yield* fs.stat(coldPath)
+      cache.upsert(
+        toTrack({
+          path: coldPath,
+          identity: id,
+          probe: loserProbe,
+          room: "cold",
+          processed: nextWork.processed,
+          keeper: false,
+          work: nextWork,
+          mtimeMs: loserInfo.mtimeMs,
+          size: loserInfo.size,
+        }),
+      )
+      const keepPath = keeperPath === loser ? coldPath : keeperPath
+      if (keepPath !== coldPath) {
+        const keepProbe = keepPath === path ? probe : yield* identity.probe(keepPath)
+        const keepInfo = yield* fs.stat(keepPath)
+        const room = roomForPath(resolved, keepPath) ?? "inbox"
+        cache.upsert(
+          toTrack({
+            path: keepPath,
+            identity: id,
+            probe: keepProbe,
+            room,
+            processed: nextWork.processed,
+            keeper: true,
+            work: nextWork,
+            mtimeMs: keepInfo.mtimeMs,
+            size: keepInfo.size,
+          }),
+        )
+      }
+      return { kind: "demoted" as const, keeper: keepPath, loser: coldPath }
+    }
+
+    const room = roomForPath(resolved, path) ?? "inbox"
+    const renamed = yield* Effect.gen(function* () {
+      const dest = yield* uniqueDestinationEffect(
+        dirname(path),
+        formatFilename(resolved.filenamePattern, probe.tags, extname(path).replace(/^\./, "")) ??
+          basename(path),
+        path,
+      )
+      if (dest !== path) yield* fs.move(path, dest)
+      return dest
+    })
+    const renamedInfo = yield* fs.stat(renamed)
+    cache.removePath(path)
+    cache.upsert(
+      toTrack({
+        path: renamed,
+        identity: id,
+        probe,
+        room: roomForPath(resolved, renamed) ?? room,
+        processed: nextWork.processed,
+        keeper: true,
+        work: nextWork,
+        mtimeMs: renamedInfo.mtimeMs,
+        size: renamedInfo.size,
+      }),
+    )
+    return { kind: "identified" as const, path: renamed, identity: id }
+  })
+
+export const identifyInbox = (resolved: ResolvedSettings, cache: IndexCache) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    const files = yield* fs.walkAudio([resolved.inboxPath])
+    const report: IdentityReport = {
+      identified: [],
+      unplayable: [],
+      rejectedSameFormat: [],
+      demotedToCold: [],
+    }
+    for (const path of files) {
+      const result = yield* identifyPath(resolved, cache, path)
+      if (result.kind === "identified") report.identified.push(result.path)
+      if (result.kind === "unplayable") report.unplayable.push(result.path)
+      if (result.kind === "rejected-same-format") report.rejectedSameFormat.push(result.dropped)
+      if (result.kind === "demoted") report.demotedToCold.push(result.loser)
+    }
+    return report
+  })
+
+export const saveMetadata = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  path: string,
+  input: MetadataInput,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    const identity = yield* IdentityEngine
+    const current = cache.byPath(path)
+    if (!current) return yield* Effect.fail(new TrackNotFound({ path }))
+    yield* identity.writeTags(path, input.tags)
+    if (input.cover) {
+      yield* identity.writeCover(path, input.cover.mime, input.cover.bytes)
+    }
+    const dest = yield* uniqueDestinationEffect(
+      dirname(path),
+      formatFilename(resolved.filenamePattern, input.tags, extname(path).replace(/^\./, "")) ??
+        basename(path),
+      path,
+    )
+    if (dest !== path) yield* fs.move(path, dest)
+    const work = yield* readWork(resolved, current.identity)
+    yield* writeWork(resolved, { ...work, fields: input.fields })
+    const probe = yield* identity.probe(dest)
+    const info = yield* fs.stat(dest)
+    cache.removePath(path)
+    cache.upsert(
+      toTrack({
+        path: dest,
+        identity: current.identity,
+        probe,
+        room: roomForPath(resolved, dest) ?? current.room,
+        processed: work.processed,
+        keeper: current.keeper,
+        work: { ...work, fields: input.fields },
+        mtimeMs: info.mtimeMs,
+        size: info.size,
+      }),
+    )
+    return dest
+  })
+
+export const markProcessed = (resolved: ResolvedSettings, cache: IndexCache, path: string) =>
+  Effect.gen(function* () {
+    const current = cache.byPath(path)
+    if (!current) return yield* Effect.fail(new TrackNotFound({ path }))
+    const work = yield* readWork(resolved, current.identity)
+    const processed: WorkRecord = { ...work, processed: true }
+    yield* writeWork(resolved, processed)
+    const dest = yield* moveIntoRoom(resolved, path, "collection", asProbe(current).tags)
+    const fs = yield* MuseFs
+    const identity = yield* IdentityEngine
+    const probe = yield* identity.probe(dest)
+    const info = yield* fs.stat(dest)
+    cache.removePath(path)
+    cache.upsert(
+      toTrack({
+        path: dest,
+        identity: current.identity,
+        probe,
+        room: "collection",
+        processed: true,
+        keeper: true,
+        work: processed,
+        mtimeMs: info.mtimeMs,
+        size: info.size,
+      }),
+    )
+    return dest
+  })
+
+export const setDjLibrary = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  path: string,
+  on: boolean,
+) =>
+  Effect.gen(function* () {
+    const current = cache.byPath(path)
+    if (!current) return yield* Effect.fail(new TrackNotFound({ path }))
+    if (on && !resolved.djLibraryPath) {
+      return yield* Effect.fail(new DjLibraryPathMissing())
+    }
+    if (on && !current.processed) {
+      return yield* Effect.fail(new NotProcessed({ path }))
+    }
+    const room: Room = on ? "dj" : "collection"
+    const dest = yield* moveIntoRoom(resolved, path, room, asProbe(current).tags)
+    const fs = yield* MuseFs
+    const identity = yield* IdentityEngine
+    const probe = yield* identity.probe(dest)
+    const info = yield* fs.stat(dest)
+    const work = yield* readWork(resolved, current.identity)
+    cache.removePath(path)
+    cache.upsert(
+      toTrack({
+        path: dest,
+        identity: current.identity,
+        probe,
+        room,
+        processed: true,
+        keeper: true,
+        work,
+        mtimeMs: info.mtimeMs,
+        size: info.size,
+      }),
+    )
+    return dest
+  })
+
+export const deleteUnplayable = (resolved: ResolvedSettings, cache: IndexCache, path: string) =>
+  Effect.gen(function* () {
+    const current = cache.byPath(path)
+    if (!current) return yield* Effect.fail(new TrackNotFound({ path }))
+    if (current.playable) return path
+    const fs = yield* MuseFs
+    yield* fs.remove(path)
+    cache.removePath(path)
+    return path
+  })
+
+export const ingestUrl = (resolved: ResolvedSettings, cache: IndexCache, url: string) =>
+  Effect.gen(function* () {
+    const downloader = yield* Downloader
+    const downloaded = yield* downloader.downloadToInbox(url, resolved.inboxPath)
+    return yield* identifyPath(resolved, cache, downloaded.path, {
+      kind: "ytdlp",
+      receipt: downloaded.receipt,
+      url: downloaded.url,
+    })
+  })
+
+export const schemaFields = (resolved: ResolvedSettings) => readSchema(resolved)
+
+export const addField = (resolved: ResolvedSettings, field: SchemaField) =>
+  addSchemaField(resolved, field)
+
+export { readSchema, addSchemaField, removeSchemaField }
