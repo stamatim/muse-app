@@ -8,6 +8,8 @@ import { Icon } from "./components/ui/icon.tsx"
 import { SidebarRow } from "./components/ui/sidebar-row.tsx"
 import { Toggle } from "./components/ui/toggle.tsx"
 import { pickFolder } from "./folder-picker.ts"
+import { PlayerBar } from "./player-bar.tsx"
+import { player, retargetPlayback, stopIfPlaying, togglePlayback } from "./player-runtime.ts"
 import { loadAppSettings, MuseSession, openSession, saveAppSettings } from "./runtime.ts"
 import { C, FONT, SIDEBAR_WIDTH, TITLEBAR_CLEARANCE } from "./theme.ts"
 
@@ -52,6 +54,8 @@ export function MuseApp() {
   const [busy, setBusy] = useState(false)
   const [tick, setTick] = useState(0)
   const [listStart, setListStart] = useState(0)
+  const [nowPlaying, setNowPlaying] = useState<string | null>(null)
+  const [isPlaying, setIsPlaying] = useState(false)
 
   useEffect(() => {
     void (async () => {
@@ -84,6 +88,16 @@ export function MuseApp() {
   }, [session, view, query, tick])
 
   const selected = tracks.find((track) => track.path === selectedPath) ?? null
+  const allTracks = useMemo(() => {
+    void tick
+    if (!session) return []
+    return [
+      ...session.tracks("inbox"),
+      ...session.tracks("collection"),
+      ...session.tracks("dj"),
+      ...session.tracks("cold"),
+    ]
+  }, [session, tick])
 
   useEffect(() => {
     if (!selected) {
@@ -161,12 +175,27 @@ export function MuseApp() {
 
   return (
     <div
+      onKeyDown={(event) => {
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (key === "space" || key === " ") {
+          togglePlayback(selected?.playable ? selected.path : nowPlaying)
+        } else if (key === "left") {
+          const snap = player.snapshot()
+          player.seek(Math.max(0, snap.positionSecs - 5))
+        } else if (key === "right") {
+          const snap = player.snapshot()
+          const duration = snap.durationSecs || 0
+          player.seek(Math.min(duration, snap.positionSecs + 5))
+        }
+      }}
       style={{
         display: "flex",
         flexDirection: "row",
         height: "100%",
         backgroundColor: C.canvas,
       }}
+      tabIndex={0}
+      autoFocus
     >
       <div
         style={{
@@ -360,7 +389,9 @@ export function MuseApp() {
                       key={track.path}
                       track={track}
                       active={track.path === selectedPath}
+                      playing={track.path === nowPlaying && isPlaying}
                       onClick={() => setSelectedPath(track.path)}
+                      onPlay={() => track.playable && togglePlayback(track.path)}
                     />
                   ))}
                 </virtual-list>
@@ -378,6 +409,8 @@ export function MuseApp() {
               coverPath={coverPath}
               setCoverPath={setCoverPath}
               busy={busy}
+              playing={selected?.path === nowPlaying && isPlaying}
+              onPlay={() => selected?.playable && togglePlayback(selected.path)}
               onSave={() =>
                 selected &&
                 act("Writing tags", async () => {
@@ -391,6 +424,7 @@ export function MuseApp() {
                     writeCover(dest, mime, Buffer.from(bytes))
                     await session.rebuild()
                   }
+                  retargetPlayback(selected.path, dest)
                   setSelectedPath(dest)
                 })
               }
@@ -398,6 +432,7 @@ export function MuseApp() {
                 selected &&
                 act("Marking processed", async () => {
                   const dest = await session.markProcessed(selected.path)
+                  retargetPlayback(selected.path, dest)
                   setSelectedPath(dest)
                   setView("collection")
                 })
@@ -406,6 +441,7 @@ export function MuseApp() {
                 selected &&
                 act("Moving DJ library", async () => {
                   const dest = await session.setDjLibrary(selected.path, on)
+                  retargetPlayback(selected.path, dest)
                   setSelectedPath(dest)
                 })
               }
@@ -413,12 +449,23 @@ export function MuseApp() {
                 selected &&
                 act("Deleting unplayable", async () => {
                   await session.deleteUnplayable(selected.path)
+                  stopIfPlaying(selected.path)
                   setSelectedPath(null)
                 })
               }
             />
           </div>
         )}
+
+        {session ? (
+          <PlayerBar
+            tracks={allTracks}
+            onPlayingPath={(path, playing) => {
+              setNowPlaying(path)
+              setIsPlaying(playing)
+            }}
+          />
+        ) : null}
 
         <div
           style={{
@@ -444,36 +491,64 @@ export function MuseApp() {
 function TrackRow({
   track,
   active,
+  playing,
   onClick,
+  onPlay,
 }: {
   track: TrackRecord
   active: boolean
+  playing: boolean
   onClick: () => void
+  onPlay: () => void
 }) {
   const title = track.title?.trim() || track.path.split("/").at(-1) || "Untitled"
   const artist = track.artist?.trim() || "Unknown artist"
   return (
     <div
-      onClick={onClick}
       style={{
         height: 48,
         paddingLeft: 10,
         paddingRight: 10,
         borderRadius: 9,
         display: "flex",
-        flexDirection: "column",
-        justifyContent: "center",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
         backgroundColor: active ? C.accentDim : "transparent",
         hover: { backgroundColor: active ? C.accentDim : C.overlay },
       }}
     >
-      <text style={{ color: C.text, fontSize: 13, fontFamily: FONT }}>{title}</text>
-      <text style={{ color: C.tertiary, fontSize: 11, fontFamily: FONT }}>
-        {artist}
-        {track.playable ? "" : " · unplayable"}
-        {track.room === "dj" ? " · DJ" : ""}
-        {track.processed ? "" : " · inbox"}
-      </text>
+      <div
+        onClick={track.playable ? onPlay : undefined}
+        style={{
+          width: 28,
+          height: 28,
+          borderRadius: 14,
+          backgroundColor: playing ? C.accent : C.overlay,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          opacity: track.playable ? 1 : 0.35,
+          cursor: track.playable ? "pointer" : "default",
+        }}
+      >
+        <Icon name={playing ? "pause" : "play"} color={playing ? C.onAccent : C.secondary} size={12} />
+      </div>
+      <div
+        onClick={(event) => {
+          onClick()
+          if ((event.clickCount ?? 1) >= 2 && track.playable) onPlay()
+        }}
+        style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center" }}
+      >
+        <text style={{ color: playing ? C.accent : C.text, fontSize: 13, fontFamily: FONT }}>{title}</text>
+        <text style={{ color: C.tertiary, fontSize: 11, fontFamily: FONT }}>
+          {artist}
+          {track.playable ? "" : " · unplayable"}
+          {track.room === "dj" ? " · DJ" : ""}
+          {track.processed ? "" : " · inbox"}
+        </text>
+      </div>
     </div>
   )
 }
@@ -489,6 +564,8 @@ function Inspector({
   coverPath,
   setCoverPath,
   busy,
+  playing,
+  onPlay,
   onSave,
   onProcessed,
   onDj,
@@ -504,6 +581,8 @@ function Inspector({
   coverPath: string
   setCoverPath: (value: string) => void
   busy: boolean
+  playing: boolean
+  onPlay: () => void
   onSave: () => void
   onProcessed: () => void
   onDj: (on: boolean) => void
@@ -577,6 +656,9 @@ function Inspector({
             />
           ))}
           <TextField label="Cover file" value={coverPath} onChange={setCoverPath} placeholder="/path/to/art.jpg" />
+          <Button disabled={busy || !selected.playable} variant="outline" onClick={onPlay}>
+            {playing ? "Pause" : "Play"}
+          </Button>
           <Button disabled={busy} onClick={onSave}>
             Save tags
           </Button>

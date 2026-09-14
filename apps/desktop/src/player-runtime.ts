@@ -1,0 +1,44 @@
+import { NativePlayer, type JsPlayerSnapshot } from "@muse/player"
+
+export const player = new NativePlayer()
+
+export const playPath = (path: string) => {
+  player.load(path)
+  player.play()
+}
+
+export const togglePlayback = (path?: string | null) => {
+  const snap = player.snapshot()
+  if (path && snap.path !== path) {
+    playPath(path)
+    return
+  }
+  if (!snap.path) return
+  if (snap.playing) player.pause()
+  else player.play()
+}
+
+export const retargetPlayback = (from: string, to: string) => {
+  const snap = player.snapshot()
+  if (snap.path !== from) return
+  const wasPlaying = snap.playing
+  player.load(to)
+  if (wasPlaying) player.play()
+}
+
+export const stopIfPlaying = (path: string) => {
+  if (player.snapshot().path === path) player.stop()
+}
+
+export const formatTime = (secs: number): string => {
+  if (!Number.isFinite(secs) || secs < 0) return "0:00"
+  const total = Math.floor(secs)
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const seconds = total % 60
+  const mm = hours > 0 ? String(minutes).padStart(2, "0") : String(minutes)
+  const ss = String(seconds).padStart(2, "0")
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`
+}
+
+export type { JsPlayerSnapshot }

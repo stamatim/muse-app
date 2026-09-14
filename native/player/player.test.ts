@@ -1,0 +1,74 @@
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, test } from "bun:test"
+
+import { NativePlayer } from "./index.js"
+
+const writeSineWav = (path: string, freq: number, seconds = 1) => {
+  const sampleRate = 44100
+  const n = Math.floor(sampleRate * seconds)
+  const data = Buffer.alloc(n * 2)
+  for (let i = 0; i < n; i++) {
+    const sample = Math.sin((2 * Math.PI * freq * i) / sampleRate)
+    data.writeInt16LE(Math.round(sample * 0.5 * 32767), i * 2)
+  }
+  const header = Buffer.alloc(44)
+  header.write("RIFF", 0)
+  header.writeUInt32LE(36 + data.length, 4)
+  header.write("WAVE", 8)
+  header.write("fmt ", 12)
+  header.writeUInt32LE(16, 16)
+  header.writeUInt16LE(1, 20)
+  header.writeUInt16LE(1, 22)
+  header.writeUInt32LE(sampleRate, 24)
+  header.writeUInt32LE(sampleRate * 2, 28)
+  header.writeUInt16LE(2, 32)
+  header.writeUInt16LE(16, 34)
+  header.write("data", 36)
+  header.writeUInt32LE(data.length, 40)
+  writeFileSync(path, Buffer.concat([header, data]))
+}
+
+describe("native player", () => {
+  const players: NativePlayer[] = []
+  const spawn = () => {
+    process.env.MUSE_PLAYER_SILENT = "1"
+    const player = new NativePlayer()
+    players.push(player)
+    return player
+  }
+
+  afterEach(() => {
+    while (players.length) players.pop()?.shutdown()
+  })
+
+  test("loads, consumes, seeks, and builds a spectrum", () => {
+    const dir = mkdtempSync(join(tmpdir(), "muse-player-"))
+    const path = join(dir, "tone.wav")
+    writeSineWav(path, 440, 1.2)
+    const player = spawn()
+    const info = player.load(path)
+    expect(info.sampleRate).toBe(44100)
+    expect(info.durationSecs).toBeGreaterThan(1)
+    player.consume(4410)
+    const snap = player.snapshot()
+    expect(snap.positionSecs).toBeGreaterThan(0.06)
+    expect(snap.positionSecs).toBeLessThan(0.16)
+    expect(snap.visualizer.spectrum.some((value) => value > 0.05)).toBe(true)
+    player.seek(0.5)
+    expect(player.snapshot().positionSecs).toBeGreaterThan(0.4)
+    player.play()
+    expect(player.snapshot().playing).toBe(true)
+    player.pause()
+    expect(player.snapshot().playing).toBe(false)
+  })
+
+  test("rejects garbage audio", () => {
+    const dir = mkdtempSync(join(tmpdir(), "muse-player-"))
+    const path = join(dir, "nope.wav")
+    writeFileSync(path, "not audio")
+    const player = spawn()
+    expect(() => player.load(path)).toThrow()
+  })
+})
