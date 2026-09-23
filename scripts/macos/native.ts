@@ -1,5 +1,4 @@
 import { existsSync, readdirSync } from "node:fs"
-import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
 
 import type { Arch } from "./config.ts"
@@ -37,25 +36,76 @@ const nodeFilesIn = (dir: string): string[] => {
     .map((file) => join(dir, file))
 }
 
-export const findGpuixDarwinAddon = (repoRoot: string, arch: Arch): string => {
-  const requireFromDesktop = createRequire(join(repoRoot, "apps/desktop/package.json"))
-  const pkg = gpuixDarwinPackage(arch)
-  try {
-    const packageJson = requireFromDesktop.resolve(`${pkg}/package.json`)
-    const dir = dirname(packageJson)
-    const nodes = nodeFilesIn(dir)
-    if (nodes[0]) return nodes[0]
-  } catch {
-    // optional platform package not installed on this host
+const walkNamed = (root: string, fileName: string): string[] => {
+  const hits: string[] = []
+  const visit = (dir: string, depth: number) => {
+    if (depth > 16) return
+    let entries
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      const path = join(dir, entry.name)
+      if (entry.name === fileName && !entry.isDirectory()) {
+        hits.push(path)
+        continue
+      }
+      if (entry.isDirectory()) visit(path, depth + 1)
+    }
   }
+  if (existsSync(root)) visit(root, 0)
+  return hits
+}
+
+const resolveFrom = (specifier: string, fromDir: string): string | null => {
+  try {
+    return Bun.resolveSync(specifier, fromDir)
+  } catch {
+    return null
+  }
+}
+
+export const findGpuixDarwinAddon = (repoRoot: string, arch: Arch): string => {
+  const pkg = gpuixDarwinPackage(arch)
   const suffix = napiDarwinSuffix(arch)
-  const nested = firstExisting([
-    join(repoRoot, "node_modules", pkg, `gpuix-native.${suffix}.node`),
-    join(repoRoot, "apps/desktop/node_modules", pkg, `gpuix-native.${suffix}.node`),
-  ])
-  if (nested) return nested
+  const fileName = `gpuix-native.${suffix}.node`
+  const desktopDir = join(repoRoot, "apps/desktop")
+  const candidates: string[] = []
+
+  const fromPkg = resolveFrom(`${pkg}/package.json`, desktopDir) ?? resolveFrom(pkg, desktopDir)
+  if (fromPkg) {
+    candidates.push(...nodeFilesIn(dirname(fromPkg)), join(dirname(fromPkg), fileName))
+  }
+
+  const gpuixNative = resolveFrom("@gpuix/native", desktopDir)
+  if (gpuixNative) {
+    const nativeDir = dirname(gpuixNative)
+    candidates.push(
+      join(nativeDir, fileName),
+      join(nativeDir, pkg, fileName),
+      join(nativeDir, "node_modules", pkg, fileName),
+      join(nativeDir, "..", pkg, fileName),
+    )
+    candidates.push(...nodeFilesIn(join(nativeDir, "..", pkg)))
+  }
+
+  candidates.push(
+    join(repoRoot, "node_modules", pkg, fileName),
+    join(repoRoot, "apps/desktop/node_modules", pkg, fileName),
+    join(repoRoot, "node_modules/@gpuix/native", fileName),
+  )
+
+  const found =
+    firstExisting(candidates) ??
+    walkNamed(join(repoRoot, "node_modules"), fileName)[0] ??
+    walkNamed(join(repoRoot, "apps/desktop/node_modules"), fileName)[0]
+
+  if (found) return found
+
   throw new PackageError(
-    `Missing ${pkg} (gpuix Metal renderer for ${arch}). bun install on macOS pulls @gpuix/native-darwin-arm64. Intel Macs are not a v1 target (@gpuix/native 0.7 has no darwin-x64 extra).`,
+    `Missing ${fileName} (${pkg}). bun install on macOS must pull the gpuix Metal addon. Intel Macs are not a v1 target.`,
     EXIT.missing,
   )
 }

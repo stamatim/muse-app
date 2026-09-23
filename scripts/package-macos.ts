@@ -3,7 +3,7 @@ import { dirname, join } from "node:path"
 
 import { helpText, parseArgs, resolveArgs, type ResolvedPackage } from "./macos/args.ts"
 import { assembleApp, verifyAppBundle } from "./macos/bundle.ts"
-import { bunCompileTarget, DMG_README, PRODUCT_NAME, YT_DLP_MACOS_URL } from "./macos/config.ts"
+import { bunCompileTarget, DMG_README, gpuixDarwinPackage, PRODUCT_NAME, YT_DLP_MACOS_URL } from "./macos/config.ts"
 import { createDmg, dmgFileName } from "./macos/dmg.ts"
 import { EXIT, PackageError } from "./macos/errors.ts"
 import { locatePackagedNatives, type LocatedNative } from "./macos/native.ts"
@@ -72,6 +72,18 @@ const fetchYtDlp = async (dest: string): Promise<void> => {
   chmodSync(dest, 0o755)
 }
 
+const locateNatives = async (arch: ResolvedPackage["arch"]): Promise<LocatedNative[]> => {
+  try {
+    return locatePackagedNatives(repoRoot, arch)
+  } catch (cause) {
+    if (process.platform !== "darwin" || !(cause instanceof PackageError)) throw cause
+    const pkg = `${gpuixDarwinPackage(arch)}@0.7.0`
+    console.error(`${cause.message}\nInstalling ${pkg} into this checkout.`)
+    await run(["bun", "install", pkg])
+    return locatePackagedNatives(repoRoot, arch)
+  }
+}
+
 const stubBinary = (outDir: string): string => {
   const path = join(outDir, "stub-muse-binary")
   mkdirSync(outDir, { recursive: true })
@@ -130,7 +142,10 @@ const packageMuse = async (argv: string[]): Promise<number> => {
 
   let natives: LocatedNative[] = []
   if (!resolved.stub) {
-    natives = locatePackagedNatives(repoRoot, resolved.arch)
+    natives = await locateNatives(resolved.arch)
+    for (const native of natives) {
+      console.error(`native copy: ${native.destName} <- ${native.source}`)
+    }
   }
 
   const extraBinaries: LocatedNative[] = []
