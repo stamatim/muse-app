@@ -1,4 +1,6 @@
 import { Context, Effect, Layer } from "effect"
+import { existsSync } from "node:fs"
+import { dirname, join } from "node:path"
 
 import { IngestFailed, YtDlpMissing } from "./errors.ts"
 
@@ -15,19 +17,45 @@ export class Downloader extends Context.Tag("Downloader")<
   }
 >() {}
 
+export const bundledResource = (
+  kind: "bin" | "native",
+  name: string,
+  execPath = process.execPath,
+): string => join(dirname(execPath), "..", "Resources", kind, name)
+
+export const findYtDlp = (opts?: {
+  env?: NodeJS.Dict<string>
+  execPath?: string
+  standalone?: boolean
+  which?: (command: string) => string | null
+}): string | null => {
+  const env = opts?.env ?? process.env
+  const execPath = opts?.execPath ?? process.execPath
+  const standalone =
+    opts?.standalone ?? (typeof Bun !== "undefined" && Boolean(Bun.isStandaloneExecutable))
+  const which = opts?.which ?? ((command: string) => Bun.which(command) ?? null)
+
+  const override = env.MUSE_YT_DLP
+  if (override && existsSync(override)) return override
+  if (standalone) {
+    const bundled = bundledResource("bin", "yt-dlp", execPath)
+    if (existsSync(bundled)) return bundled
+  }
+  return which("yt-dlp")
+}
+
 export const YtDlpLive = Layer.succeed(Downloader, {
   downloadToInbox: (url, inboxPath) =>
     Effect.tryPromise({
       try: async () => {
-        const which = Bun.spawn(["which", "yt-dlp"], { stdout: "pipe", stderr: "pipe" })
-        const whichCode = await which.exited
-        if (whichCode !== 0) {
+        const binary = findYtDlp()
+        if (!binary) {
           throw new YtDlpMissing()
         }
         const output = `${inboxPath}/%(title).200B.%(ext)s`
         const proc = Bun.spawn(
           [
-            "yt-dlp",
+            binary,
             "--no-playlist",
             "--no-overwrites",
             "-o",

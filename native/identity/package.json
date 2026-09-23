@@ -2,9 +2,9 @@
   "name": "@muse/identity",
   "version": "0.1.0",
   "private": true,
-  "main": "./index.js",
+  "main": "./load.cjs",
   "types": "./index.d.ts",
-  "files": ["index.js", "index.d.ts"],
+  "files": ["load.cjs", "index.js", "index.d.ts"],
   "scripts": {
     "build": "napi build --platform --manifest-path Cargo.toml",
     "build:release": "napi build --platform --release --manifest-path Cargo.toml"

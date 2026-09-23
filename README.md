@@ -19,8 +19,9 @@ Phase 0 scaffold, Phase 1 **library spine**, and Phase 2 **hi-fi listen player**
 9. Manual metadata UI
 10. Native hi-fi playback (Core Audio via cpal on macOS, ALSA on Linux) with React transport only
 11. cliamp-style visualizer (mirrored spectrum, waveform, stereo meters)
+12. Private Apple Silicon `.dmg` for DJ friends (`bun run package:macos`)
 
-This player is for listening, not A→B mix tries. Mix graph, timed sets, cue/grid, and `.dmg` packaging are later.
+This player is for listening, not A→B mix tries. Mix graph, timed sets, and cue/grid are later.
 
 ## Stack
 
@@ -47,13 +48,58 @@ If there is no audio device, playback still runs in a silent clock so the visual
 
 Domain tests do not need a GPU. Native crates are covered by `cargo test` and `bun test` after `native:build`.
 
+## Private Mac `.dmg` (DJ friends)
+
+v1 is a private Apple Silicon disk image. No Homebrew, no auto-update, no Windows, no Electron.
+
+Linux cannot produce a real `.dmg` (`hdiutil` is macOS-only). Do not rename a zip or ISO. The **macos-dmg** GitHub Actions job on `macos-latest` builds `dist/macos/Muse-<version>-darwin-arm64.dmg` and uploads it as the `muse-macos-dmg` artifact.
+
+### On a Mac (Stamati)
+
+Needs Bun 1.4+, Rust 1.89, and Xcode CLT. Signing is optional for a private pass-around.
+
+```bash
+bun install
+bun run package:macos
+# dist/macos/Muse-0.1.0-darwin-arm64.dmg
+```
+
+That command rebuilds the napi crates in release, `bun build --compile`s `apps/desktop/boot.ts` for `bun-darwin-arm64`, wraps `Muse.app`, and runs `hdiutil create -format UDZO`.
+
+```bash
+# include official yt-dlp_macos inside the app (ingest without a PATH install)
+bun run package:macos -- --fetch-yt-dlp
+
+# Developer ID, if you have one. Notarization is not wired for v1.
+bun run package:macos -- --codesign "Developer ID Application: Your Name (TEAMID)"
+```
+
+`MUSE_CODESIGN_IDENTITY` is the same as `--codesign`. Unsigned builds: friends right-click Muse → Open the first time.
+
+```bash
+bun run package:macos -- --help
+```
+
+### Friends
+
+Open the `.dmg`, drag Muse to Applications. Point it at a vault. Drop files into `inbox`, or paste a yt-dlp URL if `yt-dlp` is bundled or on `PATH`.
+
+### Layout-only (any OS, tests)
+
+```bash
+bun run package:macos -- --stub --out-dir /tmp/muse-app-layout
+```
+
+Writes `Muse.app` folders + Info.plist. Not a shippable Mac app. `--format dmg` on Linux exits 3 and writes no `.dmg`.
+
 ## Layout
 
 ```
-apps/desktop          gpuix UI
+apps/desktop          gpuix UI (boot.ts is the packaged entry)
 packages/domain       Effect library workflows
 crates/identity       decode + chromaprint + tags
 crates/player         hi-fi output + visualizer FFT
 native/identity       napi bindings
 native/player         napi bindings
+scripts/package-macos.ts   Mac .app / .dmg packager
 ```
