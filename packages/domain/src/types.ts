@@ -1,0 +1,145 @@
+export type Room = "inbox" | "collection" | "dj" | "cold"
+
+export type RoomView = Room | "settings"
+
+export type AudioTags = {
+  title?: string | null
+  artist?: string | null
+  albumArtist?: string | null
+  album?: string | null
+  date?: string | null
+  trackNumber?: string | null
+  genres?: string | null
+  remixer?: string | null
+  label?: string | null
+  hasCover: boolean
+}
+
+export type ProbeResult = {
+  playable: boolean
+  unplayableReason?: string | null
+  pcmSha256?: string | null
+  fingerprint: number[]
+  identityHint: string
+  format: string
+  codec: string
+  sampleRate: number
+  channels: number
+  bitsPerSample: number
+  durationSecs: number
+  tags: AudioTags
+}
+
+export type ProbeSnapshot = ProbeResult & { path: string }
+
+export type SchemaFieldKind = "string" | "number" | "boolean"
+
+export type SchemaField = {
+  key: string
+  label: string
+  kind: SchemaFieldKind
+}
+
+export type MuseSchema = {
+  fields: SchemaField[]
+}
+
+export type Acquired = {
+  kind: "ytdlp" | "manual" | "unknown"
+  receipt?: string | null
+  url?: string | null
+}
+
+export type WorkRecord = {
+  identity: string
+  fingerprint: number[]
+  pcmSha256?: string | null
+  processed: boolean
+  acquired?: Acquired | null
+  fields: Record<string, string>
+}
+
+export type TrackRecord = {
+  identity: string
+  path: string
+  format: string
+  room: Room
+  processed: boolean
+  keeper: boolean
+  playable: boolean
+  unplayableReason?: string | null
+  title?: string | null
+  artist?: string | null
+  albumArtist?: string | null
+  album?: string | null
+  date?: string | null
+  trackNumber?: string | null
+  genres?: string | null
+  remixer?: string | null
+  label?: string | null
+  hasCover: boolean
+  receipt?: string | null
+  source?: string | null
+  durationSecs: number
+  sampleRate: number
+  channels: number
+  bitsPerSample: number
+  codec: string
+  fingerprint: number[]
+  pcmSha256?: string | null
+  fields: Record<string, string>
+  mtimeMs: number
+  size: number
+}
+
+export type AppSettings = {
+  vaultPath?: string | null
+  collectionPath?: string | null
+  inboxPath?: string | null
+  coldStoragePath?: string | null
+  djLibraryPath?: string | null
+  filenamePattern?: string | null
+}
+
+export type ResolvedSettings = {
+  vaultPath: string
+  inboxPath: string
+  collectionPath: string
+  coldStoragePath: string
+  djLibraryPath: string | null
+  filenamePattern: string
+  museDir: string
+  worksDir: string
+  schemaPath: string
+  cachePath: string
+}
+
+export type MetadataInput = {
+  tags: AudioTags
+  fields: Record<string, string>
+  cover?: { mime: string; bytes: Uint8Array } | null
+}
+
+export type IdentityReport = {
+  identified: string[]
+  unplayable: string[]
+  rejectedSameFormat: string[]
+  demotedToCold: string[]
+}
+
+export const AUDIO_EXTENSIONS = new Set([
+  "wav",
+  "aiff",
+  "aif",
+  "flac",
+  "mp3",
+  "m4a",
+  "mp4",
+  "aac",
+  "ogg",
+  "opus",
+  "wv",
+  "aifc",
+])
+
+export const DEFAULT_FILENAME_PATTERN = "{artist} - {title}"

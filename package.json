@@ -1,0 +1,17 @@
+{
+  "name": "muse-app",
+  "private": true,
+  "type": "module",
+  "workspaces": ["apps/*", "packages/*", "native/*"],
+  "scripts": {
+    "dev": "bun run --filter muse-desktop dev",
+    "native:build": "bun run --filter @muse/identity build",
+    "native:build:release": "bun run --filter @muse/identity build:release",
+    "test": "bun run native:build && cargo test --workspace && bun test",
+    "test:js": "bun test",
+    "typecheck": "bun run --filter @muse/domain typecheck && bun run --filter muse-desktop typecheck"
+  },
+  "engines": {
+    "bun": ">=1.2.0"
+  }
+}

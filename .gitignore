@@ -1,0 +1,13 @@
+node_modules/
+dist/
+target/
+*.node
+.DS_Store
+*.sqlite
+*.sqlite-journal
+.idea/
+.vscode/
+coverage/
+apps/desktop/screenshots/
+native/identity/identity.*.node
+
