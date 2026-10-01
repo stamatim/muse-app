@@ -15,7 +15,7 @@ Terms: **vault** is the user-picked library root. **Work** is a piece of audio i
 | --- | --- | --- | --- |
 | FR-101 | The user can pick a folder as the vault. Muse reopens the same vault on next launch. | now | Accepted |
 | FR-102 | Muse creates `inbox`, collection, and `cold storage` folders in the vault if they are missing, and uses them as rooms. | now | Accepted |
-| FR-103 | Settings expose the collection path and the DJ-library path. | now | Accepted |
+| FR-103 | Settings expose the collection path and the DJ-library path. The DJ-library path can be any folder, inside or outside the vault. | now | Accepted |
 | FR-104 | Each room (inbox, collection, DJ library, cold storage) has its own view in the app. | now | Accepted |
 | FR-105 | Files in cold storage stay listed and accessible in the app. | now | Accepted |
 | FR-106 | Each track shows its library state: unprocessed (inbox), processed (collection), or cold storage. | now | Accepted |
@@ -41,7 +41,7 @@ Terms: **vault** is the user-picked library root. **Work** is a piece of audio i
 | FR-305 | Files of the same work in different formats are one track with exactly one keeper in the library. | now | Accepted |
 | FR-306 | The keeper is chosen by comparing quality, metadata, and art, not by format alone ("always keep the wav" is not the rule). | now | Accepted — see OQ-302 |
 | FR-307 | The non-keeper is moved to `cold storage`, not deleted. | now | Accepted |
-| FR-308 | The user can mark a file unplayable. Muse deletes it; it never becomes a working track and is not cold-stored. | now | Accepted — see OQ-303 |
+| FR-308 | The user can mark a file unplayable. Muse moves it to the OS Trash (not a permanent delete); it never becomes a working track and is not cold-stored. | now | Accepted |
 
 ## Metadata, tags, and filenames (FR-4xx)
 
@@ -69,10 +69,10 @@ Terms: **vault** is the user-picked library root. **Work** is a piece of audio i
 | ID | Requirement | Phase | Status |
 | --- | --- | --- | --- |
 | FR-601 | Each collection track has a built-in DJ-library toggle. | now | Accepted |
-| FR-602 | Toggling on **moves** the file into the configured DJ-library folder. No copy is left behind. | now | Accepted |
+| FR-602 | Toggling on **moves** the file into the configured DJ-library folder, including when that folder is outside the vault. No copy is left behind. | now | Accepted |
 | FR-603 | Toggling off moves the file back to the collection folder. | now | Accepted — see OQ-601 |
 | FR-604 | A DJ-library track is still a collection track in every collection view (DJ library ⊂ collection). | now | Accepted |
-| FR-605 | Custom metadata and identity follow the track across DJ-library moves. The DJ-library folder contains audio files only. | now | Accepted |
+| FR-605 | Custom metadata and identity follow the track across DJ-library moves, wherever the DJ-library folder is. Its metadata stays in the vault's `.muse/`; the DJ-library folder contains audio files only. | now | Accepted |
 | FR-606 | A track enters the DJ library only through the toggle, never as a side effect of a set or an export. | now | Accepted |
 
 ## Player and visualizer (FR-7xx)
@@ -123,7 +123,6 @@ Unresolved. Do not implement a guess; answer the question, update the requiremen
 | OQ-201 | Must files dropped into `inbox` appear live (folder watching), or is a manual rescan acceptable? | FR-202 |
 | OQ-301 | What match tolerance counts as "same audio" across lossy and lossless encodes, and how are near-misses (different master, edit, clipping) surfaced? | FR-302, FR-303 |
 | OQ-302 | Does Muse pick the keeper automatically, suggest one for the user to confirm, or always ask? | FR-306 |
-| OQ-303 | Does "delete" mean move to the OS Trash or permanent removal? Is there a confirm step? | FR-308 |
 | OQ-401 | Is the configurable filename pattern part of the first slice or later? (The build plan says "configurable later".) | FR-404 |
 | OQ-402 | `.muse/` file layout: one YAML file per identity, one file per field, or one file for the vault? How is the schema itself stored? | FR-406 |
 | OQ-501 | Does marking processed require anything first (e.g. identity resolved, required tags filled)? Can a track be un-processed, and does that move it back to `inbox`? | FR-501, FR-502 |

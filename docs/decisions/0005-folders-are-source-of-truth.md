@@ -14,4 +14,4 @@ The user picks a library root (the vault). Files and folders on disk are the tru
 
 - Every state change that matters (processed, DJ library, cold storage) is a file move, so it is visible in Finder.
 - Muse must tolerate edits made outside it (NFR-304).
-- A DJ-library folder outside the vault would break portability; open as OQ-N401.
+- The DJ-library folder may sit outside the vault (ADR-0015). Those audio files are not carried by a vault copy (NFR-406).

@@ -4,7 +4,7 @@ Status: **Accepted**
 
 ## Decision
 
-The DJ library is a built-in Muse toggle. On moves the file into the user-configured DJ-library folder; off moves it back to the collection folder. It is one file, never a copy, and it stays a collection member while in the DJ folder.
+The DJ library is a built-in Muse toggle. On moves the file into the user-configured DJ-library folder (any path, inside or outside the vault; see ADR-0015); off moves it back to the collection folder. It is one file, never a copy, and it stays a collection member while in the DJ folder.
 
 ## Context
 

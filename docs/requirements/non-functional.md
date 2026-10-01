@@ -19,14 +19,15 @@ Same ID, phase, and status rules as [functional.md](./functional.md). All below 
 | --- | --- | --- |
 | NFR-201 | Muse runs no Chromium, Electron, or webview process. | Accepted |
 | NFR-202 | Audio buffers, decoded samples, and visualizer data live on the native side, not in the JS heap. | Accepted |
-| NFR-203 | Memory use at 10,000+ tracks stays under an agreed ceiling. | Proposed — see OQ-N201 |
+| NFR-203 | Muse stays lean on memory: no browser engine, and no large data (audio, decoded samples, full-library lists) held in the JS heap. No numeric target yet. | Accepted |
+| NFR-204 | A numeric memory budget at 10,000+ tracks (idle and while playing). Open item: set it after measuring Muse on real libraries. | Proposed |
 
 ## Reliability and data safety (NFR-3xx)
 
 | ID | Requirement | Status |
 | --- | --- | --- |
 | NFR-301 | A move, rename, or tag write that is interrupted (crash, quit, full disk) leaves the file intact at either its old or its new state, never truncated or lost. | Accepted |
-| NFR-302 | The only operation that removes audio is the user marking a file unplayable (FR-308). Match losers, toggles, and processing only move files. | Accepted |
+| NFR-302 | The only operation that removes audio from the library is the user marking a file unplayable (FR-308), which moves it to the OS Trash. Muse never permanently deletes audio. Match losers, toggles, and processing only move files. | Accepted |
 | NFR-303 | Deleting the SQLite cache loses no user data. Reopening the vault rebuilds an equivalent index from disk and `.muse/`. | Accepted |
 | NFR-304 | Files changed outside Muse (Finder, Rekordbox, a tag editor) do not corrupt the cache; the next scan reflects disk. | Accepted |
 | NFR-305 | Library domain logic (Effect) and native identity/audio have automated tests that run in CI on every PR. UI is tested as needed. | Accepted |
@@ -36,7 +37,8 @@ Same ID, phase, and status rules as [functional.md](./functional.md). All below 
 | ID | Requirement | Status |
 | --- | --- | --- |
 | NFR-401 | The vault makes sense in Finder without Muse: rooms are folders, files are named by the filename pattern, tags and art are embedded. | Accepted |
-| NFR-402 | Copying the vault folder (including `.muse/`) to another location or Mac and opening it in Muse restores tracks, rooms, processed state, and custom fields. | Accepted — see OQ-N401 |
+| NFR-402 | Copying the vault folder (including `.muse/`) to another location or Mac and opening it in Muse restores tracks, rooms, processed state, and custom fields for every file inside the vault. | Accepted |
+| NFR-406 | The DJ-library folder may be outside the vault (ADR-0015). Custom metadata for its tracks stays in the vault's `.muse/`, keyed by identity, but a vault copy does not carry audio files stored outside the vault. | Accepted |
 | NFR-403 | Standard tags are written in formats other tools (including Rekordbox) read without Muse. | Accepted |
 | NFR-404 | `.muse/` is plain, hand-editable YAML. | Accepted |
 | NFR-405 | Muse needs no account, server, or network connection. Only in-app downloads (yt-dlp) use the network. | Accepted |
@@ -61,8 +63,9 @@ Same ID, phase, and status rules as [functional.md](./functional.md). All below 
 
 | ID | Requirement | Status |
 | --- | --- | --- |
-| NFR-701 | Muse ships to DJ friends as a private Mac `.dmg`. | Accepted — see OQ-N701 |
+| NFR-701 | Muse ships to DJ friends as a private Mac `.dmg`. The first builds are unsigned and not notarized. | Accepted |
 | NFR-702 | v1 does not require Homebrew, an app store, or auto-update. | Accepted |
+| NFR-703 | Phase `later`: the `.dmg` is code-signed and notarized. | Proposed |
 
 ---
 
@@ -71,8 +74,5 @@ Same ID, phase, and status rules as [functional.md](./functional.md). All below 
 | ID | Question | Affects |
 | --- | --- | --- |
 | OQ-N101 | What are the pass/fail numbers for "responsive" at 10,000+ tracks (e.g. frame time while scrolling, search latency, cold-open time, full cache rebuild time)? What reference Mac? | NFR-101, NFR-103 |
-| OQ-N201 | What memory ceiling at 10,000+ tracks, idle and while playing? | NFR-203 |
-| OQ-N401 | Must the DJ-library folder live inside the vault? If the user configures it outside, copying the vault leaves those files behind. | NFR-402, FR-103, FR-602 |
 | OQ-N501 | Minimum macOS version, and Apple Silicon only or Intel too? | NFR-501, NFR-701 |
 | OQ-N601 | Is there any measurable part of the UI bar (frame rate, input latency, animation rules), or is it review-only? | NFR-601 |
-| OQ-N701 | Is the `.dmg` code-signed and notarized, or unsigned with a Gatekeeper workaround for friends? | NFR-701 |

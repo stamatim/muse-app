@@ -25,10 +25,11 @@ Open questions (`OQ-xxx`, `OQ-Nxxx`) sit at the bottom of each requirements file
 | [ADR-0008](./decisions/0008-standard-embedded-tags.md) | Standard embedded tags |
 | [ADR-0009](./decisions/0009-filename-pattern.md) | Filename pattern, default `{artist} - {title}` |
 | [ADR-0010](./decisions/0010-dj-toggle-moves-the-file.md) | DJ-library toggle moves the file |
-| [ADR-0011](./decisions/0011-keeper-cold-storage-delete.md) | One keeper; losers to cold storage; unplayable deleted |
+| [ADR-0011](./decisions/0011-keeper-cold-storage-delete.md) | One keeper; losers to cold storage; unplayable to the Trash |
 | [ADR-0012](./decisions/0012-rekordbox-stays-the-booth.md) | Rekordbox stays the booth |
 | [ADR-0013](./decisions/0013-platforms-macos-first-linux-no-windows.md) | macOS first, Linux target, no Windows |
-| [ADR-0014](./decisions/0014-private-dmg-packaging.md) | Private `.dmg` packaging |
+| [ADR-0014](./decisions/0014-private-dmg-packaging.md) | Private `.dmg` packaging (unsigned first, signed later) |
+| [ADR-0015](./decisions/0015-dj-library-folder-outside-vault.md) | DJ-library folder can sit outside the vault |
 
 ## Phases
 
