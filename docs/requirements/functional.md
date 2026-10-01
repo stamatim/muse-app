@@ -41,7 +41,8 @@ Terms: **vault** is the user-picked library root. **Work** is a piece of audio i
 | FR-305 | Files of the same work in different formats are one track with exactly one keeper in the library. | now | Accepted |
 | FR-306 | The keeper is chosen by comparing quality, metadata, and art, not by format alone ("always keep the wav" is not the rule). | now | Accepted — see OQ-302 |
 | FR-307 | The non-keeper is moved to `cold storage`, not deleted. | now | Accepted |
-| FR-308 | The user can mark a file unplayable. Muse moves it to the OS Trash (not a permanent delete); it never becomes a working track and is not cold-stored. | now | Accepted |
+| FR-308 | The user can mark a file unplayable. Once confirmed (FR-309), Muse moves it to the OS Trash (not a permanent delete); it never becomes a working track and is not cold-stored. | now | Accepted |
+| FR-309 | Muse asks the user to confirm before sending a file to the Trash. If the user does not confirm, the file stays where it was. | now | Accepted |
 
 ## Metadata, tags, and filenames (FR-4xx)
 
