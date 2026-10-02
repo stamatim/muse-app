@@ -1,0 +1,17 @@
+# ADR-0003: Native Rust audio
+
+Status: **Accepted**
+
+## Decision
+
+Playback and visualizer analysis run in native code (Rust, Core Audio on macOS). React only drives transport UI: play/pause, seek, now playing.
+
+## Context
+
+Hi-fi playback is a first-slice requirement. JS audio is worse for fidelity, latency, visualizer data, and memory.
+
+## Consequences
+
+- Audio buffers and FFT/waveform data stay out of the JS heap (NFR-202).
+- The macOS audio backend must sit behind a layer a Linux build can replace (NFR-502).
+- What "hi-fi" requires in detail is open (OQ-701).
