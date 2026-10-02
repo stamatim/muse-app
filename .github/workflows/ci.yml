@@ -20,3 +20,19 @@ jobs:
       - run: cargo test --workspace
       - run: bun test
       - run: bun run typecheck
+
+  macos-dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.89.0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+      - run: bun install --frozen-lockfile
+      - run: bun run package:macos -- --fetch-yt-dlp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: muse-macos-dmg
+          path: dist/macos/*.dmg
+          if-no-files-found: error

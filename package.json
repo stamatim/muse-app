@@ -9,7 +9,8 @@
     "native:build:release": "bun run --filter @muse/identity build:release && bun run --filter @muse/player build:release",
     "test": "bun run native:build && cargo test --workspace && bun test",
     "test:js": "bun test",
-    "typecheck": "bun run --filter @muse/domain typecheck && bun run --filter muse-desktop typecheck"
+    "typecheck": "bun run --filter @muse/domain typecheck && bun run --filter muse-desktop typecheck",
+    "package:macos": "bun scripts/package-macos.ts"
   },
   "engines": {
     "bun": ">=1.2.0"
