@@ -15,7 +15,7 @@ Terms: **vault** is the user-picked library root. **Work** is a piece of audio i
 | --- | --- | --- | --- |
 | FR-101 | The user can pick a folder as the vault. Muse reopens the same vault on next launch. | now | Accepted |
 | FR-102 | Muse creates `inbox`, collection, and `cold storage` folders in the vault if they are missing, and uses them as rooms. | now | Accepted |
-| FR-103 | Settings expose the collection path and the DJ-library path. The DJ-library path can be any folder, inside or outside the vault. | now | Accepted |
+| FR-103 | Settings expose the collection path and the DJ-library path. The DJ-library path can be any folder, inside or outside the vault. | now | Implemented |
 | FR-104 | Each room (inbox, collection, DJ library, cold storage) has its own view in the app. | now | Accepted |
 | FR-105 | Files in cold storage stay listed and accessible in the app. | now | Accepted |
 | FR-106 | Each track shows its library state: unprocessed (inbox), processed (collection), or cold storage. | now | Accepted |
@@ -41,8 +41,8 @@ Terms: **vault** is the user-picked library root. **Work** is a piece of audio i
 | FR-305 | Files of the same work in different formats are one track with exactly one keeper in the library. | now | Accepted |
 | FR-306 | The keeper is chosen by comparing quality, metadata, and art, not by format alone ("always keep the wav" is not the rule). | now | Accepted — see OQ-302 |
 | FR-307 | The non-keeper is moved to `cold storage`, not deleted. | now | Accepted |
-| FR-308 | The user can mark a file unplayable. Once confirmed (FR-309), Muse moves it to the OS Trash (not a permanent delete); it never becomes a working track and is not cold-stored. | now | Accepted |
-| FR-309 | Muse asks the user to confirm before sending a file to the Trash. If the user does not confirm, the file stays where it was. | now | Accepted |
+| FR-308 | The user can mark a file unplayable. Once confirmed (FR-309), Muse moves it to the OS Trash (not a permanent delete); it never becomes a working track and is not cold-stored. | now | Implemented |
+| FR-309 | Muse asks the user to confirm before sending a file to the Trash. If the user does not confirm, the file stays where it was. | now | Implemented |
 
 ## Metadata, tags, and filenames (FR-4xx)
 
@@ -70,10 +70,10 @@ Terms: **vault** is the user-picked library root. **Work** is a piece of audio i
 | ID | Requirement | Phase | Status |
 | --- | --- | --- | --- |
 | FR-601 | Each collection track has a built-in DJ-library toggle. | now | Accepted |
-| FR-602 | Toggling on **moves** the file into the configured DJ-library folder, including when that folder is outside the vault. No copy is left behind. | now | Accepted |
+| FR-602 | Toggling on **moves** the file into the configured DJ-library folder, including when that folder is outside the vault. No copy is left behind. | now | Implemented |
 | FR-603 | Toggling off moves the file back to the collection folder. | now | Accepted — see OQ-601 |
 | FR-604 | A DJ-library track is still a collection track in every collection view (DJ library ⊂ collection). | now | Accepted |
-| FR-605 | Custom metadata and identity follow the track across DJ-library moves, wherever the DJ-library folder is. Its metadata stays in the vault's `.muse/`; the DJ-library folder contains audio files only. | now | Accepted |
+| FR-605 | Custom metadata and identity follow the track across DJ-library moves, wherever the DJ-library folder is. Its metadata stays in the vault's `.muse/`; the DJ-library folder contains audio files only. | now | Implemented |
 | FR-606 | A track enters the DJ library only through the toggle, never as a side effect of a set or an export. | now | Accepted |
 
 ## Player and visualizer (FR-7xx)

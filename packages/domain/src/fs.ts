@@ -1,9 +1,11 @@
 import { Context, Effect, Layer } from "effect"
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile, copyFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 
 import { isAudioFile } from "./audio.ts"
-import { FileMoveFailed } from "./errors.ts"
+import { FileMoveFailed, TrashFailed } from "./errors.ts"
+import { relocateFile } from "./relocate.ts"
+import { trashFile } from "./trash.ts"
 
 export type FileInfo = {
   mtimeMs: number
@@ -24,6 +26,7 @@ export class MuseFs extends Context.Tag("MuseFs")<
     writeBytes(path: string, bytes: Uint8Array): Effect.Effect<void>
     move(from: string, to: string): Effect.Effect<void, FileMoveFailed>
     remove(path: string): Effect.Effect<void>
+    trash(path: string): Effect.Effect<string, TrashFailed>
     walkAudio(roots: readonly string[]): Effect.Effect<string[]>
   }
 >() {}
@@ -89,21 +92,7 @@ const nodeFs = {
     }).pipe(Effect.orDie),
   move: (from: string, to: string) =>
     Effect.tryPromise({
-      try: async () => {
-        if (from === to) return
-        await mkdir(dirname(to), { recursive: true })
-        try {
-          await rename(from, to)
-        } catch (error) {
-          const code = (error as NodeJS.ErrnoException).code
-          if (code === "EXDEV") {
-            await copyFile(from, to)
-            await rm(from)
-            return
-          }
-          throw error
-        }
-      },
+      try: () => relocateFile(from, to),
       catch: (cause) =>
         new FileMoveFailed({ from, to, cause: cause instanceof Error ? cause.message : String(cause) }),
     }),
@@ -112,6 +101,12 @@ const nodeFs = {
       try: () => rm(path, { force: true }),
       catch: (cause) => new Error(String(cause)),
     }).pipe(Effect.orDie),
+  trash: (path: string) =>
+    Effect.tryPromise({
+      try: () => trashFile(path),
+      catch: (cause) =>
+        new TrashFailed({ path, cause: cause instanceof Error ? cause.message : String(cause) }),
+    }),
   walkAudio: (roots: readonly string[]) =>
     Effect.tryPromise({
       try: async () => {

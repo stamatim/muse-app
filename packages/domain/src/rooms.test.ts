@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, test } from "bun:test"
 
-import { resolveSettings, roomForPath } from "./rooms.ts"
+import { destinationDirectory, isInside, resolveSettings, roomForPath } from "./rooms.ts"
 
 describe("rooms", () => {
   test("creates inbox, collection, and cold storage under the vault", () => {
@@ -23,5 +23,19 @@ describe("rooms", () => {
     expect(roomForPath(settings, join(vault, "collection", "a.wav"))).toBe("collection")
     expect(roomForPath(settings, join(vault, "cold storage", "a.wav"))).toBe("cold")
     expect(roomForPath(settings, join(dj, "a.wav"))).toBe("dj")
+    expect(isInside(dj, vault)).toBe(false)
+    expect(destinationDirectory(settings, "dj")).toBe(dj)
+    expect(destinationDirectory(settings, "collection")).toBe(join(vault, "collection"))
+  })
+
+  test("accepts a DJ folder inside the vault as well as outside it", () => {
+    const inside = resolveSettings({
+      vaultPath: "/music/vault",
+      collectionPath: "/music/vault/collection",
+      djLibraryPath: "/music/vault/dj",
+    })
+    expect(inside.djLibraryPath).toBe("/music/vault/dj")
+    expect(destinationDirectory(inside, "dj")).toBe("/music/vault/dj")
+    expect(roomForPath(inside, "/music/vault/dj/a.wav")).toBe("dj")
   })
 })
