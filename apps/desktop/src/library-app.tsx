@@ -8,6 +8,7 @@ import { Icon } from "./components/ui/icon.tsx"
 import { SidebarRow } from "./components/ui/sidebar-row.tsx"
 import { Toggle } from "./components/ui/toggle.tsx"
 import { pickFolder } from "./folder-picker.ts"
+import { decideTrash, requestTrashConfirm, type PendingTrash } from "./trash-confirm.ts"
 import { PlayerBar } from "./player-bar.tsx"
 import { player, retargetPlayback, stopIfPlaying, togglePlayback } from "./player-runtime.ts"
 import { loadAppSettings, MuseSession, openSession, saveAppSettings } from "./runtime.ts"
@@ -56,6 +57,7 @@ export function MuseApp() {
   const [listStart, setListStart] = useState(0)
   const [nowPlaying, setNowPlaying] = useState<string | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [trashAsk, setTrashAsk] = useState<PendingTrash | null>(null)
 
   useEffect(() => {
     void (async () => {
@@ -132,6 +134,10 @@ export function MuseApp() {
     }
   }, [selected?.path, selected?.hasCover])
 
+  useEffect(() => {
+    setTrashAsk((pending) => (pending && pending.path !== selectedPath ? null : pending))
+  }, [selectedPath])
+
   const counts = {
     inbox: session?.tracks("inbox").length ?? 0,
     collection: session?.tracks("collection").length ?? 0,
@@ -186,6 +192,8 @@ export function MuseApp() {
           const snap = player.snapshot()
           const duration = snap.durationSecs || 0
           player.seek(Math.min(duration, snap.positionSecs + 5))
+        } else if (key === "escape") {
+          setTrashAsk(null)
         }
       }}
       style={{
@@ -445,14 +453,23 @@ export function MuseApp() {
                   setSelectedPath(dest)
                 })
               }
-              onDelete={() =>
-                selected &&
-                act("Deleting unplayable", async () => {
-                  await session.deleteUnplayable(selected.path)
-                  stopIfPlaying(selected.path)
+              trashAsk={trashAsk}
+              onAskTrash={() => {
+                if (selected) setTrashAsk(requestTrashConfirm(selected.path))
+              }}
+              onCancelTrash={() => setTrashAsk(null)}
+              onConfirmTrash={() => {
+                const decision = decideTrash(trashAsk, "confirm")
+                setTrashAsk(null)
+                if (!decision.confirmed || !decision.path) return
+                const path = decision.path
+                void act("Moving to Trash", async () => {
+                  const result = await session.deleteUnplayable(path, { confirmed: decision.confirmed })
+                  if (!result.trashed) return
+                  stopIfPlaying(path)
                   setSelectedPath(null)
                 })
-              }
+              }}
             />
           </div>
         )}
@@ -569,7 +586,10 @@ function Inspector({
   onSave,
   onProcessed,
   onDj,
-  onDelete,
+  trashAsk,
+  onAskTrash,
+  onCancelTrash,
+  onConfirmTrash,
 }: {
   selected: TrackRecord | null
   tags: typeof emptyTags
@@ -586,7 +606,10 @@ function Inspector({
   onSave: () => void
   onProcessed: () => void
   onDj: (on: boolean) => void
-  onDelete: () => void
+  trashAsk: PendingTrash | null
+  onAskTrash: () => void
+  onCancelTrash: () => void
+  onConfirmTrash: () => void
 }) {
   return (
     <div
@@ -674,11 +697,27 @@ function Inspector({
               onChange={onDj}
             />
           )}
-          {!selected.playable ? (
-            <Button variant="destructive" disabled={busy} onClick={onDelete}>
-              Delete unplayable
+          {trashAsk?.path === selected.path ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <text style={{ color: C.text, fontSize: 13, fontFamily: FONT, fontWeight: 650 }}>
+                Move to the Trash?
+              </text>
+              <text style={{ color: C.secondary, fontSize: 12, fontFamily: FONT }}>
+                {selected.path.split("/").at(-1)} leaves the library and is not cold-stored. You can restore it from
+                the Trash. Muse will not permanently delete it.
+              </text>
+              <Button variant="destructive" disabled={busy} onClick={onConfirmTrash}>
+                Move to Trash
+              </Button>
+              <Button variant="outline" disabled={busy} onClick={onCancelTrash}>
+                Keep file
+              </Button>
+            </div>
+          ) : (
+            <Button variant="destructive" disabled={busy} onClick={onAskTrash}>
+              Mark unplayable
             </Button>
-          ) : null}
+          )}
           <text style={{ color: C.ghost, fontSize: 11, fontFamily: FONT }}>
             {selected.identity.slice(0, 16)} · {selected.format}
           </text>
@@ -714,8 +753,8 @@ function SetupPane({
     >
       <text style={{ color: C.text, fontSize: 28, fontFamily: FONT, fontWeight: 700 }}>Choose a vault</text>
       <text style={{ color: C.secondary, fontSize: 14, fontFamily: FONT }}>
-        Muse is the editor and librarian. Files and folders stay yours: inbox, collection, and cold storage live on
-        disk.
+        Muse is the editor and librarian. Files and folders stay yours: inbox, collection, and cold storage live in the
+        vault. The DJ library folder can be any path, including one outside the vault.
       </text>
       <TextField
         label="Vault folder"
@@ -795,11 +834,39 @@ function SettingsPane({
         value={draft.collectionPath ?? session.settings.collectionPath}
         onChange={(collectionPath) => setDraft({ ...draft, collectionPath })}
       />
+      <div style={{ display: "flex", flexDirection: "row", gap: 8 }}>
+        <Button
+          variant="outline"
+          onClick={async () => {
+            const path = await pickFolder("Choose collection folder")
+            if (path) setDraft({ ...draft, collectionPath: path.replace(/\/$/, "") })
+          }}
+        >
+          Browse collection
+        </Button>
+      </div>
       <TextField
         label="DJ library path"
         value={draft.djLibraryPath ?? session.settings.djLibraryPath ?? ""}
+        placeholder="Any folder, inside or outside the vault"
         onChange={(djLibraryPath) => setDraft({ ...draft, djLibraryPath })}
       />
+      <div style={{ display: "flex", flexDirection: "row", gap: 8 }}>
+        <Button
+          variant="outline"
+          onClick={async () => {
+            const path = await pickFolder("Choose DJ library folder")
+            if (path) setDraft({ ...draft, djLibraryPath: path.replace(/\/$/, "") })
+          }}
+        >
+          Browse DJ folder
+        </Button>
+      </div>
+      <text style={{ color: C.secondary, fontSize: 12, fontFamily: FONT }}>
+        The DJ library folder can sit anywhere, including outside the vault. Turning it on moves the audio file there;
+        turning it off moves the file back to the collection folder. Custom metadata stays in this vault under .muse/,
+        keyed by identity, not beside the audio.
+      </text>
       <TextField
         label="Filename pattern"
         value={draft.filenamePattern ?? session.settings.filenamePattern}

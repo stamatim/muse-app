@@ -64,8 +64,8 @@ export class MuseSession {
     return run(setDjLibrary(this.settings, this.cache, path, on))
   }
 
-  async deleteUnplayable(path: string) {
-    return run(deleteUnplayable(this.settings, this.cache, path))
+  async deleteUnplayable(path: string, confirmation: { confirmed: boolean }) {
+    return run(deleteUnplayable(this.settings, this.cache, path, confirmation))
   }
 
   async ingest(url: string) {

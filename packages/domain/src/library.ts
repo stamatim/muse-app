@@ -508,15 +508,32 @@ export const setDjLibrary = (
     return dest
   })
 
-export const deleteUnplayable = (resolved: ResolvedSettings, cache: IndexCache, path: string) =>
+export type TrashUnplayableResult = {
+  trashed: boolean
+  path: string
+  trashedPath: string | null
+}
+
+/** Moves a library file to the OS Trash only after an explicit confirmation. */
+export const deleteUnplayable = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  path: string,
+  confirmation: { confirmed: boolean },
+) =>
   Effect.gen(function* () {
     const current = cache.byPath(path)
     if (!current) return yield* Effect.fail(new TrackNotFound({ path }))
-    if (current.playable) return path
+    if (!confirmation.confirmed) {
+      return { trashed: false, path, trashedPath: null } satisfies TrashUnplayableResult
+    }
+    if (roomForPath(resolved, path) === null) {
+      return yield* Effect.fail(new TrackNotFound({ path }))
+    }
     const fs = yield* MuseFs
-    yield* fs.remove(path)
+    const trashedPath = yield* fs.trash(path)
     cache.removePath(path)
-    return path
+    return { trashed: true, path, trashedPath } satisfies TrashUnplayableResult
   })
 
 export const ingestUrl = (resolved: ResolvedSettings, cache: IndexCache, url: string) =>

@@ -33,6 +33,11 @@ export class FileMoveFailed extends Data.TaggedError("FileMoveFailed")<{
   readonly cause: string
 }> {}
 
+export class TrashFailed extends Data.TaggedError("TrashFailed")<{
+  readonly path: string
+  readonly cause: string
+}> {}
+
 export class TrackNotFound extends Data.TaggedError("TrackNotFound")<{
   readonly path: string
 }> {}
