@@ -5,8 +5,8 @@
   "workspaces": ["apps/*", "packages/*", "native/*"],
   "scripts": {
     "dev": "bun run --filter muse-desktop dev",
-    "native:build": "bun run --filter @muse/identity build",
-    "native:build:release": "bun run --filter @muse/identity build:release",
+    "native:build": "bun run --filter @muse/identity build && bun run --filter @muse/player build",
+    "native:build:release": "bun run --filter @muse/identity build:release && bun run --filter @muse/player build:release",
     "test": "bun run native:build && cargo test --workspace && bun test",
     "test:js": "bun test",
     "typecheck": "bun run --filter @muse/domain typecheck && bun run --filter muse-desktop typecheck"

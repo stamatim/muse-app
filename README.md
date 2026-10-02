@@ -8,7 +8,7 @@ Requirements, goals, and design decisions live in [`docs/`](./docs/README.md).
 
 ## What this slice is
 
-Phase 0 scaffold plus Phase 1 **library spine**:
+Phase 0 scaffold, Phase 1 **library spine**, and Phase 2 **hi-fi listen player**:
 
 1. Vault + rooms (`inbox`, `collection`, `cold storage`)
 2. SQLite index cache rebuilt from disk
@@ -19,19 +19,22 @@ Phase 0 scaffold plus Phase 1 **library spine**:
 7. DJ library toggle that **moves** one file
 8. `.muse/` YAML keyed by identity
 9. Manual metadata UI
+10. Native hi-fi playback (Core Audio via cpal on macOS, ALSA on Linux) with React transport only
+11. cliamp-style visualizer (mirrored spectrum, waveform, stereo meters)
 
-Not in this slice: hi-fi player, visualizer, mix graph, timed sets, cue/grid.
+This player is for listening, not A→B mix tries. Mix graph, timed sets, cue/grid, and `.dmg` packaging are later.
 
 ## Stack
 
 - Desktop: gpuix + Bun + React
 - Domain: Effect
 - Identity / tags: Rust (`crates/identity`) via napi-rs (`native/identity`)
+- Playback / visualizer: Rust (`crates/player`) via napi-rs (`native/player`)
 - Cache: SQLite (`bun:sqlite`)
 
 ## Develop
 
-Needs Bun, a current stable Rust toolchain (1.89+), and on macOS the usual gpuix/GPU stack.
+Needs Bun, a current stable Rust toolchain (1.89+), ALSA headers on Linux (`libasound2-dev`), and on macOS the usual gpuix/GPU stack.
 
 ```bash
 bun install
@@ -40,9 +43,11 @@ bun test
 bun run dev
 ```
 
-`bun run dev` opens the Muse window. Point it at a vault folder. Drop files into `inbox` in Finder, or paste a yt-dlp URL. Identify, tag, mark processed, then toggle DJ library (configure that folder in Settings).
+`bun run dev` opens the Muse window. Point it at a vault folder. Drop files into `inbox` in Finder, or paste a yt-dlp URL. Identify, tag, mark processed, then toggle DJ library (configure that folder in Settings). Double-click a playable track (or use the play control) to listen. Space toggles playback; the visualizer cycles spectrum / wave / meters.
 
-Domain tests do not need a GPU. The native identity crate is covered by `cargo test` and `bun test` after `native:build`.
+If there is no audio device, playback still runs in a silent clock so the visualizer can move. The transport shows `silent output` in that case.
+
+Domain tests do not need a GPU. Native crates are covered by `cargo test` and `bun test` after `native:build`.
 
 ## Layout
 
@@ -50,5 +55,7 @@ Domain tests do not need a GPU. The native identity crate is covered by `cargo t
 apps/desktop          gpuix UI
 packages/domain       Effect library workflows
 crates/identity       decode + chromaprint + tags
+crates/player         hi-fi output + visualizer FFT
 native/identity       napi bindings
+native/player         napi bindings
 ```

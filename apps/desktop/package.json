@@ -12,6 +12,7 @@
     "@gpuix/react": "^0.7.0",
     "@muse/domain": "workspace:*",
     "@muse/identity": "workspace:*",
+    "@muse/player": "workspace:*",
     "effect": "^3.22.2",
     "react": "^19.2.4"
   },
