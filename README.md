@@ -4,6 +4,8 @@ Local-first music workshop for a DJ library. Files and folders are the source of
 
 This repository is **macOS-first** (Linux later). **Windows is not supported.** There is no Electron and no webview: the desktop app is [gpuix](https://github.com/remorses/gpuix) (React → GPUI).
 
+Requirements, goals, and design decisions live in [`docs/`](./docs/README.md).
+
 ## What this slice is
 
 Phase 0 scaffold, Phase 1 **library spine**, and Phase 2 **hi-fi listen player**:
