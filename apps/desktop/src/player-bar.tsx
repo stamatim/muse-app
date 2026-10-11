@@ -1,15 +1,21 @@
 import { useEffect, useRef, useState } from "react"
-import type { TrackRecord } from "@muse/domain"
+import { formatQualityBadge, trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
 import { Icon } from "./components/ui/icon.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
+import { QualityBadge } from "./components/ui/quality-badge.tsx"
 import { Txt } from "./components/ui/txt.tsx"
 import { formatTime, player, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
-import { color, measure, radius, space, stroke, visColor } from "./theme.ts"
+import { color, measure, radius, space, stroke } from "./theme.ts"
+import {
+  WAVE_BARS,
+  barHeight,
+  idleEnvelope,
+  paintLivePeaks,
+  pulseScale,
+  seedEnvelope,
+} from "./waveform.ts"
 
-type VisMode = "spectrum" | "wave" | "meters"
-
-const SEEK_STEPS = 48
 const VOL_STEPS = 10
 
 export function PlayerBar({
@@ -20,54 +26,80 @@ export function PlayerBar({
   onPlayingPath?: (path: string | null, playing: boolean) => void
 }) {
   const [snap, setSnap] = useState<JsPlayerSnapshot>(() => player.snapshot())
-  const [mode, setMode] = useState<VisMode>("spectrum")
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const onPlayingPathRef = useRef(onPlayingPath)
   onPlayingPathRef.current = onPlayingPath
+  const cacheRef = useRef<{ path: string; bars: number[] }>({ path: "", bars: idleEnvelope() })
 
   useEffect(() => {
     const id = setInterval(() => {
       const next = player.snapshot()
       setSnap(next)
+      setNowMs(Date.now())
       onPlayingPathRef.current?.(next.path ?? null, next.playing)
     }, 33)
     return () => clearInterval(id)
   }, [])
 
   const track = tracks.find((entry) => entry.path === snap.path) ?? null
-  const title = track?.title?.trim() || snap.path?.split("/").at(-1) || "Nothing playing"
-  const artist = track?.artist?.trim() || (snap.path ? "Unknown artist" : "Select a track, then play")
+  const title = track ? trackTitle(track) : snap.path?.split("/").at(-1) || "Nothing playing"
+  const artist = track ? trackArtistLine(track) || "Unknown artist" : snap.path ? "Unknown artist" : "Select a track, then play"
   const duration = snap.durationSecs || track?.durationSecs || 0
   const progress = duration > 0 ? Math.min(1, snap.positionSecs / duration) : 0
   const silent = snap.outputHost === "silent"
+  const quality = formatQualityBadge({
+    bitsPerSample: track?.bitsPerSample,
+    sampleRate: snap.sampleRate || track?.sampleRate,
+    format: track?.format,
+  })
+
+  if (snap.path && cacheRef.current.path !== snap.path) {
+    cacheRef.current = { path: snap.path, bars: seedEnvelope(snap.path) }
+  }
+  if (!snap.path && cacheRef.current.path) {
+    cacheRef.current = { path: "", bars: idleEnvelope() }
+  }
+  if (snap.path && snap.playing) {
+    cacheRef.current = {
+      path: snap.path,
+      bars: paintLivePeaks(cacheRef.current.bars, snap.visualizer.waveform, progress),
+    }
+  }
+
+  const pulse = pulseScale(snap.playing, nowMs)
+  const bars = snap.path ? cacheRef.current.bars : idleEnvelope(WAVE_BARS, pulse)
 
   return (
     <div
       style={{
         flexShrink: 0,
+        height: measure.player,
         borderWidth: stroke.hairline,
         borderColor: color.border,
         backgroundColor: color.canvas,
+        paddingLeft: space[4],
+        paddingRight: space[4],
         display: "flex",
-        flexDirection: "column",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: space[4],
       }}
     >
-      <Visualizer snap={snap} mode={mode} />
       <div
         style={{
-          height: measure.player,
-          paddingLeft: space[4],
-          paddingRight: space[4],
+          width: 200,
+          flexShrink: 0,
           display: "flex",
           flexDirection: "row",
           alignItems: "center",
           gap: space[3],
+          minWidth: 0,
         }}
       >
         <div
-          onClick={() => setMode(mode === "spectrum" ? "wave" : mode === "wave" ? "meters" : "spectrum")}
           style={{
-            width: 64,
-            height: 44,
+            width: measure.play,
+            height: measure.play,
             borderRadius: radius.md,
             backgroundColor: color.raised,
             borderWidth: stroke.hairline,
@@ -75,31 +107,40 @@ export function PlayerBar({
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            cursor: "pointer",
-            hover: { backgroundColor: color.overlayStrong },
+            flexShrink: 0,
           }}
         >
-          <Txt tone="accent" size="micro" weight="bold">
-            {mode.toUpperCase()}
-          </Txt>
+          <Icon name={snap.playing ? "pause" : "play"} color={snap.playing ? color.accent : color.muted} size={14} />
         </div>
-
-        <div style={{ width: 180, flexShrink: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-          <Txt size="body" weight="semibold">
+        <div style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+          <Txt size="body" weight="semibold" truncate>
             {title}
           </Txt>
-          <Txt tone="tertiary" size="micro">
+          <Txt tone="tertiary" size="micro" truncate>
             {artist}
-            {silent ? " · silent output" : snap.sampleRate ? ` · ${snap.sampleRate / 1000} kHz` : ""}
+            {silent ? " · silent output" : ""}
           </Txt>
         </div>
+      </div>
 
+      <div
+        style={{
+          flexGrow: 1,
+          minWidth: 0,
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: space[2],
+        }}
+      >
         <IconButton
           name="skipBack"
+          label="Back 10 seconds"
           onClick={() => snap.path && player.seek(Math.max(0, snap.positionSecs - 10))}
         />
         <IconButton
           name={snap.playing ? "pause" : "play"}
+          label={snap.playing ? "Pause" : "Play"}
           size={measure.play}
           iconSize={16}
           tone="accent"
@@ -108,202 +149,161 @@ export function PlayerBar({
         />
         <IconButton
           name="skipForward"
+          label="Forward 10 seconds"
           onClick={() => snap.path && player.seek(Math.min(duration, snap.positionSecs + 10))}
         />
-
-        <Txt tone="tertiary" size="micro" style={{ width: 36 }}>
-          {formatTime(snap.positionSecs)}
-        </Txt>
-        <Scrub
-          steps={SEEK_STEPS}
-          value={progress}
+        <WaveformScrubber
+          bars={bars}
+          progress={progress}
+          duration={duration}
+          positionSecs={snap.positionSecs}
+          pulse={pulse}
+          disabled={!snap.path || duration <= 0}
           onSeek={(ratio) => duration > 0 && player.seek(ratio * duration)}
         />
-        <Txt tone="tertiary" size="micro" style={{ width: 36 }}>
-          {formatTime(duration)}
-        </Txt>
+      </div>
 
+      <div
+        style={{
+          width: 200,
+          flexShrink: 0,
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          gap: space[2],
+        }}
+      >
         <Icon name="volume" color={color.tertiary} size={14} />
-        <Scrub
-          steps={VOL_STEPS}
-          value={snap.volume}
-          width={72}
-          onSeek={(ratio) => player.setVolume(ratio)}
-        />
+        <VolumeScrub value={snap.volume} onSeek={(ratio) => player.setVolume(ratio)} />
+        <QualityBadge label={quality} />
       </div>
     </div>
   )
 }
 
-function Visualizer({ snap, mode }: { snap: JsPlayerSnapshot; mode: VisMode }) {
-  const spectrum = snap.visualizer.spectrum
-  const peaks = snap.visualizer.peaks
-  const wave = snap.visualizer.waveform
+function WaveformScrubber({
+  bars,
+  progress,
+  duration,
+  positionSecs,
+  pulse,
+  disabled,
+  onSeek,
+}: {
+  bars: number[]
+  progress: number
+  duration: number
+  positionSecs: number
+  pulse: number
+  disabled: boolean
+  onSeek: (ratio: number) => void
+}) {
+  const [hover, setHover] = useState<number | null>(null)
+  const hoverSecs = hover == null ? positionSecs : hover * duration
+
   return (
     <div
+      tabIndex={0}
+      testId="waveform-scrubber"
+      onKeyDown={(event) => {
+        if (disabled) return
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (key === "left") onSeek(Math.max(0, (positionSecs - 5) / duration))
+        else if (key === "right") onSeek(Math.min(1, (positionSecs + 5) / duration))
+        else if (key === "home") onSeek(0)
+        else if (key === "end") onSeek(1)
+      }}
       style={{
-        height: measure.visualizer,
-        paddingLeft: space[4],
-        paddingRight: space[4],
-        paddingTop: space[2],
-        paddingBottom: space[1],
+        flexGrow: 1,
+        minWidth: 0,
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
-        gap: 2,
+        gap: space[2],
       }}
     >
-      {mode === "meters" ? (
-        <Meters left={snap.visualizer.peakL} right={snap.visualizer.peakR} />
-      ) : mode === "wave" ? (
-        wave.map((value, index) => (
-          <div
-            key={`w${index}`}
-            style={{
-              flexGrow: 1,
-              height: 80,
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "center",
-              alignItems: "center",
-            }}
-          >
-            <div
-              style={{
-                width: 2,
-                height: Math.max(2, Math.abs(value) * 70),
-                borderRadius: radius.sm,
-                backgroundColor: visColor(Math.max(0.28, Math.abs(value))),
-              }}
-            />
-          </div>
-        ))
-      ) : (
-        spectrum.map((value, index) => {
-          const peak = peaks[index] ?? value
-          const tone = visColor(value)
-          const h = Math.max(3, value * 38)
-          const ph = Math.max(h + 2, peak * 38)
+      <Txt tone={hover == null ? "tertiary" : "accent"} size="micro" style={{ width: 36, flexShrink: 0 }}>
+        {formatTime(hoverSecs)}
+      </Txt>
+      <div
+        style={{
+          flexGrow: 1,
+          minWidth: 0,
+          height: measure.waveform + 8,
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 1,
+          cursor: disabled ? "default" : "pointer",
+        }}
+        onMouseLeave={() => setHover(null)}
+      >
+        {bars.map((magnitude, index) => {
+          const ratio = bars.length <= 1 ? 0 : index / (bars.length - 1)
+          const played = ratio <= progress
           return (
             <div
-              key={`s${index}`}
+              key={index}
+              onMouseDown={() => {
+                if (!disabled) onSeek(ratio)
+              }}
+              onMouseEnter={() => {
+                if (!disabled) setHover(ratio)
+              }}
               style={{
                 flexGrow: 1,
-                height: 80,
+                height: measure.waveform,
                 display: "flex",
-                flexDirection: "column",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: 1,
               }}
             >
               <div
                 style={{
-                  height: 38,
                   width: "100%",
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "flex-end",
-                  alignItems: "center",
+                  maxWidth: 3,
+                  height: barHeight(magnitude, measure.waveform, pulse),
+                  borderRadius: 1,
+                  backgroundColor: played ? color.accent : color.overlayStrong,
+                  opacity: hover != null && Math.abs(ratio - hover) < 1 / bars.length ? 1 : played ? 1 : 0.85,
                 }}
-              >
-                <div
-                  style={{
-                    width: 3,
-                    height: 2,
-                    backgroundColor: color.secondary,
-                    opacity: 0.45,
-                    marginBottom: Math.max(0, ph - h),
-                  }}
-                />
-                <div style={{ width: 3, height: h, borderRadius: 1, backgroundColor: tone }} />
-              </div>
-              <div style={{ width: 3, height: 2, backgroundColor: color.muted }} />
-              <div
-                style={{
-                  height: 38,
-                  width: "100%",
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "flex-start",
-                  alignItems: "center",
-                }}
-              >
-                <div style={{ width: 3, height: h, borderRadius: 1, backgroundColor: tone }} />
-              </div>
+              />
             </div>
-          )
-        })
-      )}
-    </div>
-  )
-}
-
-function Meters({ left, right }: { left: number; right: number }) {
-  return (
-    <div style={{ flexGrow: 1, display: "flex", flexDirection: "row", gap: 18, justifyContent: "center" }}>
-      <Meter label="L" value={left} />
-      <Meter label="R" value={right} />
-    </div>
-  )
-}
-
-function Meter({ label, value }: { label: string; value: number }) {
-  const leds = 18
-  const lit = Math.round(Math.min(1, value) * leds)
-  return (
-    <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2] }}>
-      <Txt tone="tertiary" size="micro" style={{ width: 12 }}>
-        {label}
-      </Txt>
-      <div style={{ display: "flex", flexDirection: "row", gap: 3, alignItems: "flex-end", height: 64 }}>
-        {Array.from({ length: leds }, (_, i) => {
-          const on = i < lit
-          const hot = i > leds - 4
-          return (
-            <div
-              key={i}
-              style={{
-                width: 8,
-                height: 8 + i * 2,
-                borderRadius: 2,
-                backgroundColor: on ? (hot ? color.white : color.accent) : color.overlayStrong,
-              }}
-            />
           )
         })}
       </div>
+      <Txt tone="tertiary" size="micro" style={{ width: 36, flexShrink: 0 }}>
+        {formatTime(duration)}
+      </Txt>
     </div>
   )
 }
 
-function Scrub({
-  steps,
+function VolumeScrub({
   value,
   onSeek,
-  width,
 }: {
-  steps: number
   value: number
   onSeek: (ratio: number) => void
-  width?: number
 }) {
   return (
     <div
+      testId="volume-scrubber"
       style={{
-        flexGrow: width ? 0 : 1,
-        width,
+        width: 72,
         height: 18,
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
         gap: 1,
         cursor: "pointer",
+        flexShrink: 0,
       }}
     >
-      {Array.from({ length: steps }, (_, i) => {
-        const ratio = (i + 0.5) / steps
-        const on = ratio <= value + 1 / (steps * 2)
+      {Array.from({ length: VOL_STEPS }, (_, i) => {
+        const ratio = (i + 0.5) / VOL_STEPS
+        const on = ratio <= value + 1 / (VOL_STEPS * 2)
         return (
           <div
             key={i}

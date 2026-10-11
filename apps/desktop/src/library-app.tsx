@@ -3,7 +3,10 @@ import { readCover, writeCover } from "@muse/identity"
 import {
   formatDuration,
   formatIdentifyStatus,
-  trackMetaLine,
+  formatQualityBadge,
+  formatSource,
+  trackArtistLine,
+  trackTitle,
   type AppSettings,
   type Room,
   type SchemaField,
@@ -14,8 +17,10 @@ import {
 import { Button } from "./components/ui/button.tsx"
 import { EmptyState } from "./components/ui/empty-state.tsx"
 import { SearchField, TextField } from "./components/ui/field.tsx"
+import { Icon } from "./components/ui/icon.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
 import { Page } from "./components/ui/page.tsx"
+import { QualityBadge } from "./components/ui/quality-badge.tsx"
 import { SidebarRow } from "./components/ui/sidebar-row.tsx"
 import { Toggle } from "./components/ui/toggle.tsx"
 import { Txt } from "./components/ui/txt.tsx"
@@ -82,6 +87,7 @@ export function MuseApp() {
   const [listStart, setListStart] = useState(0)
   const [nowPlaying, setNowPlaying] = useState<string | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [inspectorOpen, setInspectorOpen] = useState(true)
   const [trashAsk, setTrashAsk] = useState<PendingTrash | null>(null)
 
   useEffect(() => {
@@ -339,9 +345,18 @@ export function MuseApp() {
                   gap: space[3],
                 }}
               >
-                <Txt size="heading" weight="semibold">
-                  {VIEWS.find((entry) => entry.id === view)?.label}
-                </Txt>
+                <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2] }}>
+                  <Txt size="heading" weight="semibold" style={{ flexGrow: 1 }}>
+                    {VIEWS.find((entry) => entry.id === view)?.label}
+                  </Txt>
+                  {!inspectorOpen ? (
+                    <IconButton
+                      name="chevronLeft"
+                      label="Show metadata"
+                      onClick={() => setInspectorOpen(true)}
+                    />
+                  ) : null}
+                </div>
                 <div style={{ display: "flex", flexDirection: "row", gap: space[2], alignItems: "center" }}>
                   <SearchField
                     value={query}
@@ -462,10 +477,11 @@ export function MuseApp() {
                     setListStart(Math.max(0, Math.floor(event.startIndex ?? 0) - WINDOW / 4))
                   }
                 >
-                  {tracks.slice(listStart, end).map((track) => (
+                  {tracks.slice(listStart, end).map((track, offset) => (
                     <TrackRow
                       key={track.path}
                       track={track}
+                      index={listStart + offset}
                       active={track.path === selectedPath}
                       playing={track.path === nowPlaying && isPlaying}
                       onClick={() => setSelectedPath(track.path)}
@@ -477,6 +493,8 @@ export function MuseApp() {
             </div>
 
             <Inspector
+              open={inspectorOpen}
+              onToggle={() => setInspectorOpen((open) => !open)}
               selected={selected}
               tags={tags}
               setTags={setTags}
@@ -577,71 +595,104 @@ export function MuseApp() {
 
 function TrackRow({
   track,
+  index,
   active,
   playing,
   onClick,
   onPlay,
 }: {
   track: TrackRecord
+  index: number
   active: boolean
   playing: boolean
   onClick: () => void
   onPlay: () => void
 }) {
-  const title = track.title?.trim() || track.path.split("/").at(-1) || "Untitled"
+  const title = trackTitle(track)
+  const artist = trackArtistLine(track)
+  const quality = formatQualityBadge(track)
   return (
     <div
       style={{
         height: measure.row,
-        paddingLeft: space[2],
         paddingRight: space[2],
         borderRadius: radius.md,
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
         gap: space[2],
-        backgroundColor: active ? color.accentSubtle : "transparent",
-        hover: { backgroundColor: active ? color.accentMuted : color.overlay },
+        overflow: "hidden",
+        backgroundColor: active ? color.rowSelected : index % 2 === 1 ? color.stripe : "transparent",
+        hover: { backgroundColor: active ? color.rowSelected : color.overlay },
       }}
     >
       <div
         style={{
           width: 2,
-          height: 20,
-          borderRadius: radius.full,
+          height: measure.row,
           backgroundColor: active ? color.accent : "transparent",
           flexShrink: 0,
         }}
       />
-      <IconButton
-        name={playing ? "pause" : "play"}
-        tone={playing ? "accent" : "muted"}
-        iconSize={12}
-        disabled={!track.playable}
+      <div
+        testId={playing ? "Pause" : "Play"}
         onClick={track.playable ? onPlay : undefined}
-      />
+        style={{
+          width: measure.thumb,
+          height: measure.thumb,
+          borderRadius: radius.sm,
+          backgroundColor: playing ? color.accent : color.raised,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+          cursor: track.playable ? "pointer" : "default",
+          opacity: track.playable ? 1 : 0.45,
+          hover: track.playable ? { backgroundColor: playing ? color.accent : color.overlayStrong } : undefined,
+        }}
+      >
+        <Icon
+          name={playing ? "pause" : "play"}
+          color={playing ? color.onAccent : color.secondary}
+          size={12}
+        />
+      </div>
       <div
         onClick={(event) => {
           onClick()
           if ((event.clickCount ?? 1) >= 2 && track.playable) onPlay()
         }}
-        style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center" }}
+        style={{
+          flexGrow: 1,
+          minWidth: 0,
+          height: 32,
+          overflow: "hidden",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+          gap: 1,
+        }}
       >
-        <Txt tone={playing ? "accent" : "text"} size="body">
+        <Txt tone={playing ? "accent" : "text"} size="body" weight="medium" truncate>
           {title}
         </Txt>
-        <Txt tone="tertiary" size="micro">
-          {trackMetaLine(track)}
-        </Txt>
+        {artist ? (
+          <Txt tone="tertiary" size="micro" truncate>
+            {artist}
+          </Txt>
+        ) : null}
       </div>
-      <Txt tone="tertiary" size="micro">
+      <Txt tone="tertiary" size="micro" style={{ width: 40, flexShrink: 0 }}>
         {formatDuration(track.durationSecs)}
       </Txt>
+      <QualityBadge label={quality} />
     </div>
   )
 }
 
 function Inspector({
+  open,
+  onToggle,
   selected,
   tags,
   setTags,
@@ -662,6 +713,8 @@ function Inspector({
   onCancelTrash,
   onConfirmTrash,
 }: {
+  open: boolean
+  onToggle: () => void
   selected: TrackRecord | null
   tags: typeof emptyTags
   setTags: (tags: typeof emptyTags) => void
@@ -682,6 +735,30 @@ function Inspector({
   onCancelTrash: () => void
   onConfirmTrash: () => void
 }) {
+  if (!open) {
+    return (
+      <div
+        style={{
+          width: measure.inspectorRail,
+          flexShrink: 0,
+          height: "100%",
+          borderWidth: stroke.hairline,
+          borderColor: color.border,
+          paddingTop: TITLEBAR_CLEARANCE,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: space[2],
+        }}
+      >
+        <IconButton name="chevronLeft" label="Show metadata" onClick={onToggle} />
+      </div>
+    )
+  }
+
+  const source = selected ? formatSource(selected.source) : ""
+  const quality = selected ? formatQualityBadge(selected) : ""
+
   return (
     <div
       style={{
@@ -699,9 +776,12 @@ function Inspector({
         gap: space[3],
       }}
     >
-      <Txt size="title" weight="semibold">
-        Metadata
-      </Txt>
+      <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2] }}>
+        <Txt size="title" weight="semibold" style={{ flexGrow: 1 }}>
+          Metadata
+        </Txt>
+        <IconButton name="chevronRight" label="Hide metadata" onClick={onToggle} />
+      </div>
       {!selected ? (
         <Txt tone="secondary" size="body">
           Select a track.
@@ -731,6 +811,29 @@ function Inspector({
               </Txt>
             </div>
           )}
+          <div style={{ display: "flex", flexDirection: "column", gap: space[1] }}>
+            <Txt size="body" weight="semibold" truncate>
+              {trackTitle(selected)}
+            </Txt>
+            {trackArtistLine(selected) ? (
+              <Txt tone="tertiary" size="caption" truncate>
+                {trackArtistLine(selected)}
+              </Txt>
+            ) : null}
+            <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2], paddingTop: space[1] }}>
+              {source ? (
+                <Txt tone="tertiary" size="micro">
+                  {source}
+                </Txt>
+              ) : null}
+              {selected.format ? (
+                <Txt tone="tertiary" size="micro">
+                  {selected.format.toUpperCase()}
+                </Txt>
+              ) : null}
+              <QualityBadge label={quality} />
+            </div>
+          </div>
           {(
             [
               ["title", "Title"],
@@ -800,7 +903,7 @@ function Inspector({
             </Button>
           )}
           <Txt tone="muted" size="micro">
-            {selected.identity.slice(0, 16)} · {selected.format}
+            {selected.identity.slice(0, 16)}
           </Txt>
         </>
       )}
