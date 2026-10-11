@@ -7,6 +7,7 @@ export const resolveSettings = (settings: AppSettings & { vaultPath: string }): 
   const inboxPath = resolve(settings.inboxPath || join(vaultPath, "inbox"))
   const collectionPath = resolve(settings.collectionPath || join(vaultPath, "collection"))
   const coldStoragePath = resolve(settings.coldStoragePath || join(vaultPath, "cold storage"))
+  const duplicatesPath = resolve(join(vaultPath, "duplicates"))
   const djLibraryPath = settings.djLibraryPath ? resolve(settings.djLibraryPath) : null
   const museDir = join(vaultPath, ".muse")
   return {
@@ -14,6 +15,7 @@ export const resolveSettings = (settings: AppSettings & { vaultPath: string }): 
     inboxPath,
     collectionPath,
     coldStoragePath,
+    duplicatesPath,
     djLibraryPath,
     filenamePattern: settings.filenamePattern?.trim() || DEFAULT_FILENAME_PATTERN,
     museDir,
@@ -33,6 +35,7 @@ export const roomForPath = (settings: ResolvedSettings, filePath: string): Room 
   if (isInside(resolved, settings.inboxPath)) return "inbox"
   if (settings.djLibraryPath && isInside(resolved, settings.djLibraryPath)) return "dj"
   if (isInside(resolved, settings.coldStoragePath)) return "cold"
+  if (isInside(resolved, settings.duplicatesPath)) return null
   if (isInside(resolved, settings.collectionPath)) return "collection"
   return null
 }

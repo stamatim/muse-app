@@ -120,6 +120,7 @@ export const openResolved = (settings: AppSettings) =>
     yield* fs.mkdirp(resolved.inboxPath)
     yield* fs.mkdirp(resolved.collectionPath)
     yield* fs.mkdirp(resolved.coldStoragePath)
+    yield* fs.mkdirp(resolved.duplicatesPath)
     yield* ensureMuseSystem(resolved)
     const cache = IndexCache.open(resolved.cachePath)
     return { settings: resolved, cache }
@@ -340,6 +341,16 @@ const moveIntoRoom = (
     return dest
   })
 
+/** Same-format losers leave the library but stay on disk (NFR-302 / ADR-0011). */
+const moveIntoDuplicates = (resolved: ResolvedSettings, path: string) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    yield* fs.mkdirp(resolved.duplicatesPath)
+    const dest = yield* uniqueDestinationEffect(resolved.duplicatesPath, basename(path), path)
+    if (dest !== path) yield* fs.move(path, dest)
+    return dest
+  })
+
 const uniqueDestinationEffect = (directory: string, filename: string, currentPath: string) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
@@ -418,7 +429,7 @@ export const identifyPath = (
 
     if (decision.kind === "reject-same-format") {
       const drop = decision.dropPath
-      yield* fs.remove(drop)
+      const storedAt = yield* moveIntoDuplicates(resolved, drop)
       cache.removePath(drop)
       const keepPath = decision.keepPath === drop ? path : decision.keepPath
       const keepProbe = keepPath === path ? probe : yield* identity.probe(keepPath)
@@ -441,6 +452,7 @@ export const identifyPath = (
         kind: "rejected-same-format" as const,
         dropped: drop,
         kept: keepPath,
+        storedAt,
         reason: decision.reason,
       }
     }
