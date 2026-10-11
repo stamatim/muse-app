@@ -122,6 +122,15 @@ export class IndexCache {
     this.db.exec("DELETE FROM tracks")
   }
 
+  /** Atomic swap: the live index is replaced only after every row is written. */
+  replaceAll(tracks: readonly TrackRecord[]): void {
+    const write = this.db.transaction(() => {
+      this.db.exec("DELETE FROM tracks")
+      for (const track of tracks) this.upsert(track)
+    })
+    write()
+  }
+
   upsert(track: TrackRecord): void {
     this.db.query(
       `INSERT OR REPLACE INTO tracks (

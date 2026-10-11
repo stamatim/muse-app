@@ -7,7 +7,7 @@ import { DjLibraryPathMissing, NotProcessed, TrackNotFound, VaultNotChosen, Wind
 import { formatFilename } from "./filename.ts"
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
-import { decideIdentity } from "./identity-policy.ts"
+import { classifyComparison, decideIdentity } from "./identity-policy.ts"
 import { Downloader } from "./ingest.ts"
 import { addSchemaField, ensureMuseSystem, listWorks, readSchema, readWork, removeSchemaField, writeWork } from "./muse-system.ts"
 import { destinationDirectory, isInside, resolveSettings, roomForPath } from "./rooms.ts"
@@ -310,16 +310,17 @@ export const syncIndex = (
     } satisfies IndexSyncResult
   })
 
-/** Full rebuild: drop the cache and re-decode every audio file on disk. */
+/** Full rebuild into a staging cache, then swap atomically so a mid-rebuild failure cannot empty the index. */
 export const rebuildIndex = (
   resolved: ResolvedSettings,
   cache: IndexCache,
   onProgress?: (progress: IndexProgress) => void,
 ) =>
   Effect.gen(function* () {
-    cache.clear()
-    const result = yield* syncIndex(resolved, cache, { force: true, refreshWorks: false, onProgress })
-    return result.tracks
+    const staging = IndexCache.memory()
+    const result = yield* syncIndex(resolved, staging, { force: true, refreshWorks: false, onProgress })
+    cache.replaceAll(result.tracks)
+    return cache.all()
   })
 
 const moveIntoRoom = (
@@ -371,10 +372,16 @@ export const identifyPath = (
     const snapshot: ProbeSnapshot = { ...probe, path }
     const others = cache.all().filter((track) => track.path !== path && track.playable)
     let existing: TrackRecord | undefined
+    let nearMiss: { track: TrackRecord; similarity: number } | undefined
     for (const track of others) {
-      if (yield* identity.sameWork(probe, asProbe(track))) {
+      const comparison = yield* identity.compare(probe, asProbe(track))
+      const verdict = classifyComparison(comparison)
+      if (verdict === "same") {
         existing = track
         break
+      }
+      if (verdict === "near-miss" && (!nearMiss || comparison.similarity > nearMiss.similarity)) {
+        nearMiss = { track, similarity: comparison.similarity }
       }
     }
     const decision = decideIdentity(snapshot, existing ? asProbe(existing) : null)
@@ -430,7 +437,12 @@ export const identifyPath = (
           size: keepInfo.size,
         }),
       )
-      return { kind: "rejected-same-format" as const, dropped: drop, kept: keepPath }
+      return {
+        kind: "rejected-same-format" as const,
+        dropped: drop,
+        kept: keepPath,
+        reason: decision.reason,
+      }
     }
 
     if (decision.kind === "demote-loser") {
@@ -474,7 +486,12 @@ export const identifyPath = (
           }),
         )
       }
-      return { kind: "demoted" as const, keeper: keepPath, loser: coldPath }
+      return {
+        kind: "demoted" as const,
+        keeper: keepPath,
+        loser: coldPath,
+        reason: decision.reason,
+      }
     }
 
     const room = roomForPath(resolved, path) ?? "inbox"
@@ -503,6 +520,16 @@ export const identifyPath = (
         size: renamedInfo.size,
       }),
     )
+    if (nearMiss && !existing) {
+      return {
+        kind: "near-miss" as const,
+        path: renamed,
+        identity: id,
+        candidate: nearMiss.track.path,
+        similarity: nearMiss.similarity,
+        reason: `Possible match of ${basename(nearMiss.track.path)} (${Math.round(nearMiss.similarity * 100)}%). Review before treating them as the same work.`,
+      }
+    }
     return { kind: "identified" as const, path: renamed, identity: id }
   })
 
@@ -511,7 +538,14 @@ export const formatIdentifySummary = (report: IdentityReport, inboxRemaining: nu
   const extra: string[] = []
   if (report.unplayable.length) extra.push(`${report.unplayable.length} unplayable`)
   if (report.demotedToCold.length) extra.push(`${report.demotedToCold.length} cold`)
+  if (report.nearMisses.length) extra.push(`${report.nearMisses.length} to review`)
   return extra.length ? `${core} · ${extra.join(" · ")}` : core
+}
+
+export const formatIdentifyStatus = (report: IdentityReport, inboxRemaining: number): string => {
+  const summary = formatIdentifySummary(report, inboxRemaining)
+  const first = report.notes[0]
+  return first ? `${summary} · ${first}` : summary
 }
 
 export const identifyInbox = (
@@ -527,6 +561,8 @@ export const identifyInbox = (
       unplayable: [],
       rejectedSameFormat: [],
       demotedToCold: [],
+      nearMisses: [],
+      notes: [],
     }
     const total = files.length
     let done = 0
@@ -535,8 +571,22 @@ export const identifyInbox = (
       const result = yield* identifyPath(resolved, cache, path)
       if (result.kind === "identified") report.identified.push(result.path)
       if (result.kind === "unplayable") report.unplayable.push(result.path)
-      if (result.kind === "rejected-same-format") report.rejectedSameFormat.push(result.dropped)
-      if (result.kind === "demoted") report.demotedToCold.push(result.loser)
+      if (result.kind === "rejected-same-format") {
+        report.rejectedSameFormat.push(result.dropped)
+        if (result.reason) report.notes.push(result.reason)
+      }
+      if (result.kind === "near-miss") {
+        report.nearMisses.push({
+          path: result.path,
+          candidate: result.candidate,
+          similarity: result.similarity,
+        })
+        report.notes.push(result.reason)
+      }
+      if (result.kind === "demoted") {
+        report.demotedToCold.push(result.loser)
+        if (result.reason) report.notes.push(result.reason)
+      }
       done += 1
       onProgress?.({ done, total, path })
     }

@@ -41,3 +41,9 @@ export class TrashFailed extends Data.TaggedError("TrashFailed")<{
 export class TrackNotFound extends Data.TaggedError("TrackNotFound")<{
   readonly path: string
 }> {}
+
+export class FileIoFailed extends Data.TaggedError("FileIoFailed")<{
+  readonly op: string
+  readonly path: string
+  readonly cause: string
+}> {}

@@ -55,6 +55,16 @@ export const NativeIdentityLive = Layer.effect(
       return IdentityEngine.of({
         probe: (path) => wrap(path, () => toProbe(native.probe(path))),
         sameWork: (a, b) => Effect.sync(() => native.sameWork(toJsProbe(a), toJsProbe(b))),
+        compare: (a, b) =>
+          Effect.sync(() => {
+            const left = toJsProbe(a)
+            const right = toJsProbe(b)
+            if (left.pcmSha256 && left.pcmSha256 === right.pcmSha256) {
+              return { same: true, similarity: 1 }
+            }
+            const similarity = native.fingerprintSimilarity(left.fingerprint, right.fingerprint)
+            return { same: native.sameWork(left, right), similarity }
+          }),
         readTags: (path) => wrap(path, () => toJsTags(native.readTags(path))),
         writeTags: (path, tags) => wrap(path, () => native.writeTags(path, toJsTags(tags))),
         readCover: (path) =>
