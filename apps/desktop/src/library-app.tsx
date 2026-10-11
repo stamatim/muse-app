@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import { readCover, writeCover } from "@muse/identity"
 import {
   formatDuration,
-  formatIdentifySummary,
+  formatIdentifyStatus,
   trackMetaLine,
   type AppSettings,
   type Room,
@@ -373,7 +373,7 @@ export function MuseApp() {
                           const report = await session.identifyInbox((progress) =>
                             setStatus(formatProgress("Identifying", progress)),
                           )
-                          return formatIdentifySummary(report, session.tracks("inbox").length)
+                          return formatIdentifyStatus(report, session.tracks("inbox").length)
                         })
                       }
                     >

@@ -3,9 +3,16 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 
 import { isAudioFile } from "./audio.ts"
-import { FileMoveFailed, TrashFailed } from "./errors.ts"
+import { FileIoFailed, FileMoveFailed, TrashFailed } from "./errors.ts"
 import { relocateFile } from "./relocate.ts"
 import { trashFile } from "./trash.ts"
+
+const ioFail = (op: string, path: string, cause: unknown): FileIoFailed =>
+  new FileIoFailed({
+    op,
+    path,
+    cause: cause instanceof Error ? cause.message : String(cause),
+  })
 
 export type FileInfo = {
   mtimeMs: number
@@ -17,17 +24,17 @@ export class MuseFs extends Context.Tag("MuseFs")<
   MuseFs,
   {
     exists(path: string): Effect.Effect<boolean>
-    mkdirp(path: string): Effect.Effect<void>
-    readDir(path: string): Effect.Effect<string[]>
-    stat(path: string): Effect.Effect<FileInfo>
-    readText(path: string): Effect.Effect<string>
-    writeText(path: string, text: string): Effect.Effect<void>
-    readBytes(path: string): Effect.Effect<Uint8Array>
-    writeBytes(path: string, bytes: Uint8Array): Effect.Effect<void>
+    mkdirp(path: string): Effect.Effect<void, FileIoFailed>
+    readDir(path: string): Effect.Effect<string[], FileIoFailed>
+    stat(path: string): Effect.Effect<FileInfo, FileIoFailed>
+    readText(path: string): Effect.Effect<string, FileIoFailed>
+    writeText(path: string, text: string): Effect.Effect<void, FileIoFailed>
+    readBytes(path: string): Effect.Effect<Uint8Array, FileIoFailed>
+    writeBytes(path: string, bytes: Uint8Array): Effect.Effect<void, FileIoFailed>
     move(from: string, to: string): Effect.Effect<void, FileMoveFailed>
-    remove(path: string): Effect.Effect<void>
+    remove(path: string): Effect.Effect<void, FileIoFailed>
     trash(path: string): Effect.Effect<string, TrashFailed>
-    walkAudio(roots: readonly string[]): Effect.Effect<string[]>
+    walkAudio(roots: readonly string[]): Effect.Effect<string[], FileIoFailed>
   }
 >() {}
 
@@ -44,52 +51,52 @@ const exists = (path: string): Effect.Effect<boolean> =>
     catch: () => false,
   }).pipe(Effect.catchAll(() => Effect.succeed(false)))
 
-const nodeFs = {
+export const makeNodeFs = (): Context.Tag.Service<typeof MuseFs> => ({
   exists,
   mkdirp: (path: string) =>
     Effect.tryPromise({
       try: () => mkdir(path, { recursive: true }).then(() => undefined),
-      catch: (cause) => new Error(String(cause)),
-    }).pipe(Effect.orDie),
+      catch: (cause) => ioFail("mkdir", path, cause),
+    }),
   readDir: (path: string) =>
     Effect.tryPromise({
       try: () => readdir(path),
-      catch: (cause) => new Error(String(cause)),
-    }).pipe(Effect.orDie),
+      catch: (cause) => ioFail("readdir", path, cause),
+    }),
   stat: (path: string) =>
     Effect.tryPromise({
       try: async () => {
         const info = await stat(path)
         return { mtimeMs: info.mtimeMs, size: info.size, isDirectory: info.isDirectory() }
       },
-      catch: (cause) => new Error(String(cause)),
-    }).pipe(Effect.orDie),
+      catch: (cause) => ioFail("stat", path, cause),
+    }),
   readText: (path: string) =>
     Effect.tryPromise({
       try: () => readFile(path, "utf8"),
-      catch: (cause) => new Error(String(cause)),
-    }).pipe(Effect.orDie),
+      catch: (cause) => ioFail("read", path, cause),
+    }),
   writeText: (path: string, text: string) =>
     Effect.tryPromise({
       try: async () => {
         await mkdir(dirname(path), { recursive: true })
         await writeFile(path, text, "utf8")
       },
-      catch: (cause) => new Error(String(cause)),
-    }).pipe(Effect.orDie),
+      catch: (cause) => ioFail("write", path, cause),
+    }),
   readBytes: (path: string) =>
     Effect.tryPromise({
       try: () => readFile(path).then((buf) => new Uint8Array(buf)),
-      catch: (cause) => new Error(String(cause)),
-    }).pipe(Effect.orDie),
+      catch: (cause) => ioFail("read", path, cause),
+    }),
   writeBytes: (path: string, bytes: Uint8Array) =>
     Effect.tryPromise({
       try: async () => {
         await mkdir(dirname(path), { recursive: true })
         await writeFile(path, bytes)
       },
-      catch: (cause) => new Error(String(cause)),
-    }).pipe(Effect.orDie),
+      catch: (cause) => ioFail("write", path, cause),
+    }),
   move: (from: string, to: string) =>
     Effect.tryPromise({
       try: () => relocateFile(from, to),
@@ -99,8 +106,8 @@ const nodeFs = {
   remove: (path: string) =>
     Effect.tryPromise({
       try: () => rm(path, { force: true }),
-      catch: (cause) => new Error(String(cause)),
-    }).pipe(Effect.orDie),
+      catch: (cause) => ioFail("remove", path, cause),
+    }),
   trash: (path: string) =>
     Effect.tryPromise({
       try: () => trashFile(path),
@@ -144,8 +151,8 @@ const nodeFs = {
         out.sort()
         return out
       },
-      catch: (cause) => new Error(String(cause)),
-    }).pipe(Effect.orDie),
-} satisfies Context.Tag.Service<typeof MuseFs>
+      catch: (cause) => ioFail("walk", roots.join(","), cause),
+    }),
+})
 
-export const MuseFsLive = Layer.succeed(MuseFs, nodeFs)
+export const MuseFsLive = Layer.succeed(MuseFs, makeNodeFs())
