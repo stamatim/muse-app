@@ -3,16 +3,19 @@ import { readCover, writeCover } from "@muse/identity"
 import type { AppSettings, Room, SchemaField, TrackRecord } from "@muse/domain"
 
 import { Button } from "./components/ui/button.tsx"
-import { TextField } from "./components/ui/field.tsx"
-import { Icon } from "./components/ui/icon.tsx"
+import { EmptyState } from "./components/ui/empty-state.tsx"
+import { SearchField, TextField } from "./components/ui/field.tsx"
+import { IconButton } from "./components/ui/icon-button.tsx"
+import { Page } from "./components/ui/page.tsx"
 import { SidebarRow } from "./components/ui/sidebar-row.tsx"
 import { Toggle } from "./components/ui/toggle.tsx"
+import { Txt } from "./components/ui/txt.tsx"
 import { pickFolder } from "./folder-picker.ts"
 import { decideTrash, requestTrashConfirm, type PendingTrash } from "./trash-confirm.ts"
 import { PlayerBar } from "./player-bar.tsx"
 import { player, retargetPlayback, stopIfPlaying, togglePlayback } from "./player-runtime.ts"
 import { loadAppSettings, MuseSession, openSession, saveAppSettings } from "./runtime.ts"
-import { C, FONT, SIDEBAR_WIDTH, TITLEBAR_CLEARANCE } from "./theme.ts"
+import { color, measure, radius, SIDEBAR_WIDTH, space, stroke, TITLEBAR_CLEARANCE } from "./theme.ts"
 
 type View = Room | "settings"
 
@@ -200,7 +203,8 @@ export function MuseApp() {
         display: "flex",
         flexDirection: "row",
         height: "100%",
-        backgroundColor: C.canvas,
+        backgroundColor: color.canvas,
+        selectionColor: color.accentMuted,
       }}
       tabIndex={0}
       autoFocus
@@ -210,21 +214,23 @@ export function MuseApp() {
           width: SIDEBAR_WIDTH,
           flexShrink: 0,
           height: "100%",
-          backgroundColor: C.sidebar,
+          backgroundColor: color.sidebar,
           paddingTop: TITLEBAR_CLEARANCE,
-          paddingLeft: 12,
-          paddingRight: 12,
+          paddingLeft: space[3],
+          paddingRight: space[3],
           display: "flex",
           flexDirection: "column",
-          gap: 6,
+          gap: space[2],
         }}
       >
-        <text style={{ color: C.text, fontSize: 18, fontFamily: FONT, fontWeight: 700, paddingLeft: 8 }}>
-          Muse
-        </text>
-        <text style={{ color: C.tertiary, fontSize: 11, fontFamily: FONT, paddingLeft: 8, paddingBottom: 8 }}>
-          Workshop before the booth
-        </text>
+        <div style={{ paddingLeft: space[2], paddingRight: space[2], paddingBottom: space[2] }}>
+          <Txt size="title" weight="bold">
+            Muse
+          </Txt>
+          <Txt tone="tertiary" size="micro" style={{ paddingTop: space[1] }}>
+            Workshop before the booth
+          </Txt>
+        </div>
         {VIEWS.map((entry) => (
           <SidebarRow
             key={entry.id}
@@ -239,7 +245,7 @@ export function MuseApp() {
           />
         ))}
       </div>
-      <div style={{ width: 1, height: "100%", backgroundColor: C.sidebarBorder, flexShrink: 0 }} />
+      <div style={{ width: stroke.hairline, height: "100%", backgroundColor: color.divider, flexShrink: 0 }} />
 
       <div style={{ flexGrow: 1, minWidth: 0, height: "100%", display: "flex", flexDirection: "column" }}>
         {!session ? (
@@ -287,42 +293,19 @@ export function MuseApp() {
               <div
                 style={{
                   paddingTop: TITLEBAR_CLEARANCE,
-                  paddingLeft: 20,
-                  paddingRight: 16,
-                  paddingBottom: 12,
+                  paddingLeft: space[5],
+                  paddingRight: space[5],
+                  paddingBottom: space[3],
                   display: "flex",
                   flexDirection: "column",
-                  gap: 10,
+                  gap: space[3],
                 }}
               >
-                <text style={{ color: C.text, fontSize: 20, fontFamily: FONT, fontWeight: 650 }}>
+                <Txt size="heading" weight="semibold">
                   {VIEWS.find((entry) => entry.id === view)?.label}
-                </text>
-                <div style={{ display: "flex", flexDirection: "row", gap: 8, alignItems: "center" }}>
-                  <div
-                    style={{
-                      flexGrow: 1,
-                      height: 32,
-                      paddingLeft: 10,
-                      borderRadius: 16,
-                      backgroundColor: C.raised,
-                      borderWidth: 1,
-                      borderColor: C.border,
-                      display: "flex",
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 8,
-                    }}
-                  >
-                    <Icon name="search" color={C.tertiary} />
-                    <input
-                      value={query}
-                      placeholder="Search this room"
-                      onChange={(event) => setQuery(event.value ?? "")}
-                      theme={{ caret: C.accent }}
-                      style={{ flexGrow: 1, minWidth: 0, fontSize: 13, fontFamily: FONT, color: C.text }}
-                    />
-                  </div>
+                </Txt>
+                <div style={{ display: "flex", flexDirection: "row", gap: space[2], alignItems: "center" }}>
+                  <SearchField value={query} placeholder="Search this room" onChange={setQuery} />
                   <Button
                     size="sm"
                     variant="outline"
@@ -349,7 +332,14 @@ export function MuseApp() {
                   ) : null}
                 </div>
                 {view === "inbox" ? (
-                  <div style={{ display: "flex", flexDirection: "row", gap: 8 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "row",
+                      gap: space[2],
+                      alignItems: "flex-end",
+                    }}
+                  >
                     <div style={{ flexGrow: 1 }}>
                       <TextField
                         label="Ingest URL"
@@ -358,36 +348,32 @@ export function MuseApp() {
                         onChange={setIngestUrl}
                       />
                     </div>
-                    <div style={{ paddingTop: 18 }}>
-                      <Button
-                        disabled={busy || !ingestUrl.trim()}
-                        onClick={() =>
-                          act("Downloading", async () => {
-                            await session.ingest(ingestUrl.trim())
-                            setIngestUrl("")
-                          })
-                        }
-                      >
-                        Download
-                      </Button>
-                    </div>
+                    <Button
+                      disabled={busy || !ingestUrl.trim()}
+                      onClick={() =>
+                        act("Downloading", async () => {
+                          await session.ingest(ingestUrl.trim())
+                          setIngestUrl("")
+                        })
+                      }
+                    >
+                      Download
+                    </Button>
                   </div>
                 ) : null}
-                <text style={{ color: C.tertiary, fontSize: 12, fontFamily: FONT }}>
+                <Txt tone="tertiary" size="caption">
                   Drop files into inbox in Finder, then Identify. Download receipts are not identity.
-                </text>
+                </Txt>
               </div>
 
               {tracks.length === 0 ? (
-                <div style={{ flexGrow: 1, paddingLeft: 20, paddingTop: 40 }}>
-                  <text style={{ color: C.secondary, fontSize: 14, fontFamily: FONT }}>Nothing in this room.</text>
-                </div>
+                <EmptyState title="Nothing in this room." detail="Drop files into inbox, or ingest a URL." />
               ) : (
                 <virtual-list
                   itemCount={tracks.length}
                   windowStart={listStart}
-                  estimatedItemHeight={48}
-                  style={{ flexGrow: 1, minHeight: 0, paddingLeft: 12, paddingRight: 12 }}
+                  estimatedItemHeight={measure.row}
+                  style={{ flexGrow: 1, minHeight: 0, paddingLeft: space[3], paddingRight: space[3] }}
                   onVisibleRange={(event) =>
                     setListStart(Math.max(0, Math.floor(event.startIndex ?? 0) - WINDOW / 4))
                   }
@@ -486,19 +472,19 @@ export function MuseApp() {
 
         <div
           style={{
-            height: 28,
-            borderWidth: 1,
-            borderColor: C.border,
-            paddingLeft: 16,
-            paddingRight: 16,
+            height: measure.status,
+            borderWidth: stroke.hairline,
+            borderColor: color.border,
+            paddingLeft: space[4],
+            paddingRight: space[4],
             display: "flex",
             flexDirection: "row",
             alignItems: "center",
           }}
         >
-          <text style={{ color: error ? C.danger : C.tertiary, fontSize: 11, fontFamily: FONT }}>
+          <Txt tone={error ? "text" : "tertiary"} size="micro">
             {error ?? status}
-          </text>
+          </Txt>
         </div>
       </div>
     </div>
@@ -523,34 +509,34 @@ function TrackRow({
   return (
     <div
       style={{
-        height: 48,
-        paddingLeft: 10,
-        paddingRight: 10,
-        borderRadius: 9,
+        height: measure.row,
+        paddingLeft: space[2],
+        paddingRight: space[2],
+        borderRadius: radius.md,
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
-        gap: 8,
-        backgroundColor: active ? C.accentDim : "transparent",
-        hover: { backgroundColor: active ? C.accentDim : C.overlay },
+        gap: space[2],
+        backgroundColor: active ? color.accentSubtle : "transparent",
+        hover: { backgroundColor: active ? color.accentMuted : color.overlay },
       }}
     >
       <div
-        onClick={track.playable ? onPlay : undefined}
         style={{
-          width: 28,
-          height: 28,
-          borderRadius: 14,
-          backgroundColor: playing ? C.accent : C.overlay,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          opacity: track.playable ? 1 : 0.35,
-          cursor: track.playable ? "pointer" : "default",
+          width: 2,
+          height: 20,
+          borderRadius: radius.full,
+          backgroundColor: active ? color.accent : "transparent",
+          flexShrink: 0,
         }}
-      >
-        <Icon name={playing ? "pause" : "play"} color={playing ? C.onAccent : C.secondary} size={12} />
-      </div>
+      />
+      <IconButton
+        name={playing ? "pause" : "play"}
+        tone={playing ? "accent" : "muted"}
+        iconSize={12}
+        disabled={!track.playable}
+        onClick={track.playable ? onPlay : undefined}
+      />
       <div
         onClick={(event) => {
           onClick()
@@ -558,13 +544,15 @@ function TrackRow({
         }}
         style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center" }}
       >
-        <text style={{ color: playing ? C.accent : C.text, fontSize: 13, fontFamily: FONT }}>{title}</text>
-        <text style={{ color: C.tertiary, fontSize: 11, fontFamily: FONT }}>
+        <Txt tone={playing ? "accent" : "text"} size="body">
+          {title}
+        </Txt>
+        <Txt tone="tertiary" size="micro">
           {artist}
           {track.playable ? "" : " · unplayable"}
           {track.room === "dj" ? " · DJ" : ""}
           {track.processed ? "" : " · inbox"}
-        </text>
+        </Txt>
       </div>
     </div>
   )
@@ -614,40 +602,50 @@ function Inspector({
   return (
     <div
       style={{
-        width: 320,
+        width: measure.inspector,
         flexShrink: 0,
         height: "100%",
-        borderWidth: 1,
-        borderColor: C.border,
+        borderWidth: stroke.hairline,
+        borderColor: color.border,
         paddingTop: TITLEBAR_CLEARANCE,
-        paddingLeft: 16,
-        paddingRight: 16,
+        paddingLeft: space[4],
+        paddingRight: space[4],
         overflow: "scroll",
         display: "flex",
         flexDirection: "column",
-        gap: 10,
+        gap: space[3],
       }}
     >
-      <text style={{ color: C.text, fontSize: 15, fontFamily: FONT, fontWeight: 650 }}>Metadata</text>
+      <Txt size="title" weight="semibold">
+        Metadata
+      </Txt>
       {!selected ? (
-        <text style={{ color: C.secondary, fontSize: 13, fontFamily: FONT }}>Select a track.</text>
+        <Txt tone="secondary" size="body">
+          Select a track.
+        </Txt>
       ) : (
         <>
           {coverSrc ? (
-            <img src={coverSrc} objectFit="cover" style={{ width: 120, height: 120, borderRadius: 10 }} />
+            <img
+              src={coverSrc}
+              objectFit="cover"
+              style={{ width: measure.cover, height: measure.cover, borderRadius: radius.lg }}
+            />
           ) : (
             <div
               style={{
-                width: 120,
-                height: 120,
-                borderRadius: 10,
-                backgroundColor: C.raised,
+                width: measure.cover,
+                height: measure.cover,
+                borderRadius: radius.lg,
+                backgroundColor: color.raised,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
               }}
             >
-              <text style={{ color: C.ghost, fontSize: 11, fontFamily: FONT }}>No cover</text>
+              <Txt tone="muted" size="micro">
+                No cover
+              </Txt>
             </div>
           )}
           {(
@@ -698,14 +696,14 @@ function Inspector({
             />
           )}
           {trashAsk?.path === selected.path ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <text style={{ color: C.text, fontSize: 13, fontFamily: FONT, fontWeight: 650 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: space[2] }}>
+              <Txt size="body" weight="semibold">
                 Move to the Trash?
-              </text>
-              <text style={{ color: C.secondary, fontSize: 12, fontFamily: FONT }}>
+              </Txt>
+              <Txt tone="secondary" size="caption">
                 {selected.path.split("/").at(-1)} leaves the library and is not cold-stored. You can restore it from
                 the Trash. Muse will not permanently delete it.
-              </text>
+              </Txt>
               <Button variant="destructive" disabled={busy} onClick={onConfirmTrash}>
                 Move to Trash
               </Button>
@@ -718,9 +716,9 @@ function Inspector({
               Mark unplayable
             </Button>
           )}
-          <text style={{ color: C.ghost, fontSize: 11, fontFamily: FONT }}>
+          <Txt tone="muted" size="micro">
             {selected.identity.slice(0, 16)} · {selected.format}
-          </text>
+          </Txt>
         </>
       )}
     </div>
@@ -739,30 +737,21 @@ function SetupPane({
   busy: boolean
 }) {
   return (
-    <div
-      style={{
-        flexGrow: 1,
-        paddingTop: TITLEBAR_CLEARANCE + 24,
-        paddingLeft: 40,
-        paddingRight: 40,
-        display: "flex",
-        flexDirection: "column",
-        gap: 14,
-        maxWidth: 560,
-      }}
-    >
-      <text style={{ color: C.text, fontSize: 28, fontFamily: FONT, fontWeight: 700 }}>Choose a vault</text>
-      <text style={{ color: C.secondary, fontSize: 14, fontFamily: FONT }}>
+    <Page maxWidth={560}>
+      <Txt size="display" weight="bold">
+        Choose a vault
+      </Txt>
+      <Txt tone="secondary" size="bodyLg">
         Muse is the editor and librarian. Files and folders stay yours: inbox, collection, and cold storage live in the
         vault. The DJ library folder can be any path, including one outside the vault.
-      </text>
+      </Txt>
       <TextField
         label="Vault folder"
         value={settings.vaultPath ?? ""}
         placeholder="/Users/you/Music/Muse"
         onChange={(vaultPath) => setSettings({ ...settings, vaultPath })}
       />
-      <div style={{ display: "flex", flexDirection: "row", gap: 8 }}>
+      <div style={{ display: "flex", flexDirection: "row", gap: space[2] }}>
         <Button
           variant="outline"
           disabled={busy}
@@ -780,7 +769,7 @@ function SetupPane({
           Open vault
         </Button>
       </div>
-    </div>
+    </Page>
   )
 }
 
@@ -809,21 +798,10 @@ function SettingsPane({
 }) {
   const [draft, setDraft] = useState(settings)
   return (
-    <div
-      style={{
-        flexGrow: 1,
-        overflow: "scroll",
-        paddingTop: TITLEBAR_CLEARANCE,
-        paddingLeft: 28,
-        paddingRight: 28,
-        paddingBottom: 28,
-        display: "flex",
-        flexDirection: "column",
-        gap: 12,
-        maxWidth: 640,
-      }}
-    >
-      <text style={{ color: C.text, fontSize: 20, fontFamily: FONT, fontWeight: 650 }}>Settings</text>
+    <Page>
+      <Txt size="heading" weight="semibold">
+        Settings
+      </Txt>
       <TextField
         label="Vault"
         value={draft.vaultPath ?? session.settings.vaultPath}
@@ -834,7 +812,7 @@ function SettingsPane({
         value={draft.collectionPath ?? session.settings.collectionPath}
         onChange={(collectionPath) => setDraft({ ...draft, collectionPath })}
       />
-      <div style={{ display: "flex", flexDirection: "row", gap: 8 }}>
+      <div style={{ display: "flex", flexDirection: "row", gap: space[2] }}>
         <Button
           variant="outline"
           onClick={async () => {
@@ -851,7 +829,7 @@ function SettingsPane({
         placeholder="Any folder, inside or outside the vault"
         onChange={(djLibraryPath) => setDraft({ ...draft, djLibraryPath })}
       />
-      <div style={{ display: "flex", flexDirection: "row", gap: 8 }}>
+      <div style={{ display: "flex", flexDirection: "row", gap: space[2] }}>
         <Button
           variant="outline"
           onClick={async () => {
@@ -862,34 +840,36 @@ function SettingsPane({
           Browse DJ folder
         </Button>
       </div>
-      <text style={{ color: C.secondary, fontSize: 12, fontFamily: FONT }}>
+      <Txt tone="secondary" size="caption">
         The DJ library folder can sit anywhere, including outside the vault. Turning it on moves the audio file there;
         turning it off moves the file back to the collection folder. Custom metadata stays in this vault under .muse/,
         keyed by identity, not beside the audio.
-      </text>
+      </Txt>
       <TextField
         label="Filename pattern"
         value={draft.filenamePattern ?? session.settings.filenamePattern}
         onChange={(filenamePattern) => setDraft({ ...draft, filenamePattern })}
       />
       <Button onClick={() => onSavePaths(draft)}>Save paths</Button>
-      <text style={{ color: C.text, fontSize: 15, fontFamily: FONT, fontWeight: 650, paddingTop: 12 }}>
+      <Txt size="title" weight="semibold" style={{ paddingTop: space[3] }}>
         Metadata system
-      </text>
-      <text style={{ color: C.secondary, fontSize: 12, fontFamily: FONT }}>
+      </Txt>
+      <Txt tone="secondary" size="caption">
         Empty by default. Fields live in the vault under .muse/, keyed by acoustic identity — not beside the wavs.
-      </text>
+      </Txt>
       {schema.length === 0 ? (
-        <text style={{ color: C.tertiary, fontSize: 13, fontFamily: FONT }}>No custom fields yet.</text>
+        <Txt tone="tertiary" size="body">
+          No custom fields yet.
+        </Txt>
       ) : (
         schema.map((field) => (
           <div
             key={field.key}
-            style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}
+            style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2] }}
           >
-            <text style={{ color: C.text, fontSize: 13, fontFamily: FONT, flexGrow: 1 }}>
+            <Txt size="body" style={{ flexGrow: 1 }}>
               {field.label} ({field.key})
-            </text>
+            </Txt>
             <Button size="sm" variant="outline" onClick={() => onRemoveField(field.key)}>
               Remove
             </Button>
@@ -901,6 +881,6 @@ function SettingsPane({
       <Button variant="outline" onClick={onAddField}>
         Add field
       </Button>
-    </div>
+    </Page>
   )
 }

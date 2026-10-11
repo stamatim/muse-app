@@ -1,25 +1,145 @@
+/** Design tokens for the gpuix UI. Dark, monochrome, one accent. */
+
+export const ACCENT = "#007BFF"
+
+export const color = {
+  black: "#000000",
+  white: "#FFFFFF",
+  canvas: "#0A0A0A",
+  sidebar: "#000000",
+  raised: "#161616",
+  overlay: "#FFFFFF14",
+  overlayStrong: "#FFFFFF24",
+  border: "#FFFFFF1F",
+  borderStrong: "#FFFFFF33",
+  divider: "#1A1A1A",
+  text: "#F5F5F5",
+  secondary: "#A3A3A3",
+  tertiary: "#737373",
+  muted: "#525252",
+  inverse: "#000000",
+  accent: ACCENT,
+  accentMuted: "#007BFF33",
+  accentSubtle: "#007BFF1A",
+  onAccent: "#FFFFFF",
+} as const
+
+/**
+ * @deprecated Prefer `color`. Kept so existing screens can migrate incrementally.
+ * Names map onto the monochrome + accent palette (no leftover terracotta).
+ */
 export const C = {
-  canvas: "#141414",
-  sidebar: "#121212",
-  raised: "#1E1E1E",
-  overlay: "#E8E4DC12",
-  overlayStrong: "#E8E4DC22",
-  border: "#E8E4DC18",
-  sidebarBorder: "#2A2A2A",
-  text: "#EDE8E0",
-  secondary: "#A8A29A",
-  tertiary: "#7A746C",
-  ghost: "#57524C",
-  accent: "#D4784A",
-  accentDim: "#D4784A33",
-  onAccent: "#171411",
-  danger: "#E06A5C",
-  ok: "#7DAB7F",
+  canvas: color.canvas,
+  sidebar: color.sidebar,
+  raised: color.raised,
+  overlay: color.overlay,
+  overlayStrong: color.overlayStrong,
+  border: color.border,
+  sidebarBorder: color.divider,
+  text: color.text,
+  secondary: color.secondary,
+  tertiary: color.tertiary,
+  ghost: color.muted,
+  accent: color.accent,
+  accentDim: color.accentMuted,
+  onAccent: color.onAccent,
+  danger: color.white,
+  ok: color.secondary,
+} as const
+
+export const space = {
+  0: 0,
+  1: 4,
+  2: 8,
+  3: 12,
+  4: 16,
+  5: 20,
+  6: 24,
+  8: 32,
+  10: 40,
+  12: 48,
+} as const
+
+export const type = {
+  family: typeof process === "undefined" ? "IBM Plex Sans" : "Helvetica",
+  size: {
+    micro: 11,
+    caption: 12,
+    body: 13,
+    bodyLg: 14,
+    title: 16,
+    heading: 20,
+    display: 28,
+  },
+  weight: {
+    regular: 400,
+    medium: 500,
+    semibold: 600,
+    bold: 700,
+  },
+} as const
+
+export const radius = {
+  sm: 4,
+  md: 8,
+  lg: 12,
+  full: 999,
+} as const
+
+export const stroke = {
+  hairline: 1,
+} as const
+
+export const motion = {
+  duration: 0.16,
+  ease: "easeOut" as const,
+  hoverOpacity: 0.88,
+  activeOpacity: 0.76,
+  disabledOpacity: 0.38,
 }
 
-export const FONT = typeof process === "undefined" ? "IBM Plex Sans" : "Helvetica"
+export const measure = {
+  controlSm: 28,
+  control: 32,
+  row: 48,
+  sidebar: 232,
+  inspector: 320,
+  play: 40,
+  cover: 120,
+  visualizer: 96,
+  player: 72,
+  status: 28,
+} as const
 
+export const FONT = type.family
+export const SIDEBAR_WIDTH = measure.sidebar
 export const TITLEBAR_CLEARANCE =
   typeof process !== "undefined" && process.platform === "darwin" ? 86 : 20
 
-export const SIDEBAR_WIDTH = 232
+export function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value))
+}
+
+function hexChannel(hex: string, index: number): number {
+  const raw = hex.startsWith("#") ? hex.slice(1) : hex
+  const pair = raw.length === 3 ? `${raw[index]}${raw[index]}` : raw.slice(index * 2, index * 2 + 2)
+  return Number.parseInt(pair, 16)
+}
+
+/** Mix two `#RRGGBB` colors. `t = 0` returns `a`. */
+export function mixRgb(a: string, b: string, t: number): string {
+  const p = clamp01(t)
+  const mix = (index: number) =>
+    Math.round(hexChannel(a, index) + (hexChannel(b, index) - hexChannel(a, index)) * p)
+  const hex = (value: number) =>
+    Math.max(0, Math.min(255, value)).toString(16).padStart(2, "0").toUpperCase()
+  return `#${hex(mix(0))}${hex(mix(1))}${hex(mix(2))}`
+}
+
+/** Visualizer tone: quiet gray → white, then accent at high energy. */
+export function visColor(intensity: number): string {
+  const t = clamp01(intensity)
+  const base = mixRgb(color.muted, color.white, 0.18 + t * 0.82)
+  if (t < 0.62) return base
+  return mixRgb(base, color.accent, (t - 0.62) / 0.38)
+}

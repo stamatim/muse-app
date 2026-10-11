@@ -1,4 +1,68 @@
-import { C, FONT } from "../../theme.ts"
+import { useState, type ReactNode } from "react"
+
+import { color, measure, radius, space, stroke, type } from "../../theme.ts"
+import { Icon } from "./icon.tsx"
+import { Txt } from "./txt.tsx"
+
+function FieldShell({
+  focused,
+  children,
+}: {
+  focused: boolean
+  children: ReactNode
+}) {
+  return (
+    <div
+      style={{
+        height: measure.control,
+        paddingLeft: space[3],
+        paddingRight: space[3],
+        borderRadius: radius.md,
+        backgroundColor: color.raised,
+        borderWidth: stroke.hairline,
+        borderColor: focused ? color.accent : color.border,
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: space[2],
+      }}
+    >
+      {children}
+    </div>
+  )
+}
+
+function FieldInput({
+  value,
+  placeholder,
+  onChange,
+  onFocus,
+  onBlur,
+}: {
+  value: string
+  placeholder?: string
+  onChange: (value: string) => void
+  onFocus: () => void
+  onBlur: () => void
+}) {
+  return (
+    <input
+      value={value}
+      placeholder={placeholder}
+      onChange={(event) => onChange(event.value ?? "")}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      theme={{ caret: color.accent }}
+      style={{
+        flexGrow: 1,
+        minWidth: 0,
+        fontSize: type.size.body,
+        fontFamily: type.family,
+        color: color.text,
+      }}
+    />
+  )
+}
 
 export function TextField({
   label,
@@ -11,31 +75,47 @@ export function TextField({
   placeholder?: string
   onChange: (value: string) => void
 }) {
+  const [focused, setFocused] = useState(false)
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <text style={{ color: C.tertiary, fontSize: 11, fontFamily: FONT, fontWeight: 600 }}>{label}</text>
-      <div
-        style={{
-          height: 32,
-          paddingLeft: 10,
-          paddingRight: 10,
-          borderRadius: 8,
-          backgroundColor: C.raised,
-          borderWidth: 1,
-          borderColor: C.border,
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-        }}
-      >
-        <input
+    <div style={{ display: "flex", flexDirection: "column", gap: space[2] }}>
+      <Txt tone="tertiary" size="micro" weight="semibold">
+        {label}
+      </Txt>
+      <FieldShell focused={focused}>
+        <FieldInput
           value={value}
           placeholder={placeholder}
-          onChange={(event) => onChange(event.value ?? "")}
-          theme={{ caret: C.accent }}
-          style={{ flexGrow: 1, minWidth: 0, fontSize: 13, fontFamily: FONT, color: C.text }}
+          onChange={onChange}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
         />
-      </div>
+      </FieldShell>
+    </div>
+  )
+}
+
+export function SearchField({
+  value,
+  placeholder,
+  onChange,
+}: {
+  value: string
+  placeholder?: string
+  onChange: (value: string) => void
+}) {
+  const [focused, setFocused] = useState(false)
+  return (
+    <div style={{ flexGrow: 1, minWidth: 0 }}>
+      <FieldShell focused={focused}>
+        <Icon name="search" color={color.tertiary} />
+        <FieldInput
+          value={value}
+          placeholder={placeholder}
+          onChange={onChange}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+        />
+      </FieldShell>
     </div>
   )
 }

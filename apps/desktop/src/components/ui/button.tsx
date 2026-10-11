@@ -1,19 +1,43 @@
 import type { ReactNode } from "react"
 
-import { C, FONT } from "../../theme.ts"
+import { color, measure, motion, radius, space, stroke, type } from "../../theme.ts"
 
-type Variant = "default" | "destructive" | "outline"
+type Variant = "default" | "destructive" | "outline" | "ghost"
 type Size = "sm" | "md"
 
-const variants: Record<Variant, { backgroundColor: string; color: string; borderWidth: number; borderColor: string }> = {
-  default: { backgroundColor: C.accent, color: C.onAccent, borderWidth: 0, borderColor: "transparent" },
-  destructive: { backgroundColor: C.danger, color: C.onAccent, borderWidth: 0, borderColor: "transparent" },
-  outline: { backgroundColor: C.overlay, color: C.text, borderWidth: 1, borderColor: C.border },
+const variants: Record<
+  Variant,
+  { backgroundColor: string; color: string; borderWidth: number; borderColor: string }
+> = {
+  default: {
+    backgroundColor: color.accent,
+    color: color.onAccent,
+    borderWidth: 0,
+    borderColor: "transparent",
+  },
+  destructive: {
+    backgroundColor: color.white,
+    color: color.inverse,
+    borderWidth: 0,
+    borderColor: "transparent",
+  },
+  outline: {
+    backgroundColor: color.overlay,
+    color: color.text,
+    borderWidth: stroke.hairline,
+    borderColor: color.border,
+  },
+  ghost: {
+    backgroundColor: "transparent",
+    color: color.secondary,
+    borderWidth: 0,
+    borderColor: "transparent",
+  },
 }
 
-const sizes: Record<Size, { height: number; paddingLeft: number; paddingRight: number; fontSize: number }> = {
-  sm: { height: 28, paddingLeft: 10, paddingRight: 10, fontSize: 12 },
-  md: { height: 32, paddingLeft: 12, paddingRight: 12, fontSize: 13 },
+const sizes: Record<Size, { height: number; paddingX: number; fontSize: number }> = {
+  sm: { height: measure.controlSm, paddingX: space[3], fontSize: type.size.caption },
+  md: { height: measure.control, paddingX: space[3], fontSize: type.size.body },
 }
 
 export function Button({
@@ -40,18 +64,31 @@ export function Button({
         alignItems: "center",
         justifyContent: "center",
         height: box.height,
-        paddingLeft: box.paddingLeft,
-        paddingRight: box.paddingRight,
-        borderRadius: 8,
+        paddingLeft: box.paddingX,
+        paddingRight: box.paddingX,
+        borderRadius: radius.md,
         backgroundColor: look.backgroundColor,
         borderWidth: look.borderWidth,
         borderColor: look.borderColor,
         cursor: disabled ? "default" : "pointer",
-        opacity: disabled ? 0.4 : 1,
-        hover: disabled ? undefined : { opacity: 0.9 },
+        opacity: disabled ? motion.disabledOpacity : 1,
+        hover: disabled
+          ? undefined
+          : {
+              opacity: motion.hoverOpacity,
+              backgroundColor: variant === "ghost" ? color.overlay : look.backgroundColor,
+            },
+        active: disabled ? undefined : { opacity: motion.activeOpacity },
       }}
     >
-      <text style={{ color: look.color, fontSize: box.fontSize, fontFamily: FONT, fontWeight: 600 }}>
+      <text
+        style={{
+          color: look.color,
+          fontSize: box.fontSize,
+          fontFamily: type.family,
+          fontWeight: type.weight.semibold,
+        }}
+      >
         {children}
       </text>
     </div>
