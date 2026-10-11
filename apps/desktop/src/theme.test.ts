@@ -1,0 +1,77 @@
+import { describe, expect, test } from "bun:test"
+
+import { ACCENT, C, color, mixRgb, radius, space, type, visColor } from "./theme.ts"
+
+const HEX = /^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$/
+
+describe("design tokens", () => {
+  test("accent is the single brand blue", () => {
+    expect(ACCENT).toBe("#007BFF")
+    expect(color.accent).toBe("#007BFF")
+    expect(C.accent).toBe("#007BFF")
+  })
+
+  test("neutrals are black, white, or gray — no warm leftover hues", () => {
+    const neutrals = [
+      color.black,
+      color.white,
+      color.canvas,
+      color.sidebar,
+      color.raised,
+      color.divider,
+      color.text,
+      color.secondary,
+      color.tertiary,
+      color.muted,
+      color.inverse,
+    ]
+    for (const value of neutrals) {
+      expect(value).toMatch(HEX)
+      const raw = value.slice(1)
+      const r = Number.parseInt(raw.slice(0, 2), 16)
+      const g = Number.parseInt(raw.slice(2, 4), 16)
+      const b = Number.parseInt(raw.slice(4, 6), 16)
+      expect(r).toBe(g)
+      expect(g).toBe(b)
+    }
+  })
+
+  test("legacy C aliases point at the new palette", () => {
+    expect(C.canvas).toBe(color.canvas)
+    expect(C.ghost).toBe(color.muted)
+    expect(C.accentDim).toBe(color.accentMuted)
+    expect(C.sidebarBorder).toBe(color.divider)
+    expect(C.danger).toBe(color.white)
+  })
+
+  test("spacing, type, and radius scales are compact and even", () => {
+    expect(space[1]).toBe(4)
+    expect(space[2]).toBe(8)
+    expect(space[4]).toBe(16)
+    expect(type.size.body).toBe(13)
+    expect(type.size.heading).toBe(20)
+    expect(radius.md).toBe(8)
+    expect(radius.lg).toBe(12)
+  })
+
+  test("mixRgb and visColor stay on the token hues", () => {
+    expect(mixRgb("#000000", "#FFFFFF", 0)).toBe("#000000")
+    expect(mixRgb("#000000", "#FFFFFF", 1)).toBe("#FFFFFF")
+    expect(mixRgb("#000000", "#FFFFFF", 0.5)).toBe("#808080")
+    expect(visColor(0)).toMatch(HEX)
+    expect(visColor(1)).toMatch(HEX)
+    expect(visColor(1).toUpperCase()).toBe(ACCENT)
+  })
+
+  test("desktop UI files do not hard-code hex colors", async () => {
+    const glob = new Bun.Glob("**/*.{ts,tsx}")
+    const allowed = new Set(["theme.ts", "theme.test.ts", "icons.ts"])
+    const offenders: string[] = []
+    for await (const file of glob.scan(import.meta.dir)) {
+      if (allowed.has(file)) continue
+      const text = await Bun.file(`${import.meta.dir}/${file}`).text()
+      if (/#[0-9A-Fa-f]{3,8}/.test(text)) offenders.push(file)
+    }
+    expect(offenders).toEqual([])
+  })
+})

@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react"
 import type { TrackRecord } from "@muse/domain"
 
 import { Icon } from "./components/ui/icon.tsx"
+import { IconButton } from "./components/ui/icon-button.tsx"
+import { Txt } from "./components/ui/txt.tsx"
 import { formatTime, player, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
-import { C, FONT } from "./theme.ts"
+import { color, measure, radius, space, stroke, visColor } from "./theme.ts"
 
 type VisMode = "spectrum" | "wave" | "meters"
 
@@ -42,9 +44,9 @@ export function PlayerBar({
     <div
       style={{
         flexShrink: 0,
-        borderWidth: 1,
-        borderColor: C.border,
-        backgroundColor: "#161412",
+        borderWidth: stroke.hairline,
+        borderColor: color.border,
+        backgroundColor: color.canvas,
         display: "flex",
         flexDirection: "column",
       }}
@@ -52,13 +54,13 @@ export function PlayerBar({
       <Visualizer snap={snap} mode={mode} />
       <div
         style={{
-          height: 72,
-          paddingLeft: 16,
-          paddingRight: 16,
+          height: measure.player,
+          paddingLeft: space[4],
+          paddingRight: space[4],
           display: "flex",
           flexDirection: "row",
           alignItems: "center",
-          gap: 14,
+          gap: space[3],
         }}
       >
         <div
@@ -66,65 +68,62 @@ export function PlayerBar({
           style={{
             width: 64,
             height: 44,
-            borderRadius: 8,
-            backgroundColor: C.raised,
+            borderRadius: radius.md,
+            backgroundColor: color.raised,
+            borderWidth: stroke.hairline,
+            borderColor: color.border,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
             cursor: "pointer",
+            hover: { backgroundColor: color.overlayStrong },
           }}
         >
-          <text style={{ color: C.accent, fontSize: 10, fontFamily: FONT, fontWeight: 700 }}>
+          <Txt tone="accent" size="micro" weight="bold">
             {mode.toUpperCase()}
-          </text>
+          </Txt>
         </div>
 
         <div style={{ width: 180, flexShrink: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-          <text style={{ color: C.text, fontSize: 13, fontFamily: FONT, fontWeight: 650 }}>{title}</text>
-          <text style={{ color: C.tertiary, fontSize: 11, fontFamily: FONT }}>
+          <Txt size="body" weight="semibold">
+            {title}
+          </Txt>
+          <Txt tone="tertiary" size="micro">
             {artist}
             {silent ? " · silent output" : snap.sampleRate ? ` · ${snap.sampleRate / 1000} kHz` : ""}
-          </text>
+          </Txt>
         </div>
 
         <IconButton
           name="skipBack"
           onClick={() => snap.path && player.seek(Math.max(0, snap.positionSecs - 10))}
         />
-        <div
+        <IconButton
+          name={snap.playing ? "pause" : "play"}
+          size={measure.play}
+          iconSize={16}
+          tone="accent"
+          disabled={!snap.path}
           onClick={() => togglePlayback()}
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: 20,
-            backgroundColor: C.accent,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            cursor: "pointer",
-            opacity: snap.path ? 1 : 0.4,
-          }}
-        >
-          <Icon name={snap.playing ? "pause" : "play"} color={C.onAccent} size={16} />
-        </div>
+        />
         <IconButton
           name="skipForward"
           onClick={() => snap.path && player.seek(Math.min(duration, snap.positionSecs + 10))}
         />
 
-        <text style={{ color: C.tertiary, fontSize: 11, fontFamily: FONT, width: 36 }}>
+        <Txt tone="tertiary" size="micro" style={{ width: 36 }}>
           {formatTime(snap.positionSecs)}
-        </text>
+        </Txt>
         <Scrub
           steps={SEEK_STEPS}
           value={progress}
           onSeek={(ratio) => duration > 0 && player.seek(ratio * duration)}
         />
-        <text style={{ color: C.tertiary, fontSize: 11, fontFamily: FONT, width: 36 }}>
+        <Txt tone="tertiary" size="micro" style={{ width: 36 }}>
           {formatTime(duration)}
-        </text>
+        </Txt>
 
-        <Icon name="volume" color={C.tertiary} size={14} />
+        <Icon name="volume" color={color.tertiary} size={14} />
         <Scrub
           steps={VOL_STEPS}
           value={snap.volume}
@@ -143,11 +142,11 @@ function Visualizer({ snap, mode }: { snap: JsPlayerSnapshot; mode: VisMode }) {
   return (
     <div
       style={{
-        height: 96,
-        paddingLeft: 16,
-        paddingRight: 16,
-        paddingTop: 8,
-        paddingBottom: 4,
+        height: measure.visualizer,
+        paddingLeft: space[4],
+        paddingRight: space[4],
+        paddingTop: space[2],
+        paddingBottom: space[1],
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
@@ -173,8 +172,8 @@ function Visualizer({ snap, mode }: { snap: JsPlayerSnapshot; mode: VisMode }) {
               style={{
                 width: 2,
                 height: Math.max(2, Math.abs(value) * 70),
-                borderRadius: 1,
-                backgroundColor: waveColor(index, wave.length, Math.abs(value)),
+                borderRadius: radius.sm,
+                backgroundColor: visColor(Math.max(0.28, Math.abs(value))),
               }}
             />
           </div>
@@ -182,7 +181,7 @@ function Visualizer({ snap, mode }: { snap: JsPlayerSnapshot; mode: VisMode }) {
       ) : (
         spectrum.map((value, index) => {
           const peak = peaks[index] ?? value
-          const color = spectrumColor(index, spectrum.length, value)
+          const tone = visColor(value)
           const h = Math.max(3, value * 38)
           const ph = Math.max(h + 2, peak * 38)
           return (
@@ -208,10 +207,18 @@ function Visualizer({ snap, mode }: { snap: JsPlayerSnapshot; mode: VisMode }) {
                   alignItems: "center",
                 }}
               >
-                <div style={{ width: 3, height: 2, backgroundColor: `${C.text}55`, marginBottom: Math.max(0, ph - h) }} />
-                <div style={{ width: 3, height: h, borderRadius: 1, backgroundColor: color }} />
+                <div
+                  style={{
+                    width: 3,
+                    height: 2,
+                    backgroundColor: color.secondary,
+                    opacity: 0.45,
+                    marginBottom: Math.max(0, ph - h),
+                  }}
+                />
+                <div style={{ width: 3, height: h, borderRadius: 1, backgroundColor: tone }} />
               </div>
-              <div style={{ width: 3, height: 2, backgroundColor: C.ghost }} />
+              <div style={{ width: 3, height: 2, backgroundColor: color.muted }} />
               <div
                 style={{
                   height: 38,
@@ -222,7 +229,7 @@ function Visualizer({ snap, mode }: { snap: JsPlayerSnapshot; mode: VisMode }) {
                   alignItems: "center",
                 }}
               >
-                <div style={{ width: 3, height: h, borderRadius: 1, backgroundColor: color }} />
+                <div style={{ width: 3, height: h, borderRadius: 1, backgroundColor: tone }} />
               </div>
             </div>
           )
@@ -245,8 +252,10 @@ function Meter({ label, value }: { label: string; value: number }) {
   const leds = 18
   const lit = Math.round(Math.min(1, value) * leds)
   return (
-    <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
-      <text style={{ color: C.tertiary, fontSize: 11, fontFamily: FONT, width: 12 }}>{label}</text>
+    <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2] }}>
+      <Txt tone="tertiary" size="micro" style={{ width: 12 }}>
+        {label}
+      </Txt>
       <div style={{ display: "flex", flexDirection: "row", gap: 3, alignItems: "flex-end", height: 64 }}>
         {Array.from({ length: leds }, (_, i) => {
           const on = i < lit
@@ -258,7 +267,7 @@ function Meter({ label, value }: { label: string; value: number }) {
                 width: 8,
                 height: 8 + i * 2,
                 borderRadius: 2,
-                backgroundColor: on ? (hot ? C.danger : C.accent) : C.overlayStrong,
+                backgroundColor: on ? (hot ? color.white : color.accent) : color.overlayStrong,
               }}
             />
           )
@@ -303,46 +312,11 @@ function Scrub({
               flexGrow: 1,
               height: on ? 6 : 3,
               borderRadius: 1,
-              backgroundColor: on ? C.accent : C.overlayStrong,
+              backgroundColor: on ? color.accent : color.overlayStrong,
             }}
           />
         )
       })}
     </div>
   )
-}
-
-function IconButton({ name, onClick }: { name: "skipBack" | "skipForward"; onClick: () => void }) {
-  return (
-    <div
-      onClick={onClick}
-      style={{
-        width: 28,
-        height: 28,
-        borderRadius: 14,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        cursor: "pointer",
-        hover: { backgroundColor: C.overlay },
-      }}
-    >
-      <Icon name={name} color={C.secondary} size={14} />
-    </div>
-  )
-}
-
-function spectrumColor(index: number, total: number, intensity: number): string {
-  const t = total <= 1 ? 0 : index / (total - 1)
-  const mix = (a: number, b: number) => a + (b - a) * t
-  const dim = 0.4 + Math.min(1, intensity) * 0.6
-  const r = Math.round(mix(0xd4, 0xf0) * dim)
-  const g = Math.round(mix(0x78, 0xd6) * dim)
-  const b = Math.round(mix(0x4a, 0xb8) * dim)
-  const hex = (value: number) => Math.max(0, Math.min(255, value)).toString(16).padStart(2, "0")
-  return `#${hex(r)}${hex(g)}${hex(b)}`
-}
-
-function waveColor(index: number, total: number, intensity: number): string {
-  return spectrumColor(index, total, Math.max(0.35, intensity))
 }
