@@ -120,7 +120,7 @@ const nodeFs = {
             return
           }
           for (const name of entries) {
-            if (name === ".muse" || name === "node_modules") continue
+            if (name === ".muse" || name === "node_modules" || name === "duplicates") continue
             const full = join(dir, name)
             let info
             try {

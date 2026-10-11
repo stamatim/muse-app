@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
@@ -20,7 +20,7 @@ import {
   saveMetadata,
   setDjLibrary,
 } from "./library.ts"
-import { isInside } from "./rooms.ts"
+import { isInside, roomForPath } from "./rooms.ts"
 import { FakeDownloaderLive, FakeIdentityLive, resetFakeIdentity, writeUnplayable } from "./test-fakes.ts"
 import { writeSineWav } from "./test-wav.ts"
 
@@ -48,6 +48,7 @@ describe("library spine", () => {
     expect(existsSync(join(root, "inbox"))).toBe(true)
     expect(existsSync(join(root, "collection"))).toBe(true)
     expect(existsSync(join(root, "cold storage"))).toBe(true)
+    expect(existsSync(join(root, "duplicates"))).toBe(true)
     expect(existsSync(join(root, ".muse", "schema.yaml"))).toBe(true)
 
     const dumped = join(root, "inbox", "soundcloud-dump.wav")
@@ -152,6 +153,12 @@ describe("library spine", () => {
     expect(rejected.kind).toBe("rejected-same-format")
     expect(existsSync(sameFormat)).toBe(false)
     expect(existsSync(processed)).toBe(true)
+    if (rejected.kind === "rejected-same-format") {
+      expect(rejected.storedAt.startsWith(join(root, "duplicates"))).toBe(true)
+      expect(existsSync(rejected.storedAt)).toBe(true)
+      expect(cache.byPath(rejected.storedAt)).toBeUndefined()
+      expect(roomForPath(settings, rejected.storedAt)).toBeNull()
+    }
 
     const otherFormat = join(root, "inbox", "copy.m4a")
     writeSineWav(otherFormat, { freq: 110 })
@@ -162,6 +169,29 @@ describe("library spine", () => {
       expect(existsSync(demoted.loser)).toBe(true)
     }
     expect(cache.forView("cold")).toHaveLength(1)
+  })
+
+  test("same-format duplicate stays recoverable in the vault duplicates folder", async () => {
+    const { root } = vaultTree()
+    const opened = await run(openResolved({ vaultPath: root }))
+    const { settings, cache } = opened
+    const original = join(root, "inbox", "keeper.wav")
+    writeSineWav(original, { freq: 142 })
+    await run(identifyPath(settings, cache, original))
+    const sameFormat = join(root, "inbox", "copy.wav")
+    writeSineWav(sameFormat, { freq: 142 })
+    const bytes = readFileSync(sameFormat)
+    const rejected = await run(identifyPath(settings, cache, sameFormat))
+    expect(rejected.kind).toBe("rejected-same-format")
+    if (rejected.kind !== "rejected-same-format") return
+    expect(existsSync(rejected.storedAt)).toBe(true)
+    expect(readFileSync(rejected.storedAt).equals(bytes)).toBe(true)
+    expect(cache.all().some((track) => track.path === rejected.storedAt)).toBe(false)
+
+    const restored = join(root, "inbox", "restored.wav")
+    writeFileSync(restored, readFileSync(rejected.storedAt))
+    await run(rebuildIndex(settings, cache))
+    expect(cache.byPath(restored)).toBeTruthy()
   })
 
   test("unplayable files stay put until confirmed, then move to the OS trash", async () => {

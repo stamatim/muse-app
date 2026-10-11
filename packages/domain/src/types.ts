@@ -106,6 +106,8 @@ export type ResolvedSettings = {
   inboxPath: string
   collectionPath: string
   coldStoragePath: string
+  /** Same-format losers live here. Not a library room; recoverable in Finder. */
+  duplicatesPath: string
   djLibraryPath: string | null
   filenamePattern: string
   museDir: string
