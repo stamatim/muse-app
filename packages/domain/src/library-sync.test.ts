@@ -8,7 +8,17 @@ import { parse, stringify } from "yaml"
 import { Downloader } from "./ingest.ts"
 import { IdentityEngine } from "./identity.ts"
 import { MuseFs, MuseFsLive } from "./fs.ts"
-import { identifyInbox, identifyPath, openResolved, rebuildIndex, syncIndex } from "./library.ts"
+import {
+  formatIdentifySummary,
+  identifyInbox,
+  identifyPath,
+  markProcessed,
+  openResolved,
+  rebuildIndex,
+  refreshInbox,
+  saveMetadata,
+  syncIndex,
+} from "./library.ts"
 import { probeCallCount, FakeDownloaderLive, FakeIdentityLive, resetFakeIdentity } from "./test-fakes.ts"
 import { writeSineWav } from "./test-wav.ts"
 
@@ -136,5 +146,47 @@ describe("incremental vault open", () => {
     expect(rebuilt).toHaveLength(2)
     expect(probeCallCount()).toBe(2)
     expect(opened.cache.forView("inbox")).toHaveLength(2)
+  })
+
+  test("inbox refresh picks up Finder drops without touching other rooms", async () => {
+    const root = mkdtempSync(join(tmpdir(), "muse-sync-"))
+    const opened = await run(openResolved({ vaultPath: root }))
+    writeSineWav(join(root, "inbox", "keep-me.wav"), { freq: 77 })
+    await run(identifyInbox(opened.settings, opened.cache))
+    const tagged = await run(
+      saveMetadata(opened.settings, opened.cache, opened.cache.forView("inbox")[0]!.path, {
+        tags: { title: "Keep", artist: "A", hasCover: false },
+        fields: {},
+      }),
+    )
+    await run(markProcessed(opened.settings, opened.cache, tagged))
+    expect(opened.cache.forView("collection")).toHaveLength(1)
+    resetFakeIdentity()
+
+    writeSineWav(join(root, "inbox", "finder-drop.wav"), { freq: 88 })
+    const report = await run(refreshInbox(opened.settings, opened.cache))
+    expect(report.added).toBe(1)
+    expect(report.removed).toBe(0)
+    expect(opened.cache.forView("inbox")).toHaveLength(1)
+    expect(opened.cache.forView("collection")).toHaveLength(1)
+    expect(opened.cache.forView("inbox")[0]!.path.endsWith("finder-drop.wav")).toBe(true)
+  })
+
+  test("identify reports progress and a durable summary", async () => {
+    const root = mkdtempSync(join(tmpdir(), "muse-sync-"))
+    const opened = await run(openResolved({ vaultPath: root }))
+    writeSineWav(join(root, "inbox", "one.wav"), { freq: 50 })
+    writeSineWav(join(root, "inbox", "two.wav"), { freq: 51 })
+    const ticks: number[] = []
+    const report = await run(
+      identifyInbox(opened.settings, opened.cache, (progress) => {
+        ticks.push(progress.done)
+      }),
+    )
+    expect(ticks.at(-1)).toBe(2)
+    expect(report.identified).toHaveLength(2)
+    expect(formatIdentifySummary(report, opened.cache.forView("inbox").length)).toBe(
+      "Identified 2, 0 duplicates, 2 left",
+    )
   })
 })
