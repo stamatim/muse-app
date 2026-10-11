@@ -10,7 +10,7 @@ import { IdentityEngine } from "./identity.ts"
 import { decideIdentity } from "./identity-policy.ts"
 import { Downloader } from "./ingest.ts"
 import { addSchemaField, ensureMuseSystem, listWorks, readSchema, readWork, removeSchemaField, writeWork } from "./muse-system.ts"
-import { destinationDirectory, resolveSettings, roomForPath } from "./rooms.ts"
+import { destinationDirectory, isInside, resolveSettings, roomForPath } from "./rooms.ts"
 import { assertSupportedPlatform } from "./settings.ts"
 import type {
   AppSettings,
@@ -216,6 +216,12 @@ const refreshCachedWork = (resolved: ResolvedSettings, cache: IndexCache, cached
     return next
   })
 
+export type IndexProgress = {
+  done: number
+  total: number
+  path?: string
+}
+
 export type SyncIndexOptions = {
   /** Re-decode every file. Used by the explicit Rebuild action. */
   force?: boolean
@@ -224,6 +230,9 @@ export type SyncIndexOptions = {
    * Default true so a vault open picks up hand-edits without decoding.
    */
   refreshWorks?: boolean
+  /** Limit the walk and removals to these roots (e.g. inbox-only freshness). */
+  roots?: readonly string[]
+  onProgress?: (progress: IndexProgress) => void
 }
 
 export type IndexSyncResult = IndexSyncReport & { tracks: TrackRecord[] }
@@ -240,12 +249,16 @@ export const syncIndex = (
   Effect.gen(function* () {
     const force = options.force === true
     const refreshWorks = options.refreshWorks !== false
+    const roots = options.roots ?? scanRoots(resolved)
+    const scoped = Boolean(options.roots)
     const fs = yield* MuseFs
-    const files = yield* fs.walkAudio(scanRoots(resolved))
+    const files = yield* fs.walkAudio(roots)
     const onDisk = new Set(files)
+    const inScope = (path: string) => roots.some((root) => isInside(path, root))
     const previous = cache.all()
     let removed = 0
     for (const track of previous) {
+      if (scoped && !inScope(track.path)) continue
       if (!onDisk.has(track.path)) {
         cache.removePath(track.path)
         removed += 1
@@ -261,9 +274,15 @@ export const syncIndex = (
     let unchanged = 0
     let probed = 0
 
+    const total = files.length
+    let done = 0
     for (const path of files) {
+      options.onProgress?.({ done, total, path })
       const room = roomForPath(resolved, path)
-      if (!room) continue
+      if (!room) {
+        done += 1
+        continue
+      }
       const info = yield* fs.stat(path)
       const cached = cache.byPath(path)
       if (!force && cached && signaturesMatch(cached, info)) {
@@ -276,6 +295,8 @@ export const syncIndex = (
       probed += 1
       if (cached) updated += 1
       else added += 1
+      done += 1
+      options.onProgress?.({ done, total, path })
     }
 
     return {
@@ -290,10 +311,14 @@ export const syncIndex = (
   })
 
 /** Full rebuild: drop the cache and re-decode every audio file on disk. */
-export const rebuildIndex = (resolved: ResolvedSettings, cache: IndexCache) =>
+export const rebuildIndex = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  onProgress?: (progress: IndexProgress) => void,
+) =>
   Effect.gen(function* () {
     cache.clear()
-    const result = yield* syncIndex(resolved, cache, { force: true, refreshWorks: false })
+    const result = yield* syncIndex(resolved, cache, { force: true, refreshWorks: false, onProgress })
     return result.tracks
   })
 
@@ -481,7 +506,19 @@ export const identifyPath = (
     return { kind: "identified" as const, path: renamed, identity: id }
   })
 
-export const identifyInbox = (resolved: ResolvedSettings, cache: IndexCache) =>
+export const formatIdentifySummary = (report: IdentityReport, inboxRemaining: number): string => {
+  const core = `Identified ${report.identified.length}, ${report.rejectedSameFormat.length} duplicates, ${inboxRemaining} left`
+  const extra: string[] = []
+  if (report.unplayable.length) extra.push(`${report.unplayable.length} unplayable`)
+  if (report.demotedToCold.length) extra.push(`${report.demotedToCold.length} cold`)
+  return extra.length ? `${core} · ${extra.join(" · ")}` : core
+}
+
+export const identifyInbox = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  onProgress?: (progress: IndexProgress) => void,
+) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
     const files = yield* fs.walkAudio([resolved.inboxPath])
@@ -491,15 +528,24 @@ export const identifyInbox = (resolved: ResolvedSettings, cache: IndexCache) =>
       rejectedSameFormat: [],
       demotedToCold: [],
     }
+    const total = files.length
+    let done = 0
     for (const path of files) {
+      onProgress?.({ done, total, path })
       const result = yield* identifyPath(resolved, cache, path)
       if (result.kind === "identified") report.identified.push(result.path)
       if (result.kind === "unplayable") report.unplayable.push(result.path)
       if (result.kind === "rejected-same-format") report.rejectedSameFormat.push(result.dropped)
       if (result.kind === "demoted") report.demotedToCold.push(result.loser)
+      done += 1
+      onProgress?.({ done, total, path })
     }
     return report
   })
+
+/** Inbox-only mtime scan: pick up Finder drops without touching other rooms. */
+export const refreshInbox = (resolved: ResolvedSettings, cache: IndexCache) =>
+  syncIndex(resolved, cache, { refreshWorks: false, roots: [resolved.inboxPath] })
 
 export const saveMetadata = (
   resolved: ResolvedSettings,

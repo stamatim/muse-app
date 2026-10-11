@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { readCover, writeCover } from "@muse/identity"
-import type { AppSettings, Room, SchemaField, TrackRecord } from "@muse/domain"
+import { formatIdentifySummary, type AppSettings, type Room, type SchemaField, type TrackRecord } from "@muse/domain"
 
 import { Button } from "./components/ui/button.tsx"
 import { EmptyState } from "./components/ui/empty-state.tsx"
@@ -14,6 +14,7 @@ import { pickFolder } from "./folder-picker.ts"
 import { decideTrash, requestTrashConfirm, type PendingTrash } from "./trash-confirm.ts"
 import { PlayerBar } from "./player-bar.tsx"
 import { player, retargetPlayback, stopIfPlaying, togglePlayback } from "./player-runtime.ts"
+import { formatProgress, inboxRefreshNote, INBOX_REFRESH_MS, nextStatusAfterRefresh } from "./job-status.ts"
 import { loadAppSettings, MuseSession, openSession, saveAppSettings } from "./runtime.ts"
 import { color, measure, radius, SIDEBAR_WIDTH, space, stroke, TITLEBAR_CLEARANCE } from "./theme.ts"
 
@@ -55,7 +56,8 @@ export function MuseApp() {
   const [newFieldLabel, setNewFieldLabel] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState("Ready")
-  const [busy, setBusy] = useState(false)
+  const [runningJob, setRunningJob] = useState<string | null>(null)
+  const busy = Boolean(runningJob)
   const [tick, setTick] = useState(0)
   const [listStart, setListStart] = useState(0)
   const [nowPlaying, setNowPlaying] = useState<string | null>(null)
@@ -141,6 +143,28 @@ export function MuseApp() {
     setTrashAsk((pending) => (pending && pending.path !== selectedPath ? null : pending))
   }, [selectedPath])
 
+  useEffect(() => {
+    if (!session) return
+    let cancelled = false
+    const id = setInterval(() => {
+      if (cancelled || runningJob) return
+      void session
+        .refreshInbox()
+        .then((report) => {
+          if (cancelled) return
+          const note = inboxRefreshNote(report)
+          if (!note) return
+          setTick((value) => value + 1)
+          setStatus((current) => nextStatusAfterRefresh(current, note))
+        })
+        .catch(() => undefined)
+    }, INBOX_REFRESH_MS)
+    return () => {
+      cancelled = true
+      clearInterval(id)
+    }
+  }, [session, runningJob])
+
   const counts = {
     inbox: session?.tracks("inbox").length ?? 0,
     collection: session?.tracks("collection").length ?? 0,
@@ -148,18 +172,19 @@ export function MuseApp() {
     cold: session?.tracks("cold").length ?? 0,
   }
 
-  const act = async (label: string, run: () => Promise<void>) => {
-    setBusy(true)
+  const act = async (label: string, run: () => Promise<string | void>) => {
+    setRunningJob(label)
     setError(null)
     setStatus(label)
     try {
-      await run()
+      const result = await run()
       setTick((value) => value + 1)
+      setStatus(typeof result === "string" && result.trim() ? result : "Ready")
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusy(false)
       setStatus("Ready")
+    } finally {
+      setRunningJob(null)
     }
   }
 
@@ -176,6 +201,7 @@ export function MuseApp() {
       setSession(opened)
       setSchema((await opened.schema()).fields)
       setView("inbox")
+      return `Vault · ${opened.settings.vaultPath}`
     })
   }
 
@@ -310,7 +336,12 @@ export function MuseApp() {
                     size="sm"
                     variant="outline"
                     disabled={busy}
-                    onClick={() => act("Rebuilding index", () => session.rebuild().then(() => undefined))}
+                    onClick={() =>
+                      act("Rebuilding index", async () => {
+                        await session.rebuild((progress) => setStatus(formatProgress("Rebuilding", progress)))
+                        return "Index rebuilt"
+                      })
+                    }
                   >
                     Rebuild
                   </Button>
@@ -320,10 +351,10 @@ export function MuseApp() {
                       disabled={busy}
                       onClick={() =>
                         act("Identifying inbox", async () => {
-                          const report = await session.identifyInbox()
-                          setStatus(
-                            `Identified ${report.identified.length} · unplayable ${report.unplayable.length} · cold ${report.demotedToCold.length}`,
+                          const report = await session.identifyInbox((progress) =>
+                            setStatus(formatProgress("Identifying", progress)),
                           )
+                          return formatIdentifySummary(report, session.tracks("inbox").length)
                         })
                       }
                     >
@@ -362,7 +393,8 @@ export function MuseApp() {
                   </div>
                 ) : null}
                 <Txt tone="tertiary" size="caption">
-                  Drop files into inbox in Finder, then Identify. Download receipts are not identity.
+                  Files dropped in Finder show up here. Identify to resolve keepers. Download receipts are not
+                  identity.
                 </Txt>
               </div>
 
@@ -677,7 +709,7 @@ function Inspector({
             />
           ))}
           <TextField label="Cover file" value={coverPath} onChange={setCoverPath} placeholder="/path/to/art.jpg" />
-          <Button disabled={busy || !selected.playable} variant="outline" onClick={onPlay}>
+          <Button disabled={!selected.playable} variant="outline" onClick={onPlay}>
             {playing ? "Pause" : "Play"}
           </Button>
           <Button disabled={busy} onClick={onSave}>
