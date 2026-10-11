@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite"
 
-import type { Room, TrackRecord } from "./types.ts"
+import type { Room, TrackQuery, TrackRecord, TrackSort } from "./types.ts"
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS tracks (
@@ -193,11 +193,45 @@ export class IndexCache {
     )
   }
 
-  forView(view: Room): TrackRecord[] {
-    const tracks = this.all()
-    if (view === "collection") {
-      return tracks.filter((track) => track.room === "collection" || track.room === "dj")
-    }
-    return tracks.filter((track) => track.room === view)
+  countForView(view: Room): number {
+    const row = this.db.query(`SELECT COUNT(*) AS n FROM tracks WHERE ${roomClause(view)}`).get({
+      $room: view,
+    }) as { n: number }
+    return row.n
+  }
+
+  forView(view: Room, query: TrackQuery = {}): TrackRecord[] {
+    const sortBy = query.sortBy && SORT_SQL[query.sortBy] ? query.sortBy : "artist"
+    const dir = query.sortDir === "desc" ? "DESC" : "ASC"
+    const needle = query.search?.trim()
+    const searchSql = needle
+      ? `AND (
+          IFNULL(title, '') LIKE $q ESCAPE '\\' OR
+          IFNULL(artist, '') LIKE $q ESCAPE '\\' OR
+          IFNULL(album, '') LIKE $q ESCAPE '\\' OR
+          IFNULL(source, '') LIKE $q ESCAPE '\\' OR
+          path LIKE $q ESCAPE '\\'
+        )`
+      : ""
+    const sql = `SELECT * FROM tracks WHERE ${roomClause(view)} ${searchSql} ORDER BY ${SORT_SQL[sortBy]} ${dir}, title COLLATE NOCASE ASC, path ASC`
+    const params: Record<string, string> = { $room: view }
+    if (needle) params.$q = likeNeedle(needle)
+    return (this.db.query(sql).all(params) as TrackRow[]).map(toRecord)
   }
 }
+
+const SORT_SQL: Record<TrackSort, string> = {
+  artist: "artist COLLATE NOCASE",
+  title: "title COLLATE NOCASE",
+  album: "album COLLATE NOCASE",
+  duration: "duration_secs",
+  format: "format COLLATE NOCASE",
+  sampleRate: "sample_rate",
+  source: "source COLLATE NOCASE",
+  path: "path COLLATE NOCASE",
+}
+
+const roomClause = (view: Room): string =>
+  view === "collection" ? "room IN ('collection', 'dj')" : "room = $room"
+
+const likeNeedle = (value: string): string => `%${value.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`

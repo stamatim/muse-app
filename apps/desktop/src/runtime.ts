@@ -29,6 +29,7 @@ import {
   type IndexSyncReport,
   type Room,
   type SchemaField,
+  type TrackQuery,
   type TrackRecord,
   YtDlpLive,
 } from "@muse/domain"
@@ -44,8 +45,16 @@ export class MuseSession {
     readonly cache: IndexCache,
   ) {}
 
-  tracks(room: Room): TrackRecord[] {
-    return this.cache.forView(room)
+  tracks(room: Room, query?: TrackQuery): TrackRecord[] {
+    return this.cache.forView(room, query)
+  }
+
+  count(room: Room): number {
+    return this.cache.countForView(room)
+  }
+
+  allTracks(): TrackRecord[] {
+    return this.cache.all()
   }
 
   private asReport = (result: IndexSyncReport): IndexSyncReport => ({
