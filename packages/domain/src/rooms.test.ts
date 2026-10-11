@@ -12,6 +12,7 @@ describe("rooms", () => {
     expect(settings.inboxPath).toBe(join(vault, "inbox"))
     expect(settings.collectionPath).toBe(join(vault, "collection"))
     expect(settings.coldStoragePath).toBe(join(vault, "cold storage"))
+    expect(settings.duplicatesPath).toBe(join(vault, "duplicates"))
     expect(settings.museDir).toBe(join(vault, ".muse"))
   })
 
@@ -22,6 +23,7 @@ describe("rooms", () => {
     expect(roomForPath(settings, join(vault, "inbox", "a.wav"))).toBe("inbox")
     expect(roomForPath(settings, join(vault, "collection", "a.wav"))).toBe("collection")
     expect(roomForPath(settings, join(vault, "cold storage", "a.wav"))).toBe("cold")
+    expect(roomForPath(settings, join(vault, "duplicates", "a.wav"))).toBeNull()
     expect(roomForPath(settings, join(dj, "a.wav"))).toBe("dj")
     expect(isInside(dj, vault)).toBe(false)
     expect(destinationDirectory(settings, "dj")).toBe(dj)
