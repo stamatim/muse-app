@@ -131,7 +131,8 @@ export function mixRgb(a: string, b: string, t: number): string {
   const p = clamp01(t)
   const mix = (index: number) =>
     Math.round(hexChannel(a, index) + (hexChannel(b, index) - hexChannel(a, index)) * p)
-  const hex = (value: number) => Math.max(0, Math.min(255, value)).toString(16).padStart(2, "0")
+  const hex = (value: number) =>
+    Math.max(0, Math.min(255, value)).toString(16).padStart(2, "0").toUpperCase()
   return `#${hex(mix(0))}${hex(mix(1))}${hex(mix(2))}`
 }
 
