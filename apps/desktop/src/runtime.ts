@@ -12,6 +12,7 @@ import {
   readSchema,
   rebuildIndex,
   removeSchemaField,
+  syncIndex,
   saveAppSettings,
   saveMetadata,
   setDjLibrary,
@@ -23,6 +24,7 @@ import {
   IdentityEngine,
   MuseFs,
   type ResolvedSettings,
+  type IndexSyncReport,
   type Room,
   type SchemaField,
   type TrackRecord,
@@ -44,6 +46,20 @@ export class MuseSession {
     return this.cache.forView(room)
   }
 
+  /** Cheap open-path refresh: reuse the cache, decode only new or changed files. */
+  async sync(): Promise<IndexSyncReport> {
+    const result = await run(syncIndex(this.settings, this.cache))
+    return {
+      mode: result.mode,
+      added: result.added,
+      updated: result.updated,
+      removed: result.removed,
+      unchanged: result.unchanged,
+      probed: result.probed,
+    }
+  }
+
+  /** Explicit full rebuild: re-decode every file. */
   async rebuild(): Promise<TrackRecord[]> {
     return run(rebuildIndex(this.settings, this.cache))
   }
@@ -88,7 +104,7 @@ export class MuseSession {
 export const openSession = async (settings: AppSettings): Promise<MuseSession> => {
   const opened = await run(openResolved(settings))
   const session = new MuseSession(opened.settings, opened.cache)
-  await session.rebuild()
+  await session.sync()
   return session
 }
 
