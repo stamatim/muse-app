@@ -136,11 +136,19 @@ export type MetadataInput = {
   cover?: { mime: string; bytes: Uint8Array } | null
 }
 
+export type NearMissMatch = {
+  path: string
+  candidate: string
+  similarity: number
+}
+
 export type IdentityReport = {
   identified: string[]
   unplayable: string[]
   rejectedSameFormat: string[]
   demotedToCold: string[]
+  nearMisses: NearMissMatch[]
+  notes: string[]
 }
 
 /** Result of an incremental cache sync or an explicit full rebuild. */

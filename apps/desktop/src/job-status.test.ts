@@ -12,6 +12,8 @@ describe("job status", () => {
         rejectedSameFormat: ["c"],
         unplayable: [],
         demotedToCold: [],
+        nearMisses: [],
+        notes: [],
       },
       2,
     )
@@ -21,7 +23,9 @@ describe("job status", () => {
       rejectedSameFormat: [],
       unplayable: ["x"],
       demotedToCold: ["y"],
-    }, 1)).toBe("Identified 1, 0 duplicates, 1 left · 1 unplayable · 1 cold")
+      nearMisses: [{ path: "/a", candidate: "/b", similarity: 0.78 }],
+      notes: ["Possible match"],
+    }, 1)).toBe("Identified 1, 0 duplicates, 1 left · 1 unplayable · 1 cold · 1 to review")
   })
 
   test("progress is visible for long jobs", () => {

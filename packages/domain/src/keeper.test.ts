@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { keeperScore } from "./keeper.ts"
+import { explainKeeper, keeperScore } from "./keeper.ts"
 import type { ProbeSnapshot } from "./types.ts"
 
 const base = (overrides: Partial<ProbeSnapshot> = {}): ProbeSnapshot => ({
@@ -39,5 +39,9 @@ describe("keeper score", () => {
       },
     })
     expect(keeperScore(m4a)).toBeGreaterThan(keeperScore(wav))
+    const reason = explainKeeper(m4a, wav)
+    expect(reason).toContain("Kept a.m4a")
+    expect(reason).toContain("over a.wav")
+    expect(reason).toContain("cover art")
   })
 })

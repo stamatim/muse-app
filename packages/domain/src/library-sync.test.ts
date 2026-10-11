@@ -19,7 +19,15 @@ import {
   saveMetadata,
   syncIndex,
 } from "./library.ts"
-import { probeCallCount, FakeDownloaderLive, FakeIdentityLive, resetFakeIdentity } from "./test-fakes.ts"
+import {
+  probeCallCount,
+  FakeDownloaderLive,
+  FakeIdentityLive,
+  resetFakeIdentity,
+  setFakeSimilarity,
+} from "./test-fakes.ts"
+import { FileIoFailed } from "./errors.ts"
+import { makeNodeFs } from "./fs.ts"
 import { writeSineWav } from "./test-wav.ts"
 
 const live = Layer.mergeAll(MuseFsLive, FakeIdentityLive, FakeDownloaderLive)
@@ -188,5 +196,71 @@ describe("incremental vault open", () => {
     expect(formatIdentifySummary(report, opened.cache.forView("inbox").length)).toBe(
       "Identified 2, 0 duplicates, 2 left",
     )
+  })
+
+  test("near-miss matches stay in inbox for review instead of being auto-merged", async () => {
+    const root = mkdtempSync(join(tmpdir(), "muse-sync-"))
+    const opened = await run(openResolved({ vaultPath: root }))
+    const first = join(root, "inbox", "master.wav")
+    const cousin = join(root, "inbox", "edit.wav")
+    writeSineWav(first, { freq: 110 })
+    writeSineWav(cousin, { freq: 440 })
+    await run(identifyPath(opened.settings, opened.cache, first))
+    const left = opened.cache.byPath(first)!
+    const right = await run(
+      Effect.gen(function* () {
+        const identity = yield* IdentityEngine
+        return yield* identity.probe(cousin)
+      }),
+    )
+    setFakeSimilarity(left.pcmSha256!, right.pcmSha256!, 0.78)
+    const result = await run(identifyPath(opened.settings, opened.cache, cousin))
+    expect(result.kind).toBe("near-miss")
+    if (result.kind === "near-miss") {
+      expect(result.candidate).toBe(first)
+      expect(result.similarity).toBeCloseTo(0.78)
+      expect(result.reason).toContain("Review")
+    }
+    expect(existsSync(cousin)).toBe(true)
+    const incoming = opened.cache.byPath(cousin) ?? opened.cache.all().find((track) => track.path !== first)
+    expect(incoming).toBeTruthy()
+    expect(incoming!.identity).not.toBe(left.identity)
+  })
+
+  test("a failed rebuild leaves the previous index intact", async () => {
+    const root = mkdtempSync(join(tmpdir(), "muse-sync-"))
+    const opened = await run(openResolved({ vaultPath: root }))
+    writeSineWav(join(root, "inbox", "kept.wav"), { freq: 64 })
+    await run(syncIndex(opened.settings, opened.cache))
+    const before = opened.cache.all()
+    expect(before).toHaveLength(1)
+
+    const inner = makeNodeFs()
+    let stats = 0
+    const flaky = Layer.mergeAll(
+      Layer.succeed(MuseFs, {
+        ...inner,
+        stat: (path) => {
+          stats += 1
+          if (stats >= 1) {
+            return Effect.fail(new FileIoFailed({ op: "stat", path, cause: "injected rebuild failure" }))
+          }
+          return inner.stat(path)
+        },
+      }),
+      FakeIdentityLive,
+      FakeDownloaderLive,
+    )
+    const failed = await rebuildIndex(opened.settings, opened.cache).pipe(
+      Effect.provide(flaky),
+      Effect.either,
+      Effect.runPromise,
+    )
+    expect(failed._tag).toBe("Left")
+    if (failed._tag === "Left") {
+      expect(failed.left).toBeInstanceOf(FileIoFailed)
+    }
+    expect(opened.cache.all()).toHaveLength(1)
+    expect(opened.cache.all()[0]!.path).toBe(before[0]!.path)
   })
 })
