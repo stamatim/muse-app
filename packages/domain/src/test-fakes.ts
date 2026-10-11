@@ -11,6 +11,20 @@ import type { AudioTags, ProbeResult } from "./types.ts"
 
 const tags = new Map<string, AudioTags>()
 const covers = new Map<string, { mime: string; bytes: Uint8Array }>()
+const similarities = new Map<string, number>()
+let probeCalls = 0
+
+const pairKey = (a: string, b: string): string => [a, b].sort().join("|")
+
+export const setFakeSimilarity = (leftHash: string, rightHash: string, similarity: number): void => {
+  similarities.set(pairKey(leftHash, rightHash), similarity)
+}
+
+export const probeCallCount = (): number => probeCalls
+
+export const resetProbeCalls = (): void => {
+  probeCalls = 0
+}
 
 const pcmHash = (path: string): string => {
   const buf = readFileSync(path)
@@ -29,6 +43,7 @@ const fingerprintOf = (hash: string): number[] => {
 }
 
 const probePath = (path: string): ProbeResult => {
+  probeCalls += 1
   const buf = readFileSync(path)
   const unplayable = buf.toString("utf8").startsWith("not audio")
   const hash = unplayable ? "" : pcmHash(path)
@@ -55,6 +70,15 @@ export const FakeIdentityLive = Layer.succeed(
     probe: (path) => Effect.sync(() => probePath(path)),
     sameWork: (a, b) =>
       Effect.sync(() => Boolean(a.playable && b.playable && a.pcmSha256 && a.pcmSha256 === b.pcmSha256)),
+    compare: (a, b) =>
+      Effect.sync(() => {
+        if (!a.playable || !b.playable) return { same: false, similarity: 0 }
+        if (a.pcmSha256 && a.pcmSha256 === b.pcmSha256) return { same: true, similarity: 1 }
+        const injected =
+          a.pcmSha256 && b.pcmSha256 ? similarities.get(pairKey(a.pcmSha256, b.pcmSha256)) : undefined
+        const similarity = injected ?? 0
+        return { same: similarity >= 0.85, similarity }
+      }),
     readTags: (path) => Effect.sync(() => probePath(path).tags),
     writeTags: (path, next) =>
       Effect.sync(() => {
@@ -94,4 +118,6 @@ export const writeUnplayable = (path: string): void => {
 export const resetFakeIdentity = (): void => {
   tags.clear()
   covers.clear()
+  similarities.clear()
+  probeCalls = 0
 }

@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from "react"
 import { readCover, writeCover } from "@muse/identity"
-import type { AppSettings, Room, SchemaField, TrackRecord } from "@muse/domain"
+import {
+  formatDuration,
+  formatIdentifyStatus,
+  trackMetaLine,
+  type AppSettings,
+  type Room,
+  type SchemaField,
+  type TrackRecord,
+  type TrackSort,
+} from "@muse/domain"
 
 import { Button } from "./components/ui/button.tsx"
 import { EmptyState } from "./components/ui/empty-state.tsx"
@@ -14,10 +23,20 @@ import { pickFolder } from "./folder-picker.ts"
 import { decideTrash, requestTrashConfirm, type PendingTrash } from "./trash-confirm.ts"
 import { PlayerBar } from "./player-bar.tsx"
 import { player, retargetPlayback, stopIfPlaying, togglePlayback } from "./player-runtime.ts"
+import { formatProgress, inboxRefreshNote, INBOX_REFRESH_MS, nextStatusAfterRefresh } from "./job-status.ts"
 import { loadAppSettings, MuseSession, openSession, saveAppSettings } from "./runtime.ts"
 import { color, measure, radius, SIDEBAR_WIDTH, space, stroke, TITLEBAR_CLEARANCE } from "./theme.ts"
 
 type View = Room | "settings"
+
+const SORTS: { id: TrackSort; label: string }[] = [
+  { id: "artist", label: "Artist" },
+  { id: "title", label: "Title" },
+  { id: "duration", label: "Time" },
+  { id: "format", label: "Format" },
+  { id: "sampleRate", label: "Rate" },
+  { id: "source", label: "Source" },
+]
 
 const VIEWS: { id: View; label: string; icon: "inbox" | "collection" | "dj" | "cold" | "settings" }[] = [
   { id: "inbox", label: "Inbox", icon: "inbox" },
@@ -44,6 +63,8 @@ export function MuseApp() {
   const [session, setSession] = useState<MuseSession | null>(null)
   const [view, setView] = useState<View>("inbox")
   const [query, setQuery] = useState("")
+  const [sortBy, setSortBy] = useState<TrackSort>("artist")
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc")
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [tags, setTags] = useState(emptyTags)
   const [fields, setFields] = useState<Record<string, string>>({})
@@ -55,7 +76,8 @@ export function MuseApp() {
   const [newFieldLabel, setNewFieldLabel] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState("Ready")
-  const [busy, setBusy] = useState(false)
+  const [runningJob, setRunningJob] = useState<string | null>(null)
+  const busy = Boolean(runningJob)
   const [tick, setTick] = useState(0)
   const [listStart, setListStart] = useState(0)
   const [nowPlaying, setNowPlaying] = useState<string | null>(null)
@@ -82,26 +104,18 @@ export function MuseApp() {
   const tracks = useMemo(() => {
     void tick
     if (!session || view === "settings") return []
-    const all = session.tracks(view)
-    const needle = query.trim().toLowerCase()
-    if (!needle) return all
-    return all.filter((track) =>
-      [track.title, track.artist, track.album, track.path].some((value) =>
-        value?.toLowerCase().includes(needle),
-      ),
-    )
-  }, [session, view, query, tick])
+    return session.tracks(view, { search: query, sortBy, sortDir })
+  }, [session, view, query, sortBy, sortDir, tick])
 
-  const selected = tracks.find((track) => track.path === selectedPath) ?? null
+  const selected = useMemo(() => {
+    void tick
+    if (!session || !selectedPath) return null
+    return session.cache.byPath(selectedPath) ?? null
+  }, [session, selectedPath, tick])
+
   const allTracks = useMemo(() => {
     void tick
-    if (!session) return []
-    return [
-      ...session.tracks("inbox"),
-      ...session.tracks("collection"),
-      ...session.tracks("dj"),
-      ...session.tracks("cold"),
-    ]
+    return session ? session.allTracks() : []
   }, [session, tick])
 
   useEffect(() => {
@@ -141,25 +155,48 @@ export function MuseApp() {
     setTrashAsk((pending) => (pending && pending.path !== selectedPath ? null : pending))
   }, [selectedPath])
 
+  useEffect(() => {
+    if (!session) return
+    let cancelled = false
+    const id = setInterval(() => {
+      if (cancelled || runningJob) return
+      void session
+        .refreshInbox()
+        .then((report) => {
+          if (cancelled) return
+          const note = inboxRefreshNote(report)
+          if (!note) return
+          setTick((value) => value + 1)
+          setStatus((current) => nextStatusAfterRefresh(current, note))
+        })
+        .catch(() => undefined)
+    }, INBOX_REFRESH_MS)
+    return () => {
+      cancelled = true
+      clearInterval(id)
+    }
+  }, [session, runningJob])
+
   const counts = {
-    inbox: session?.tracks("inbox").length ?? 0,
-    collection: session?.tracks("collection").length ?? 0,
-    dj: session?.tracks("dj").length ?? 0,
-    cold: session?.tracks("cold").length ?? 0,
+    inbox: session?.count("inbox") ?? 0,
+    collection: session?.count("collection") ?? 0,
+    dj: session?.count("dj") ?? 0,
+    cold: session?.count("cold") ?? 0,
   }
 
-  const act = async (label: string, run: () => Promise<void>) => {
-    setBusy(true)
+  const act = async (label: string, run: () => Promise<string | void>) => {
+    setRunningJob(label)
     setError(null)
     setStatus(label)
     try {
-      await run()
+      const result = await run()
       setTick((value) => value + 1)
+      setStatus(typeof result === "string" && result.trim() ? result : "Ready")
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusy(false)
       setStatus("Ready")
+    } finally {
+      setRunningJob(null)
     }
   }
 
@@ -176,6 +213,7 @@ export function MuseApp() {
       setSession(opened)
       setSchema((await opened.schema()).fields)
       setView("inbox")
+      return `Vault · ${opened.settings.vaultPath}`
     })
   }
 
@@ -305,12 +343,24 @@ export function MuseApp() {
                   {VIEWS.find((entry) => entry.id === view)?.label}
                 </Txt>
                 <div style={{ display: "flex", flexDirection: "row", gap: space[2], alignItems: "center" }}>
-                  <SearchField value={query} placeholder="Search this room" onChange={setQuery} />
+                  <SearchField
+                    value={query}
+                    placeholder="Search this room"
+                    onChange={(value) => {
+                      setQuery(value)
+                      setListStart(0)
+                    }}
+                  />
                   <Button
                     size="sm"
                     variant="outline"
                     disabled={busy}
-                    onClick={() => act("Rebuilding index", () => session.rebuild().then(() => undefined))}
+                    onClick={() =>
+                      act("Rebuilding index", async () => {
+                        await session.rebuild((progress) => setStatus(formatProgress("Rebuilding", progress)))
+                        return "Index rebuilt"
+                      })
+                    }
                   >
                     Rebuild
                   </Button>
@@ -320,10 +370,10 @@ export function MuseApp() {
                       disabled={busy}
                       onClick={() =>
                         act("Identifying inbox", async () => {
-                          const report = await session.identifyInbox()
-                          setStatus(
-                            `Identified ${report.identified.length} · unplayable ${report.unplayable.length} · cold ${report.demotedToCold.length}`,
+                          const report = await session.identifyInbox((progress) =>
+                            setStatus(formatProgress("Identifying", progress)),
                           )
+                          return formatIdentifyStatus(report, session.tracks("inbox").length)
                         })
                       }
                     >
@@ -361,8 +411,42 @@ export function MuseApp() {
                     </Button>
                   </div>
                 ) : null}
+                <div style={{ display: "flex", flexDirection: "row", gap: space[2], alignItems: "center" }}>
+                  {SORTS.map((entry) => {
+                    const active = sortBy === entry.id
+                    return (
+                      <div
+                        key={entry.id}
+                        onClick={() => {
+                          if (active) setSortDir((dir) => (dir === "asc" ? "desc" : "asc"))
+                          else {
+                            setSortBy(entry.id)
+                            setSortDir("asc")
+                          }
+                          setListStart(0)
+                        }}
+                        style={{
+                          paddingLeft: space[2],
+                          paddingRight: space[2],
+                          height: 22,
+                          borderRadius: radius.sm,
+                          backgroundColor: active ? color.accentSubtle : "transparent",
+                          display: "flex",
+                          alignItems: "center",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Txt tone={active ? "accent" : "tertiary"} size="micro" weight={active ? "semibold" : "regular"}>
+                          {entry.label}
+                          {active ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
+                        </Txt>
+                      </div>
+                    )
+                  })}
+                </div>
                 <Txt tone="tertiary" size="caption">
-                  Drop files into inbox in Finder, then Identify. Download receipts are not identity.
+                  Files dropped in Finder show up here. Identify to resolve keepers. Download receipts are not
+                  identity.
                 </Txt>
               </div>
 
@@ -505,7 +589,6 @@ function TrackRow({
   onPlay: () => void
 }) {
   const title = track.title?.trim() || track.path.split("/").at(-1) || "Untitled"
-  const artist = track.artist?.trim() || "Unknown artist"
   return (
     <div
       style={{
@@ -548,12 +631,12 @@ function TrackRow({
           {title}
         </Txt>
         <Txt tone="tertiary" size="micro">
-          {artist}
-          {track.playable ? "" : " · unplayable"}
-          {track.room === "dj" ? " · DJ" : ""}
-          {track.processed ? "" : " · inbox"}
+          {trackMetaLine(track)}
         </Txt>
       </div>
+      <Txt tone="tertiary" size="micro">
+        {formatDuration(track.durationSecs)}
+      </Txt>
     </div>
   )
 }
@@ -677,7 +760,7 @@ function Inspector({
             />
           ))}
           <TextField label="Cover file" value={coverPath} onChange={setCoverPath} placeholder="/path/to/art.jpg" />
-          <Button disabled={busy || !selected.playable} variant="outline" onClick={onPlay}>
+          <Button disabled={!selected.playable} variant="outline" onClick={onPlay}>
             {playing ? "Pause" : "Play"}
           </Button>
           <Button disabled={busy} onClick={onSave}>

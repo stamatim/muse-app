@@ -1,11 +1,45 @@
-import { keeperScore } from "./keeper.ts"
+import { explainKeeper, keeperScore } from "./keeper.ts"
 import type { ProbeSnapshot } from "./types.ts"
+
+export const SAME_WORK_THRESHOLD = 0.85
+export const NEAR_MISS_THRESHOLD = 0.7
+
+export type WorkComparison = {
+  same: boolean
+  similarity: number
+}
+
+export type NearMiss = {
+  path: string
+  candidate: string
+  similarity: number
+}
 
 export type IdentityDecision =
   | { kind: "accept" }
   | { kind: "unplayable" }
-  | { kind: "reject-same-format"; keepPath: string; dropPath: string }
-  | { kind: "demote-loser"; keeperPath: string; loserPath: string }
+  | {
+      kind: "reject-same-format"
+      keepPath: string
+      dropPath: string
+      reason: string
+      keepScore: number
+      dropScore: number
+    }
+  | {
+      kind: "demote-loser"
+      keeperPath: string
+      loserPath: string
+      reason: string
+      keepScore: number
+      dropScore: number
+    }
+
+export const classifyComparison = (comparison: WorkComparison): "same" | "near-miss" | "different" => {
+  if (comparison.same || comparison.similarity >= SAME_WORK_THRESHOLD) return "same"
+  if (comparison.similarity >= NEAR_MISS_THRESHOLD) return "near-miss"
+  return "different"
+}
 
 export const decideIdentity = (
   incoming: ProbeSnapshot,
@@ -14,18 +48,30 @@ export const decideIdentity = (
   if (!incoming.playable) return { kind: "unplayable" }
   if (!existing) return { kind: "accept" }
   if (incoming.path === existing.path) return { kind: "accept" }
+  const incomingScore = keeperScore(incoming)
+  const existingScore = keeperScore(existing)
   if (incoming.format === existing.format) {
-    const takeIncoming = keeperScore(incoming) > keeperScore(existing)
+    const takeIncoming = incomingScore > existingScore
+    const keep = takeIncoming ? incoming : existing
+    const drop = takeIncoming ? existing : incoming
     return {
       kind: "reject-same-format",
-      keepPath: takeIncoming ? incoming.path : existing.path,
-      dropPath: takeIncoming ? existing.path : incoming.path,
+      keepPath: keep.path,
+      dropPath: drop.path,
+      reason: explainKeeper(keep, drop),
+      keepScore: keeperScore(keep),
+      dropScore: keeperScore(drop),
     }
   }
-  const takeIncoming = keeperScore(incoming) >= keeperScore(existing)
+  const takeIncoming = incomingScore >= existingScore
+  const keep = takeIncoming ? incoming : existing
+  const drop = takeIncoming ? existing : incoming
   return {
     kind: "demote-loser",
-    keeperPath: takeIncoming ? incoming.path : existing.path,
-    loserPath: takeIncoming ? existing.path : incoming.path,
+    keeperPath: keep.path,
+    loserPath: drop.path,
+    reason: explainKeeper(keep, drop),
+    keepScore: keeperScore(keep),
+    dropScore: keeperScore(drop),
   }
 }

@@ -11,7 +11,9 @@ import {
   openResolved,
   readSchema,
   rebuildIndex,
+  refreshInbox,
   removeSchemaField,
+  syncIndex,
   saveAppSettings,
   saveMetadata,
   setDjLibrary,
@@ -23,8 +25,11 @@ import {
   IdentityEngine,
   MuseFs,
   type ResolvedSettings,
+  type IndexProgress,
+  type IndexSyncReport,
   type Room,
   type SchemaField,
+  type TrackQuery,
   type TrackRecord,
   YtDlpLive,
 } from "@muse/domain"
@@ -40,16 +45,44 @@ export class MuseSession {
     readonly cache: IndexCache,
   ) {}
 
-  tracks(room: Room): TrackRecord[] {
-    return this.cache.forView(room)
+  tracks(room: Room, query?: TrackQuery): TrackRecord[] {
+    return this.cache.forView(room, query)
   }
 
-  async rebuild(): Promise<TrackRecord[]> {
-    return run(rebuildIndex(this.settings, this.cache))
+  count(room: Room): number {
+    return this.cache.countForView(room)
   }
 
-  async identifyInbox() {
-    return run(identifyInbox(this.settings, this.cache))
+  allTracks(): TrackRecord[] {
+    return this.cache.all()
+  }
+
+  private asReport = (result: IndexSyncReport): IndexSyncReport => ({
+    mode: result.mode,
+    added: result.added,
+    updated: result.updated,
+    removed: result.removed,
+    unchanged: result.unchanged,
+    probed: result.probed,
+  })
+
+  /** Cheap open-path refresh: reuse the cache, decode only new or changed files. */
+  async sync(): Promise<IndexSyncReport> {
+    return this.asReport(await run(syncIndex(this.settings, this.cache)))
+  }
+
+  /** Inbox-only mtime scan for Finder drops. Does not touch other rooms. */
+  async refreshInbox(): Promise<IndexSyncReport> {
+    return this.asReport(await run(refreshInbox(this.settings, this.cache)))
+  }
+
+  /** Explicit full rebuild: re-decode every file. */
+  async rebuild(onProgress?: (progress: IndexProgress) => void): Promise<TrackRecord[]> {
+    return run(rebuildIndex(this.settings, this.cache, onProgress))
+  }
+
+  async identifyInbox(onProgress?: (progress: IndexProgress) => void) {
+    return run(identifyInbox(this.settings, this.cache, onProgress))
   }
 
   async saveMetadata(path: string, input: MetadataInput) {
@@ -88,7 +121,7 @@ export class MuseSession {
 export const openSession = async (settings: AppSettings): Promise<MuseSession> => {
   const opened = await run(openResolved(settings))
   const session = new MuseSession(opened.settings, opened.cache)
-  await session.rebuild()
+  await session.sync()
   return session
 }
 

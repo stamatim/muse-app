@@ -1,5 +1,21 @@
 export type Room = "inbox" | "collection" | "dj" | "cold"
 
+export type TrackSort =
+  | "artist"
+  | "title"
+  | "album"
+  | "duration"
+  | "format"
+  | "sampleRate"
+  | "source"
+  | "path"
+
+export type TrackQuery = {
+  search?: string
+  sortBy?: TrackSort
+  sortDir?: "asc" | "desc"
+}
+
 export type RoomView = Room | "settings"
 
 export type AudioTags = {
@@ -122,11 +138,29 @@ export type MetadataInput = {
   cover?: { mime: string; bytes: Uint8Array } | null
 }
 
+export type NearMissMatch = {
+  path: string
+  candidate: string
+  similarity: number
+}
+
 export type IdentityReport = {
   identified: string[]
   unplayable: string[]
   rejectedSameFormat: string[]
   demotedToCold: string[]
+  nearMisses: NearMissMatch[]
+  notes: string[]
+}
+
+/** Result of an incremental cache sync or an explicit full rebuild. */
+export type IndexSyncReport = {
+  mode: "incremental" | "rebuild"
+  added: number
+  updated: number
+  removed: number
+  unchanged: number
+  probed: number
 }
 
 export const AUDIO_EXTENSIONS = new Set([

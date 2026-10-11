@@ -7,15 +7,16 @@ import { DjLibraryPathMissing, NotProcessed, TrackNotFound, VaultNotChosen, Wind
 import { formatFilename } from "./filename.ts"
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
-import { decideIdentity } from "./identity-policy.ts"
+import { classifyComparison, decideIdentity } from "./identity-policy.ts"
 import { Downloader } from "./ingest.ts"
 import { addSchemaField, ensureMuseSystem, listWorks, readSchema, readWork, removeSchemaField, writeWork } from "./muse-system.ts"
-import { destinationDirectory, resolveSettings, roomForPath } from "./rooms.ts"
+import { destinationDirectory, isInside, resolveSettings, roomForPath } from "./rooms.ts"
 import { assertSupportedPlatform } from "./settings.ts"
 import type {
   AppSettings,
   AudioTags,
   IdentityReport,
+  IndexSyncReport,
   MetadataInput,
   ProbeResult,
   ProbeSnapshot,
@@ -137,60 +138,189 @@ const matchWork = (
     return incoming.identityHint || incoming.pcmSha256 || null
   })
 
-export const rebuildIndex = (resolved: ResolvedSettings, cache: IndexCache) =>
+const signaturesMatch = (track: TrackRecord, info: { mtimeMs: number; size: number }): boolean =>
+  track.size === info.size && Math.abs(track.mtimeMs - info.mtimeMs) < 0.5
+
+const worksAsKnown = (works: readonly WorkRecord[]): { identity: string; probe: ProbeResult }[] =>
+  works
+    .filter((work) => work.fingerprint.length > 0 || work.pcmSha256)
+    .map((work) => ({
+      identity: work.identity,
+      probe: {
+        playable: true,
+        fingerprint: work.fingerprint,
+        identityHint: work.identity,
+        pcmSha256: work.pcmSha256,
+        format: "",
+        codec: "",
+        sampleRate: 0,
+        channels: 0,
+        bitsPerSample: 0,
+        durationSecs: 0,
+        tags: { hasCover: false },
+      },
+    }))
+
+const cacheAsKnown = (tracks: readonly TrackRecord[]): { identity: string; probe: ProbeResult }[] =>
+  tracks
+    .filter((track) => track.playable && (track.fingerprint.length > 0 || track.pcmSha256))
+    .map((track) => ({ identity: track.identity, probe: asProbe(track) }))
+
+const upsertProbed = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  path: string,
+  room: Room,
+  info: { mtimeMs: number; size: number },
+  known: { identity: string; probe: ProbeResult }[],
+) =>
   Effect.gen(function* () {
-    const fs = yield* MuseFs
     const identity = yield* IdentityEngine
-    const files = yield* fs.walkAudio(scanRoots(resolved))
-    const works = yield* listWorks(resolved)
-    cache.clear()
-    const known: { identity: string; probe: ProbeResult }[] = works
-      .filter((work) => work.fingerprint.length > 0 || work.pcmSha256)
-      .map((work) => ({
-        identity: work.identity,
-        probe: {
-          playable: true,
-          fingerprint: work.fingerprint,
-          identityHint: work.identity,
-          pcmSha256: work.pcmSha256,
-          format: "",
-          codec: "",
-          sampleRate: 0,
-          channels: 0,
-          bitsPerSample: 0,
-          durationSecs: 0,
-          tags: { hasCover: false },
-        },
-      }))
-    for (const path of files) {
-      const room = roomForPath(resolved, path)
-      if (!room) continue
-      const info = yield* fs.stat(path)
-      const probe = yield* identity.probe(path)
-      const matched = yield* matchWork(probe, known, (a, b) => identity.sameWork(a, b))
-      const id = matched || probe.identityHint || probe.pcmSha256 || path
-      const work = yield* readWork(resolved, id)
-      if (!work.fingerprint.length && probe.fingerprint.length) {
-        work.fingerprint = probe.fingerprint
-        work.pcmSha256 = probe.pcmSha256
-        yield* writeWork(resolved, { ...work, identity: id })
-      }
-      const record = toTrack({
-        path,
-        identity: id,
-        probe,
-        room,
-        processed: work.processed,
-        keeper: room !== "cold",
-        work: { ...work, identity: id },
-        mtimeMs: info.mtimeMs,
-        size: info.size,
-      })
-      cache.upsert(record)
-      if (probe.playable) {
-        known.push({ identity: id, probe })
+    const probe = yield* identity.probe(path)
+    const matched = yield* matchWork(probe, known, (a, b) => identity.sameWork(a, b))
+    const id = matched || probe.identityHint || probe.pcmSha256 || path
+    const work = yield* readWork(resolved, id)
+    if (!work.fingerprint.length && probe.fingerprint.length) {
+      work.fingerprint = probe.fingerprint
+      work.pcmSha256 = probe.pcmSha256
+      yield* writeWork(resolved, { ...work, identity: id })
+    }
+    const record = toTrack({
+      path,
+      identity: id,
+      probe,
+      room,
+      processed: work.processed,
+      keeper: room !== "cold",
+      work: { ...work, identity: id },
+      mtimeMs: info.mtimeMs,
+      size: info.size,
+    })
+    cache.upsert(record)
+    if (probe.playable) known.push({ identity: id, probe })
+    return record
+  })
+
+const refreshCachedWork = (resolved: ResolvedSettings, cache: IndexCache, cached: TrackRecord, room: Room) =>
+  Effect.gen(function* () {
+    const work = yield* readWork(resolved, cached.identity)
+    const next: TrackRecord = {
+      ...cached,
+      room,
+      processed: work.processed,
+      keeper: room !== "cold",
+      fields: work.fields,
+      receipt: work.acquired?.receipt ?? cached.receipt,
+      source: work.acquired?.kind ?? cached.source,
+    }
+    cache.upsert(next)
+    return next
+  })
+
+export type IndexProgress = {
+  done: number
+  total: number
+  path?: string
+}
+
+export type SyncIndexOptions = {
+  /** Re-decode every file. Used by the explicit Rebuild action. */
+  force?: boolean
+  /**
+   * Re-read `.muse/` YAML for files whose bytes have not changed.
+   * Default true so a vault open picks up hand-edits without decoding.
+   */
+  refreshWorks?: boolean
+  /** Limit the walk and removals to these roots (e.g. inbox-only freshness). */
+  roots?: readonly string[]
+  onProgress?: (progress: IndexProgress) => void
+}
+
+export type IndexSyncResult = IndexSyncReport & { tracks: TrackRecord[] }
+
+/**
+ * Open-path sync: keep the SQLite cache and only decode files that are new,
+ * missing, or whose mtime/size changed (NFR-103).
+ */
+export const syncIndex = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  options: SyncIndexOptions = {},
+) =>
+  Effect.gen(function* () {
+    const force = options.force === true
+    const refreshWorks = options.refreshWorks !== false
+    const roots = options.roots ?? scanRoots(resolved)
+    const scoped = Boolean(options.roots)
+    const fs = yield* MuseFs
+    const files = yield* fs.walkAudio(roots)
+    const onDisk = new Set(files)
+    const inScope = (path: string) => roots.some((root) => isInside(path, root))
+    const previous = cache.all()
+    let removed = 0
+    for (const track of previous) {
+      if (scoped && !inScope(track.path)) continue
+      if (!onDisk.has(track.path)) {
+        cache.removePath(track.path)
+        removed += 1
       }
     }
+
+    const remaining = cache.all()
+    const works = yield* listWorks(resolved)
+    const known = force ? worksAsKnown(works) : [...cacheAsKnown(remaining), ...worksAsKnown(works)]
+
+    let added = 0
+    let updated = 0
+    let unchanged = 0
+    let probed = 0
+
+    const total = files.length
+    let done = 0
+    for (const path of files) {
+      options.onProgress?.({ done, total, path })
+      const room = roomForPath(resolved, path)
+      if (!room) {
+        done += 1
+        continue
+      }
+      const info = yield* fs.stat(path)
+      const cached = cache.byPath(path)
+      if (!force && cached && signaturesMatch(cached, info)) {
+        if (refreshWorks) yield* refreshCachedWork(resolved, cache, cached, room)
+        else if (cached.room !== room) cache.upsert({ ...cached, room, keeper: room !== "cold" })
+        unchanged += 1
+        continue
+      }
+      yield* upsertProbed(resolved, cache, path, room, info, known)
+      probed += 1
+      if (cached) updated += 1
+      else added += 1
+      done += 1
+      options.onProgress?.({ done, total, path })
+    }
+
+    return {
+      mode: force ? ("rebuild" as const) : ("incremental" as const),
+      added,
+      updated,
+      removed,
+      unchanged,
+      probed,
+      tracks: cache.all(),
+    } satisfies IndexSyncResult
+  })
+
+/** Full rebuild into a staging cache, then swap atomically so a mid-rebuild failure cannot empty the index. */
+export const rebuildIndex = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  onProgress?: (progress: IndexProgress) => void,
+) =>
+  Effect.gen(function* () {
+    const staging = IndexCache.memory()
+    const result = yield* syncIndex(resolved, staging, { force: true, refreshWorks: false, onProgress })
+    cache.replaceAll(result.tracks)
     return cache.all()
   })
 
@@ -253,10 +383,16 @@ export const identifyPath = (
     const snapshot: ProbeSnapshot = { ...probe, path }
     const others = cache.all().filter((track) => track.path !== path && track.playable)
     let existing: TrackRecord | undefined
+    let nearMiss: { track: TrackRecord; similarity: number } | undefined
     for (const track of others) {
-      if (yield* identity.sameWork(probe, asProbe(track))) {
+      const comparison = yield* identity.compare(probe, asProbe(track))
+      const verdict = classifyComparison(comparison)
+      if (verdict === "same") {
         existing = track
         break
+      }
+      if (verdict === "near-miss" && (!nearMiss || comparison.similarity > nearMiss.similarity)) {
+        nearMiss = { track, similarity: comparison.similarity }
       }
     }
     const decision = decideIdentity(snapshot, existing ? asProbe(existing) : null)
@@ -317,6 +453,7 @@ export const identifyPath = (
         dropped: drop,
         kept: keepPath,
         storedAt,
+        reason: decision.reason,
       }
     }
 
@@ -361,7 +498,12 @@ export const identifyPath = (
           }),
         )
       }
-      return { kind: "demoted" as const, keeper: keepPath, loser: coldPath }
+      return {
+        kind: "demoted" as const,
+        keeper: keepPath,
+        loser: coldPath,
+        reason: decision.reason,
+      }
     }
 
     const room = roomForPath(resolved, path) ?? "inbox"
@@ -390,10 +532,39 @@ export const identifyPath = (
         size: renamedInfo.size,
       }),
     )
+    if (nearMiss && !existing) {
+      return {
+        kind: "near-miss" as const,
+        path: renamed,
+        identity: id,
+        candidate: nearMiss.track.path,
+        similarity: nearMiss.similarity,
+        reason: `Possible match of ${basename(nearMiss.track.path)} (${Math.round(nearMiss.similarity * 100)}%). Review before treating them as the same work.`,
+      }
+    }
     return { kind: "identified" as const, path: renamed, identity: id }
   })
 
-export const identifyInbox = (resolved: ResolvedSettings, cache: IndexCache) =>
+export const formatIdentifySummary = (report: IdentityReport, inboxRemaining: number): string => {
+  const core = `Identified ${report.identified.length}, ${report.rejectedSameFormat.length} duplicates, ${inboxRemaining} left`
+  const extra: string[] = []
+  if (report.unplayable.length) extra.push(`${report.unplayable.length} unplayable`)
+  if (report.demotedToCold.length) extra.push(`${report.demotedToCold.length} cold`)
+  if (report.nearMisses.length) extra.push(`${report.nearMisses.length} to review`)
+  return extra.length ? `${core} · ${extra.join(" · ")}` : core
+}
+
+export const formatIdentifyStatus = (report: IdentityReport, inboxRemaining: number): string => {
+  const summary = formatIdentifySummary(report, inboxRemaining)
+  const first = report.notes[0]
+  return first ? `${summary} · ${first}` : summary
+}
+
+export const identifyInbox = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  onProgress?: (progress: IndexProgress) => void,
+) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
     const files = yield* fs.walkAudio([resolved.inboxPath])
@@ -402,16 +573,41 @@ export const identifyInbox = (resolved: ResolvedSettings, cache: IndexCache) =>
       unplayable: [],
       rejectedSameFormat: [],
       demotedToCold: [],
+      nearMisses: [],
+      notes: [],
     }
+    const total = files.length
+    let done = 0
     for (const path of files) {
+      onProgress?.({ done, total, path })
       const result = yield* identifyPath(resolved, cache, path)
       if (result.kind === "identified") report.identified.push(result.path)
       if (result.kind === "unplayable") report.unplayable.push(result.path)
-      if (result.kind === "rejected-same-format") report.rejectedSameFormat.push(result.dropped)
-      if (result.kind === "demoted") report.demotedToCold.push(result.loser)
+      if (result.kind === "rejected-same-format") {
+        report.rejectedSameFormat.push(result.dropped)
+        if (result.reason) report.notes.push(result.reason)
+      }
+      if (result.kind === "near-miss") {
+        report.nearMisses.push({
+          path: result.path,
+          candidate: result.candidate,
+          similarity: result.similarity,
+        })
+        report.notes.push(result.reason)
+      }
+      if (result.kind === "demoted") {
+        report.demotedToCold.push(result.loser)
+        if (result.reason) report.notes.push(result.reason)
+      }
+      done += 1
+      onProgress?.({ done, total, path })
     }
     return report
   })
+
+/** Inbox-only mtime scan: pick up Finder drops without touching other rooms. */
+export const refreshInbox = (resolved: ResolvedSettings, cache: IndexCache) =>
+  syncIndex(resolved, cache, { refreshWorks: false, roots: [resolved.inboxPath] })
 
 export const saveMetadata = (
   resolved: ResolvedSettings,
