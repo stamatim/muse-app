@@ -11,6 +11,13 @@ import type { AudioTags, ProbeResult } from "./types.ts"
 
 const tags = new Map<string, AudioTags>()
 const covers = new Map<string, { mime: string; bytes: Uint8Array }>()
+let probeCalls = 0
+
+export const probeCallCount = (): number => probeCalls
+
+export const resetProbeCalls = (): void => {
+  probeCalls = 0
+}
 
 const pcmHash = (path: string): string => {
   const buf = readFileSync(path)
@@ -29,6 +36,7 @@ const fingerprintOf = (hash: string): number[] => {
 }
 
 const probePath = (path: string): ProbeResult => {
+  probeCalls += 1
   const buf = readFileSync(path)
   const unplayable = buf.toString("utf8").startsWith("not audio")
   const hash = unplayable ? "" : pcmHash(path)
@@ -94,4 +102,5 @@ export const writeUnplayable = (path: string): void => {
 export const resetFakeIdentity = (): void => {
   tags.clear()
   covers.clear()
+  probeCalls = 0
 }

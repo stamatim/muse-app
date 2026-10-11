@@ -16,6 +16,7 @@ import type {
   AppSettings,
   AudioTags,
   IdentityReport,
+  IndexSyncReport,
   MetadataInput,
   ProbeResult,
   ProbeSnapshot,
@@ -136,61 +137,164 @@ const matchWork = (
     return incoming.identityHint || incoming.pcmSha256 || null
   })
 
-export const rebuildIndex = (resolved: ResolvedSettings, cache: IndexCache) =>
+const signaturesMatch = (track: TrackRecord, info: { mtimeMs: number; size: number }): boolean =>
+  track.size === info.size && Math.abs(track.mtimeMs - info.mtimeMs) < 0.5
+
+const worksAsKnown = (works: readonly WorkRecord[]): { identity: string; probe: ProbeResult }[] =>
+  works
+    .filter((work) => work.fingerprint.length > 0 || work.pcmSha256)
+    .map((work) => ({
+      identity: work.identity,
+      probe: {
+        playable: true,
+        fingerprint: work.fingerprint,
+        identityHint: work.identity,
+        pcmSha256: work.pcmSha256,
+        format: "",
+        codec: "",
+        sampleRate: 0,
+        channels: 0,
+        bitsPerSample: 0,
+        durationSecs: 0,
+        tags: { hasCover: false },
+      },
+    }))
+
+const cacheAsKnown = (tracks: readonly TrackRecord[]): { identity: string; probe: ProbeResult }[] =>
+  tracks
+    .filter((track) => track.playable && (track.fingerprint.length > 0 || track.pcmSha256))
+    .map((track) => ({ identity: track.identity, probe: asProbe(track) }))
+
+const upsertProbed = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  path: string,
+  room: Room,
+  info: { mtimeMs: number; size: number },
+  known: { identity: string; probe: ProbeResult }[],
+) =>
   Effect.gen(function* () {
-    const fs = yield* MuseFs
     const identity = yield* IdentityEngine
+    const probe = yield* identity.probe(path)
+    const matched = yield* matchWork(probe, known, (a, b) => identity.sameWork(a, b))
+    const id = matched || probe.identityHint || probe.pcmSha256 || path
+    const work = yield* readWork(resolved, id)
+    if (!work.fingerprint.length && probe.fingerprint.length) {
+      work.fingerprint = probe.fingerprint
+      work.pcmSha256 = probe.pcmSha256
+      yield* writeWork(resolved, { ...work, identity: id })
+    }
+    const record = toTrack({
+      path,
+      identity: id,
+      probe,
+      room,
+      processed: work.processed,
+      keeper: room !== "cold",
+      work: { ...work, identity: id },
+      mtimeMs: info.mtimeMs,
+      size: info.size,
+    })
+    cache.upsert(record)
+    if (probe.playable) known.push({ identity: id, probe })
+    return record
+  })
+
+const refreshCachedWork = (resolved: ResolvedSettings, cache: IndexCache, cached: TrackRecord, room: Room) =>
+  Effect.gen(function* () {
+    const work = yield* readWork(resolved, cached.identity)
+    const next: TrackRecord = {
+      ...cached,
+      room,
+      processed: work.processed,
+      keeper: room !== "cold",
+      fields: work.fields,
+      receipt: work.acquired?.receipt ?? cached.receipt,
+      source: work.acquired?.kind ?? cached.source,
+    }
+    cache.upsert(next)
+    return next
+  })
+
+export type SyncIndexOptions = {
+  /** Re-decode every file. Used by the explicit Rebuild action. */
+  force?: boolean
+  /**
+   * Re-read `.muse/` YAML for files whose bytes have not changed.
+   * Default true so a vault open picks up hand-edits without decoding.
+   */
+  refreshWorks?: boolean
+}
+
+export type IndexSyncResult = IndexSyncReport & { tracks: TrackRecord[] }
+
+/**
+ * Open-path sync: keep the SQLite cache and only decode files that are new,
+ * missing, or whose mtime/size changed (NFR-103).
+ */
+export const syncIndex = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  options: SyncIndexOptions = {},
+) =>
+  Effect.gen(function* () {
+    const force = options.force === true
+    const refreshWorks = options.refreshWorks !== false
+    const fs = yield* MuseFs
     const files = yield* fs.walkAudio(scanRoots(resolved))
+    const onDisk = new Set(files)
+    const previous = cache.all()
+    let removed = 0
+    for (const track of previous) {
+      if (!onDisk.has(track.path)) {
+        cache.removePath(track.path)
+        removed += 1
+      }
+    }
+
+    const remaining = cache.all()
     const works = yield* listWorks(resolved)
-    cache.clear()
-    const known: { identity: string; probe: ProbeResult }[] = works
-      .filter((work) => work.fingerprint.length > 0 || work.pcmSha256)
-      .map((work) => ({
-        identity: work.identity,
-        probe: {
-          playable: true,
-          fingerprint: work.fingerprint,
-          identityHint: work.identity,
-          pcmSha256: work.pcmSha256,
-          format: "",
-          codec: "",
-          sampleRate: 0,
-          channels: 0,
-          bitsPerSample: 0,
-          durationSecs: 0,
-          tags: { hasCover: false },
-        },
-      }))
+    const known = force ? worksAsKnown(works) : [...cacheAsKnown(remaining), ...worksAsKnown(works)]
+
+    let added = 0
+    let updated = 0
+    let unchanged = 0
+    let probed = 0
+
     for (const path of files) {
       const room = roomForPath(resolved, path)
       if (!room) continue
       const info = yield* fs.stat(path)
-      const probe = yield* identity.probe(path)
-      const matched = yield* matchWork(probe, known, (a, b) => identity.sameWork(a, b))
-      const id = matched || probe.identityHint || probe.pcmSha256 || path
-      const work = yield* readWork(resolved, id)
-      if (!work.fingerprint.length && probe.fingerprint.length) {
-        work.fingerprint = probe.fingerprint
-        work.pcmSha256 = probe.pcmSha256
-        yield* writeWork(resolved, { ...work, identity: id })
+      const cached = cache.byPath(path)
+      if (!force && cached && signaturesMatch(cached, info)) {
+        if (refreshWorks) yield* refreshCachedWork(resolved, cache, cached, room)
+        else if (cached.room !== room) cache.upsert({ ...cached, room, keeper: room !== "cold" })
+        unchanged += 1
+        continue
       }
-      const record = toTrack({
-        path,
-        identity: id,
-        probe,
-        room,
-        processed: work.processed,
-        keeper: room !== "cold",
-        work: { ...work, identity: id },
-        mtimeMs: info.mtimeMs,
-        size: info.size,
-      })
-      cache.upsert(record)
-      if (probe.playable) {
-        known.push({ identity: id, probe })
-      }
+      yield* upsertProbed(resolved, cache, path, room, info, known)
+      probed += 1
+      if (cached) updated += 1
+      else added += 1
     }
-    return cache.all()
+
+    return {
+      mode: force ? ("rebuild" as const) : ("incremental" as const),
+      added,
+      updated,
+      removed,
+      unchanged,
+      probed,
+      tracks: cache.all(),
+    } satisfies IndexSyncResult
+  })
+
+/** Full rebuild: drop the cache and re-decode every audio file on disk. */
+export const rebuildIndex = (resolved: ResolvedSettings, cache: IndexCache) =>
+  Effect.gen(function* () {
+    cache.clear()
+    const result = yield* syncIndex(resolved, cache, { force: true, refreshWorks: false })
+    return result.tracks
   })
 
 const moveIntoRoom = (

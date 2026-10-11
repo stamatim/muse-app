@@ -127,6 +127,16 @@ export type IdentityReport = {
   demotedToCold: string[]
 }
 
+/** Result of an incremental cache sync or an explicit full rebuild. */
+export type IndexSyncReport = {
+  mode: "incremental" | "rebuild"
+  added: number
+  updated: number
+  removed: number
+  unchanged: number
+  probed: number
+}
+
 export const AUDIO_EXTENSIONS = new Set([
   "wav",
   "aiff",
