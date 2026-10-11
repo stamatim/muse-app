@@ -1,5 +1,21 @@
 export type Room = "inbox" | "collection" | "dj" | "cold"
 
+export type TrackSort =
+  | "artist"
+  | "title"
+  | "album"
+  | "duration"
+  | "format"
+  | "sampleRate"
+  | "source"
+  | "path"
+
+export type TrackQuery = {
+  search?: string
+  sortBy?: TrackSort
+  sortDir?: "asc" | "desc"
+}
+
 export type RoomView = Room | "settings"
 
 export type AudioTags = {
