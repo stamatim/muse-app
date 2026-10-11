@@ -4,6 +4,7 @@ import { Icon } from "./icon.tsx"
 
 export function IconButton({
   name,
+  label,
   onClick,
   size = 28,
   iconSize = 14,
@@ -11,6 +12,8 @@ export function IconButton({
   disabled,
 }: {
   name: IconName
+  /** Accessible name. gpuix has no ARIA tree; also the automation testId. */
+  label: string
   onClick?: () => void
   size?: number
   iconSize?: number
@@ -21,6 +24,7 @@ export function IconButton({
   const iconColor = tone === "accent" ? color.onAccent : color.secondary
   return (
     <div
+      testId={label}
       onClick={disabled ? undefined : onClick}
       style={{
         width: size,

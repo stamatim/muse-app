@@ -18,6 +18,10 @@ export const ICONS = {
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#000" stroke="none"><path d="M4 6l9 6-9 6zM18 6h2v12h-2z"/></svg>',
   volume:
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2"><path d="M4 10h4l5-4v12l-5-4H4z"/><path d="M16 9.5a3.5 3.5 0 010 5M18.5 7a7 7 0 010 10"/></svg>',
+  chevronLeft:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg>',
+  chevronRight:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>',
 } as const
 
 export type IconName = keyof typeof ICONS

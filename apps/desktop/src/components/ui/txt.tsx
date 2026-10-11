@@ -12,12 +12,14 @@ export function Txt({
   tone = "text",
   size = "body",
   weight = "regular",
+  truncate = false,
   style,
 }: {
   children: ReactNode
   tone?: Tone
   size?: TypeSize
   weight?: TypeWeight
+  truncate?: boolean
   style?: StyleDesc
 }) {
   return (
@@ -27,6 +29,9 @@ export function Txt({
         fontSize: type.size[size],
         fontFamily: type.family,
         fontWeight: type.weight[weight],
+        ...(truncate
+          ? { minWidth: 0, whiteSpace: "nowrap", textOverflow: "ellipsis" }
+          : {}),
         ...style,
       }}
     >
