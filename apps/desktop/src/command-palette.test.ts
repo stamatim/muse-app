@@ -20,6 +20,7 @@ const ctx = (over: Partial<PaletteContext> = {}): PaletteContext => ({
   inboxCount: 2,
   selectedCount: 1,
   selectedPlayable: true,
+  canQueue: true,
   canProcess: true,
   canDjOn: true,
   canDjOff: false,
@@ -66,6 +67,21 @@ describe("command palette", () => {
     expect(interpretPaletteKey("enter")).toEqual({ type: "run" })
     expect(interpretPaletteKey("escape")).toEqual({ type: "dismiss" })
     expect(interpretPaletteKey("k")).toBeNull()
+  })
+
+  test("queue commands sit in Playback and Track", () => {
+    const commands = buildPaletteCommands(ctx())
+    const ids = commands.map((item) => item.id)
+    expect(ids).toContain("queue-next")
+    expect(ids).toContain("queue-prev")
+    expect(ids).toContain("queue-shuffle")
+    expect(ids).toContain("queue-repeat")
+    expect(ids).toContain("queue-clear")
+    expect(ids).toContain("track-play-next")
+    expect(ids).toContain("track-add-queue")
+    expect(filterCommands(buildPaletteCommands(ctx({ canQueue: false })), "").some((item) => item.id === "track-play-next")).toBe(
+      false,
+    )
   })
 
   test("empty catalog still type-checks as commands", () => {

@@ -7,6 +7,16 @@ export const playPath = (path: string) => {
   player.play()
 }
 
+/** Load and play. False when the engine rejects the file. */
+export const tryPlayPath = (path: string): boolean => {
+  try {
+    playPath(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export const togglePlayback = (path?: string | null) => {
   const snap = player.snapshot()
   if (path && snap.path !== path) {

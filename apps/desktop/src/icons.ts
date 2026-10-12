@@ -35,6 +35,12 @@ export const ICONS = {
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#000" stroke="none"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>',
   close:
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  shuffle:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2"><path d="M4 7h4l10 10h2M16 7h4M18 5v4M4 17h4l3-3"/></svg>',
+  repeat:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2"><path d="M7 7h9V4l4 4-4 4V9H7a3 3 0 000 6h3"/><path d="M17 17H8v3l-4-4 4-4v3h9a3 3 0 000-6h-3"/></svg>',
+  repeatOne:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2"><path d="M7 7h9V4l4 4-4 4V9H7a3 3 0 000 6h3"/><path d="M17 17H8v3l-4-4 4-4v3h9a3 3 0 000-6h-3"/><path d="M12 11v6M12 11h-1"/></svg>',
 } as const
 
 export type IconName = keyof typeof ICONS

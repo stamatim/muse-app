@@ -2,6 +2,8 @@ import type { Room, TrackRecord } from "@muse/domain"
 
 export type TrackActionId =
   | "play"
+  | "play-next"
+  | "add-queue"
   | "reveal"
   | "copy-path"
   | "identify"
@@ -27,6 +29,8 @@ export const actionsForTracks = (tracks: readonly TrackRecord[]): TrackAction[] 
   const first = tracks[0]!
   return [
     { id: "play", label: "Play", enabled: one && first.playable },
+    { id: "play-next", label: one ? "Play next" : "Play next", enabled: any(tracks, (track) => track.playable) },
+    { id: "add-queue", label: one ? "Add to queue" : "Add to queue", enabled: any(tracks, (track) => track.playable) },
     { id: "reveal", label: "Reveal in Finder", enabled: one },
     { id: "copy-path", label: "Copy path", enabled: one },
     { id: "identify", label: one ? "Identify" : "Identify selected", enabled: true },

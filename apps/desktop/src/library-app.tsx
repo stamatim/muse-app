@@ -103,8 +103,30 @@ import {
   SIDEBAR_MAX,
   SIDEBAR_MIN,
 } from "./pane-resize.ts"
+import {
+  advanceQueue,
+  clearQueued,
+  cycleRepeat,
+  dropQueuePath,
+  emptyQueue,
+  jumpQueued,
+  moveQueued,
+  playFromList,
+  pruneQueue,
+  queueAdd,
+  queuePlayNext,
+  removeQueued,
+  restoreQueue,
+  retargetQueue,
+  retreatQueue,
+  setShuffle,
+  snapshotQueue,
+  upcoming,
+  type PlayQueue,
+  type QueueStep,
+} from "./play-queue.ts"
 import { PlayerBar } from "./player-bar.tsx"
-import { player, retargetPlayback, stopIfPlaying, togglePlayback } from "./player-runtime.ts"
+import { player, retargetPlayback, stopIfPlaying, togglePlayback, tryPlayPath } from "./player-runtime.ts"
 import { formatProgress, inboxRefreshNote, INBOX_REFRESH_MS, nextStatusAfterRefresh } from "./job-status.ts"
 import { loadAppSettings, MuseSession, openSession, saveAppSettings } from "./runtime.ts"
 import { color, measure, radius, space, stroke, TITLEBAR_CLEARANCE } from "./theme.ts"
@@ -159,6 +181,8 @@ export function MuseApp() {
   const [listStart, setListStart] = useState(0)
   const [nowPlaying, setNowPlaying] = useState<string | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [queue, setQueue] = useState<PlayQueue>(() => emptyQueue())
+  const [queueReady, setQueueReady] = useState(false)
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const [sidebarWidth, setSidebarWidth] = useState<number>(measure.sidebar)
   const [inspectorWidth, setInspectorWidth] = useState<number>(measure.inspector)
@@ -213,12 +237,24 @@ export function MuseApp() {
   }, [downloadPhase])
 
   useEffect(() => {
+    if (!queueReady) return
+    void persistSettings({ ...settingsRef.current, queue: snapshotQueue(queue) })
+  }, [queue, queueReady])
+
+  useEffect(() => {
+    if (!session || !queueReady) return
+    setQueue((current) => pruneQueue(current, (path) => Boolean(session.cache.byPath(path)?.playable)))
+  }, [session, tick, queueReady])
+
+  useEffect(() => {
     void (async () => {
       const loaded = await loadAppSettings()
       setSettings(loaded)
       setInspectorOpen(loaded.inspectorOpen !== false)
       setSidebarWidth(resolveSidebarWidth(loaded.sidebarWidth))
       setInspectorWidth(resolveInspectorWidth(loaded.inspectorWidth))
+      setQueue(restoreQueue(loaded.queue, () => true))
+      setQueueReady(true)
       if (loaded.vaultPath) {
         try {
           const opened = await openSession(loaded)
@@ -375,6 +411,7 @@ export function MuseApp() {
           ok += 1
           if (typeof dest === "string") {
             retargetPlayback(path, dest)
+            setQueue((current) => retargetQueue(current, path, dest))
             if (undo?.kind === "relocate" && previousRoom) relocated.push({ path: dest, room: previousRoom })
           }
         } catch {
@@ -401,6 +438,41 @@ export function MuseApp() {
   const persistSettings = async (next: AppSettings) => {
     setSettings(next)
     await saveAppSettings(next)
+  }
+
+  const isPlayable = (path: string) => Boolean(session?.cache.byPath(path)?.playable)
+
+  const playableList = () => tracks.filter((track) => track.playable).map((track) => track.path)
+
+  const applyStep = (step: QueueStep) => {
+    let current = step
+    for (let i = 0; i < 24; i += 1) {
+      if (!current.play) {
+        setQueue(current.queue)
+        return
+      }
+      if (tryPlayPath(current.play)) {
+        setQueue(current.queue)
+        return
+      }
+      const failed = current.play
+      current = advanceQueue(
+        dropQueuePath(current.queue, failed),
+        (path) => path !== failed && isPlayable(path),
+      )
+    }
+    setQueue(current.queue)
+  }
+
+  const startFromList = (path: string) => {
+    const next = playFromList(queue, path, playableList())
+    if (tryPlayPath(path)) setQueue(next)
+    else applyStep(advanceQueue(dropQueuePath(next, path), isPlayable))
+  }
+
+  const toggleOrStart = (path?: string | null) => {
+    if (path && player.snapshot().path !== path) startFromList(path)
+    else togglePlayback(path)
   }
 
   const setInspector = (open: boolean) => {
@@ -527,6 +599,7 @@ export function MuseApp() {
       await session.rebuild()
     }
     retargetPlayback(selected.path, next)
+    setQueue((current) => retargetQueue(current, selected.path, next))
     setCoverPath("")
     applySelection({ anchor: next, focus: next, paths: selection.paths.map((path) => (path === selected.path ? next : path)) })
     notify({ kind: "success", title: "Tags saved" })
@@ -534,21 +607,26 @@ export function MuseApp() {
 
   const performTrash = async (paths: string[]) => {
     if (!session) return
+    const lostCurrent = Boolean(queue.current && paths.includes(queue.current))
     await act("Moving to Trash", async () => {
       let ok = 0
       let fail = 0
       const restored: { original: string; trashed: string }[] = []
+      let nextQueue = queue
       for (const path of paths) {
         try {
           const result = await session.deleteUnplayable(path, { confirmed: true })
           if (!result.trashed || !result.trashedPath) continue
           stopIfPlaying(path)
+          nextQueue = dropQueuePath(nextQueue, path)
           restored.push({ original: path, trashed: result.trashedPath })
           ok += 1
         } catch {
           fail += 1
         }
       }
+      if (lostCurrent) applyStep(advanceQueue(nextQueue, isPlayable))
+      else setQueue(nextQueue)
       undoRestore.current = restored
       applySelection(emptySelection())
       const title = summarizeBulk("Moved to Trash", ok, fail)
@@ -568,7 +646,18 @@ export function MuseApp() {
       .filter((track): track is TrackRecord => Boolean(track))
     if (id === "play") {
       const track = tracks[0]
-      if (track?.playable) togglePlayback(track.path)
+      if (track?.playable) toggleOrStart(track.path)
+      return
+    }
+    if (id === "play-next") {
+      const paths = tracks.filter((track) => track.playable).map((track) => track.path)
+      const next = queuePlayNext(queue, paths)
+      setQueue(next)
+      if (!queue.current && next.current) applyStep({ queue: next, play: next.current, ended: false })
+      return
+    }
+    if (id === "add-queue") {
+      setQueue(queueAdd(queue, tracks.filter((track) => track.playable).map((track) => track.path)))
       return
     }
     if (id === "reveal") {
@@ -638,6 +727,7 @@ export function MuseApp() {
         for (const item of items) {
           const restored = await session.restoreFromTrash(item.original, item.trashed)
           retargetPlayback(item.original, restored.path)
+          setQueue((current) => retargetQueue(current, item.original, restored.path))
         }
         notify({ kind: "success", title: items.length === 1 ? "Restored from Trash" : `Restored ${items.length} files` })
         return "Restored"
@@ -650,6 +740,7 @@ export function MuseApp() {
         for (const item of items) {
           const dest = await session.relocateToRoom(item.path, item.room)
           retargetPlayback(item.path, dest)
+          setQueue((current) => retargetQueue(current, item.path, dest))
         }
         notify({ kind: "success", title: "Move undone" })
         return "Undone"
@@ -702,7 +793,7 @@ export function MuseApp() {
       return
     }
     if (id === "play-toggle") {
-      togglePlayback(selected?.playable ? selected.path : nowPlaying)
+      toggleOrStart(selected?.playable ? selected.path : nowPlaying)
       return
     }
     if (id === "toggle-inspector") {
@@ -713,8 +804,30 @@ export function MuseApp() {
       setNowPlayingOpen((open) => !open)
       return
     }
+    if (id === "queue-next") {
+      applyStep(advanceQueue(queue, isPlayable))
+      return
+    }
+    if (id === "queue-prev") {
+      applyStep(retreatQueue(queue, isPlayable))
+      return
+    }
+    if (id === "queue-shuffle") {
+      setQueue(setShuffle(queue, !queue.shuffle))
+      return
+    }
+    if (id === "queue-repeat") {
+      setQueue(cycleRepeat(queue))
+      return
+    }
+    if (id === "queue-clear") {
+      setQueue(clearQueued(queue))
+      return
+    }
     const trackIds: Record<string, TrackActionId> = {
       "track-play": "play",
+      "track-play-next": "play-next",
+      "track-add-queue": "add-queue",
       "track-reveal": "reveal",
       "track-copy": "copy-path",
       "track-identify": "identify",
@@ -763,9 +876,13 @@ export function MuseApp() {
         } else if (paletteOpen) {
           return
         } else if (command.type === "play-pause") {
-          togglePlayback(selected?.playable ? selected.path : nowPlaying)
+          toggleOrStart(selected?.playable ? selected.path : nowPlaying)
         } else if (command.type === "play-selected") {
-          if (selected?.playable) togglePlayback(selected.path)
+          if (selected?.playable) toggleOrStart(selected.path)
+        } else if (command.type === "queue-prev") {
+          applyStep(retreatQueue(queue, isPlayable))
+        } else if (command.type === "queue-next") {
+          applyStep(advanceQueue(queue, isPlayable))
         } else if (command.type === "seek") {
           const snap = player.snapshot()
           player.seek(seekTarget(snap.positionSecs, snap.durationSecs || 0, command.delta))
@@ -1074,6 +1191,8 @@ export function MuseApp() {
                 canDjOff={selectedTracks.some((track) => track.room === "dj")}
                 canCold={selectedTracks.some((track) => track.room !== "cold")}
                 onIdentify={() => void performAction("identify", selection.paths)}
+                onPlayNext={() => void performAction("play-next", selection.paths)}
+                onAddQueue={() => void performAction("add-queue", selection.paths)}
                 onProcess={() => void performAction("process", selection.paths)}
                 onDjOn={() => void performAction("dj-on", selection.paths)}
                 onDjOff={() => void performAction("dj-off", selection.paths)}
@@ -1122,7 +1241,7 @@ export function MuseApp() {
                           clickSelect(orderedPaths, selection, track.path, clickModsFromEvent(event)),
                         )
                       }}
-                      onPlay={() => track.playable && togglePlayback(track.path)}
+                      onPlay={() => track.playable && toggleOrStart(track.path)}
                       onMenu={(x, y) => {
                         const next = clickSelect(orderedPaths, selection, track.path, { toggle: false, range: false })
                         applySelectionGuarded(next)
@@ -1155,7 +1274,7 @@ export function MuseApp() {
               setCoverPath={setCoverPath}
               busy={busy}
               playing={selected?.path === nowPlaying && isPlaying}
-              onPlay={() => selected?.playable && togglePlayback(selected.path)}
+              onPlay={() => selected?.playable && toggleOrStart(selected.path)}
               coverHint={coverHint}
               dirtyAsk={dirtyAsk}
               onBrowseCover={async () => {
@@ -1213,6 +1332,9 @@ export function MuseApp() {
             coverSrc={coverFor(nowPlaying)}
             coverLoading={coverPending(nowPlaying)}
             expanded={nowPlayingOpen}
+            upcoming={upcoming(queue)}
+            shuffle={queue.shuffle}
+            repeat={queue.repeat}
             onToggleExpand={() => setNowPlayingOpen((open) => !open)}
             onReveal={() => {
               if (!nowPlaying) return
@@ -1224,10 +1346,19 @@ export function MuseApp() {
                 ),
               )
             }}
+            onPrev={() => applyStep(retreatQueue(queue, isPlayable))}
+            onNext={() => applyStep(advanceQueue(queue, isPlayable))}
+            onShuffle={() => setQueue(setShuffle(queue, !queue.shuffle))}
+            onRepeat={() => setQueue(cycleRepeat(queue))}
+            onQueueMove={(index, delta) => setQueue(moveQueued(queue, index, delta))}
+            onQueueRemove={(index) => setQueue(removeQueued(queue, index))}
+            onQueueClear={() => setQueue(clearQueued(queue))}
+            onQueueJump={(index) => applyStep(jumpQueued(queue, index))}
             onPlayingPath={(path, playing) => {
               setNowPlaying(path)
               setIsPlaying(playing)
             }}
+            onTrackEnded={() => applyStep(advanceQueue(queue, isPlayable))}
             onScrubDrag={(move, finish) => {
               scrubMove.current = move
               scrubEnd.current = finish
@@ -1277,6 +1408,7 @@ export function MuseApp() {
             inboxCount: counts.inbox,
             selectedCount: selection.paths.length,
             selectedPlayable: Boolean(selected?.playable),
+            canQueue: selectedTracks.some((track) => track.playable),
             canProcess: selectedTracks.some((track) => track.playable && !track.processed && track.room === "inbox"),
             canDjOn: selectedTracks.some((track) => track.processed && track.room !== "dj"),
             canDjOff: selectedTracks.some((track) => track.room === "dj"),

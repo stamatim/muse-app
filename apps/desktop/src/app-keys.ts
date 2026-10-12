@@ -18,6 +18,8 @@ export type AppKey =
   | { type: "select-all" }
   | { type: "dismiss" }
   | { type: "command-palette" }
+  | { type: "queue-prev" }
+  | { type: "queue-next" }
 
 const normalizeKey = (key: string): string => key.toLowerCase()
 
@@ -34,6 +36,8 @@ export const interpretKey = (
 
   if (chord && (k === "i" || k === "\\" || k === "]")) return { type: "toggle-inspector" }
   if (chord && k === "k") return { type: "command-palette" }
+  if (chord && k === "left") return { type: "queue-prev" }
+  if (chord && k === "right") return { type: "queue-next" }
   if (k === "escape") return { type: "dismiss" }
   if (typing) return null
   if (k === "space" || k === " ") return { type: "play-pause" }

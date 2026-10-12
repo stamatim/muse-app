@@ -2,16 +2,17 @@ import { useGpuix, type PublicInstance } from "@gpuix/react"
 import { useEffect, useRef, useState } from "react"
 import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
-import { SEEK_STEP_SECS } from "./app-keys.ts"
 import { setChromeFocused } from "./chrome-focus.ts"
 import { BarVisualizer } from "./components/ui/bar-visualizer.tsx"
 import { Button } from "./components/ui/button.tsx"
 import { CoverArt } from "./components/ui/cover-art.tsx"
+import { QueuePanel } from "./components/ui/queue-panel.tsx"
 import { focusBorder } from "./focus-style.ts"
 import { Icon } from "./components/ui/icon.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
 import { SeekBar } from "./components/ui/seek-bar.tsx"
 import { Txt } from "./components/ui/txt.tsx"
+import { repeatLabel, trackEnded, type RepeatMode } from "./play-queue.ts"
 import { player, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
 import { paintedTrackBounds, ratioFromPointer } from "./scrubber.ts"
 import { color, measure, radius, space, stroke } from "./theme.ts"
@@ -25,28 +26,57 @@ export function PlayerBar({
   coverSrc,
   coverLoading,
   expanded,
+  upcoming,
+  shuffle,
+  repeat,
   onToggleExpand,
   onReveal,
+  onPrev,
+  onNext,
+  onShuffle,
+  onRepeat,
+  onQueueMove,
+  onQueueRemove,
+  onQueueClear,
+  onQueueJump,
   onPlayingPath,
+  onTrackEnded,
   onScrubDrag,
 }: {
   tracks: TrackRecord[]
   coverSrc?: string | null
   coverLoading?: boolean
   expanded?: boolean
+  upcoming?: string[]
+  shuffle?: boolean
+  repeat?: RepeatMode
   onToggleExpand?: () => void
   onReveal?: () => void
+  onPrev?: () => void
+  onNext?: () => void
+  onShuffle?: () => void
+  onRepeat?: () => void
+  onQueueMove?: (index: number, delta: number) => void
+  onQueueRemove?: (index: number) => void
+  onQueueClear?: () => void
+  onQueueJump?: (index: number) => void
   onPlayingPath?: (path: string | null, playing: boolean) => void
+  onTrackEnded?: (path: string) => void
   onScrubDrag?: (handler: ((x: number) => void) | null, finish: (() => void) | null) => void
 }) {
   const [snap, setSnap] = useState<JsPlayerSnapshot>(() => player.snapshot())
   const [nowMs, setNowMs] = useState(() => Date.now())
   const onPlayingPathRef = useRef(onPlayingPath)
+  const onTrackEndedRef = useRef(onTrackEnded)
+  const prevSnap = useRef(snap)
   onPlayingPathRef.current = onPlayingPath
+  onTrackEndedRef.current = onTrackEnded
 
   useEffect(() => {
     const id = setInterval(() => {
       const next = player.snapshot()
+      if (trackEnded(prevSnap.current, next) && next.path) onTrackEndedRef.current?.(next.path)
+      prevSnap.current = next
       setSnap(next)
       setNowMs(Date.now())
       onPlayingPathRef.current?.(next.path ?? null, next.playing)
@@ -77,7 +107,7 @@ export function PlayerBar({
         gap: space[2],
       }}
     >
-      {expanded && loaded ? (
+      {expanded && (loaded || (upcoming?.length ?? 0) > 0) ? (
         <div
           testId="now-playing"
           style={{
@@ -91,37 +121,47 @@ export function PlayerBar({
             borderWidth: stroke.hairline,
             borderColor: color.border,
             display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
+            flexDirection: "column",
             gap: space[4],
           }}
         >
-          <CoverArt src={coverSrc} loading={coverLoading} size={measure.cover} radius={radius.md} />
-          <div style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: space[2] }}>
-            <Txt size="title" weight="semibold" truncate>
-              {title}
-            </Txt>
-            <Txt tone="tertiary" size="caption" truncate>
-              {artist}
-              {silent ? " · silent output" : ""}
-            </Txt>
-            <BarVisualizer
-              testId="now-playing-visualizer"
-              spectrum={spectrum}
-              playing={snap.playing}
-              loaded={loaded}
-              nowMs={nowMs}
-              width={measure.visualizer}
-              height={48}
-            />
-            {onReveal ? (
-              <div style={{ alignSelf: "flex-start" }}>
-                <Button size="sm" variant="outline" onClick={onReveal}>
-                  Reveal in Finder
-                </Button>
-              </div>
-            ) : null}
+          <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[4] }}>
+            <CoverArt src={coverSrc} loading={coverLoading} size={measure.cover} radius={radius.md} />
+            <div style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: space[2] }}>
+              <Txt size="title" weight="semibold" truncate>
+                {title}
+              </Txt>
+              <Txt tone="tertiary" size="caption" truncate>
+                {artist}
+                {silent ? " · silent output" : ""}
+              </Txt>
+              <BarVisualizer
+                testId="now-playing-visualizer"
+                spectrum={spectrum}
+                playing={snap.playing}
+                loaded={loaded}
+                nowMs={nowMs}
+                width={measure.visualizer}
+                height={48}
+              />
+              {onReveal ? (
+                <div style={{ alignSelf: "flex-start" }}>
+                  <Button size="sm" variant="outline" onClick={onReveal}>
+                    Reveal in Finder
+                  </Button>
+                </div>
+              ) : null}
+            </div>
           </div>
+          <QueuePanel
+            now={track}
+            upcoming={upcoming ?? []}
+            lookup={(path) => tracks.find((entry) => entry.path === path) ?? null}
+            onPlayIndex={onQueueJump}
+            onMove={(index, delta) => onQueueMove?.(index, delta)}
+            onRemove={(index) => onQueueRemove?.(index)}
+            onClear={() => onQueueClear?.()}
+          />
         </div>
       ) : null}
 
@@ -187,9 +227,9 @@ export function PlayerBar({
         >
           <IconButton
             name="skipBack"
-            label="Back 10 seconds"
-            disabled={!loaded}
-            onClick={() => player.seek(Math.max(0, snap.positionSecs - SEEK_STEP_SECS))}
+            label="Previous"
+            disabled={!loaded && !(upcoming?.length ?? 0)}
+            onClick={onPrev}
           />
           <IconButton
             name={snap.playing ? "pause" : "play"}
@@ -201,9 +241,9 @@ export function PlayerBar({
           />
           <IconButton
             name="skipForward"
-            label="Forward 10 seconds"
-            disabled={!loaded}
-            onClick={() => player.seek(Math.min(duration, snap.positionSecs + SEEK_STEP_SECS))}
+            label="Next"
+            disabled={!loaded && !(upcoming?.length ?? 0)}
+            onClick={onNext}
           />
         </div>
 
@@ -228,10 +268,24 @@ export function PlayerBar({
           <Icon name="volume" color={color.tertiary} size={VOLUME_ICON} />
           <VolumeScrub value={snap.volume} onSeek={(ratio) => player.setVolume(ratio)} />
           <IconButton
+            name="shuffle"
+            label={shuffle ? "Shuffle on" : "Shuffle off"}
+            size="sm"
+            tone={shuffle ? "active" : "ghost"}
+            onClick={onShuffle}
+          />
+          <IconButton
+            name={repeat === "one" ? "repeatOne" : "repeat"}
+            label={repeatLabel(repeat ?? "off")}
+            size="sm"
+            tone={repeat && repeat !== "off" ? "active" : "ghost"}
+            onClick={onRepeat}
+          />
+          <IconButton
             name={expanded ? "chevronDown" : "chevronUp"}
             label={expanded ? "Hide now playing" : "Show now playing"}
             size="sm"
-            disabled={!loaded}
+            disabled={!loaded && !(upcoming?.length ?? 0)}
             onClick={onToggleExpand}
           />
         </div>

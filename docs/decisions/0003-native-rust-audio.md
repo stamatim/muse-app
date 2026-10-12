@@ -15,3 +15,4 @@ Hi-fi playback is a first-slice requirement. JS audio is worse for fidelity, lat
 - Audio buffers and FFT/waveform data stay out of the JS heap (NFR-202).
 - The macOS audio backend must sit behind a layer a Linux build can replace (NFR-502).
 - What "hi-fi" requires in detail is open (OQ-701).
+- The engine loads one file at a time (FR-704). A play queue (FR-705) advances by loading the next path immediately; there is no second decoder for gapless preload.
