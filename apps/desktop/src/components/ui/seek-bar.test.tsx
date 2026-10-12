@@ -10,12 +10,7 @@ const flushReact = async () => {
 
 describe("seek bar painted bounds", () => {
   test("pointer x maps from the track's painted box across sidebar and inspector layouts", async () => {
-    let testing: typeof import("@gpuix/react/testing")
-    try {
-      testing = await import("@gpuix/react/testing")
-    } catch {
-      return
-    }
+    const testing = await import("@gpuix/react/testing")
     if (!testing.hasNativeTestRenderer) return
     const { createTestRoot } = testing
 
@@ -114,7 +109,7 @@ describe("seek bar painted bounds", () => {
     const { createTestRoot } = testing
     const root = createTestRoot({ width: 720, height: 120 })
     root.render(
-      <div style={{ width: 720, height: 120, backgroundColor: "#0A0A0A", paddingLeft: 24, paddingRight: 24, display: "flex", alignItems: "center" }}>
+      <div style={{ width: 720, height: 120, backgroundColor: color.canvas, paddingLeft: 24, paddingRight: 24, display: "flex", alignItems: "center" }}>
         <SeekBar progress={0.25} duration={80} positionSecs={20} disabled={false} onSeek={() => undefined} />
       </div>,
     )

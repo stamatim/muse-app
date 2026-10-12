@@ -36,7 +36,8 @@ export function SeekBar({
   const [hover, setHover] = useState<number | null>(null)
   const [drag, setDrag] = useState<number | null>(null)
 
-  const readBounds = () => paintedTrackBounds(renderer, trackRef.current?.id)
+  const readBounds = () =>
+    paintedTrackBounds(renderer as { getElementBounds?: (id: number) => number[] | null }, trackRef.current?.id)
 
   const ratioAt = (x: number | undefined): number | null => {
     if (x == null || !Number.isFinite(x)) return null
@@ -171,29 +172,37 @@ export function SeekBar({
             height: measure.seek,
             borderRadius: radius.full,
             backgroundColor: color.overlayStrong,
-            position: "relative",
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "stretch",
             overflow: "hidden",
             pointerEvents: "none",
           }}
         >
           <div
             style={{
-              width: `${shown * 100}%`,
-              height: "100%",
+              flexGrow: shown,
+              flexShrink: 0,
+              flexBasis: 0,
+              height: measure.seek,
               backgroundColor: color.accent,
-              borderRadius: radius.full,
             }}
           />
           <div
             testId="seek-playhead"
             style={{
-              position: "absolute",
-              top: 0,
-              left: `${shown * 100}%`,
               width: 2,
-              height: "100%",
-              marginLeft: -1,
+              height: measure.seek,
+              flexShrink: 0,
               backgroundColor: color.white,
+            }}
+          />
+          <div
+            style={{
+              flexGrow: 1 - shown,
+              flexShrink: 0,
+              flexBasis: 0,
+              height: measure.seek,
             }}
           />
         </div>
