@@ -1,0 +1,223 @@
+import { useGpuix, type PublicInstance } from "@gpuix/react"
+import { useEffect, useRef, useState } from "react"
+
+import { formatTime } from "../../player-runtime.ts"
+import {
+  beginDrag,
+  endDrag,
+  moveDrag,
+  paintedTrackBounds,
+  ratioFromPointer,
+  tooltipLeft,
+  type DragState,
+} from "../../scrubber.ts"
+import { color, measure, radius, space, stroke, type } from "../../theme.ts"
+
+const TOOLTIP_WIDTH = 52
+
+export function SeekBar({
+  progress,
+  duration,
+  positionSecs,
+  disabled,
+  onSeek,
+  onScrubDrag,
+}: {
+  progress: number
+  duration: number
+  positionSecs: number
+  disabled: boolean
+  onSeek: (ratio: number) => void
+  onScrubDrag?: (handler: ((x: number) => void) | null, finish: (() => void) | null) => void
+}) {
+  const { renderer } = useGpuix()
+  const trackRef = useRef<PublicInstance>(null)
+  const dragRef = useRef<DragState>({ phase: "idle", ratio: null, lastSeekAt: 0 })
+  const [hover, setHover] = useState<number | null>(null)
+  const [drag, setDrag] = useState<number | null>(null)
+
+  const readBounds = () =>
+    paintedTrackBounds(renderer as { getElementBounds?: (id: number) => number[] | null }, trackRef.current?.id)
+
+  const ratioAt = (x: number | undefined): number | null => {
+    if (x == null || !Number.isFinite(x)) return null
+    const bounds = readBounds()
+    if (!bounds) return null
+    return ratioFromPointer(x, bounds)
+  }
+
+  const shown = drag ?? progress
+  const tip = drag ?? hover
+  const bounds = readBounds()
+
+  const finish = () => {
+    const ended = endDrag(dragRef.current)
+    dragRef.current = { phase: "idle", ratio: null, lastSeekAt: 0 }
+    if (ended.seek && ended.ratio != null) onSeek(ended.ratio)
+    setDrag(null)
+    setHover(null)
+    onScrubDrag?.(null, null)
+  }
+
+  const applyPointer = (x: number, live: boolean) => {
+    const next = ratioAt(x)
+    if (next == null) return
+    setHover(next)
+    if (!live) return
+    const moved = moveDrag(dragRef.current, next, Date.now())
+    dragRef.current = moved.state
+    setDrag(next)
+    if (moved.seek) onSeek(next)
+  }
+
+  useEffect(() => () => onScrubDrag?.(null, null), [onScrubDrag])
+
+  return (
+    <div
+      tabIndex={0}
+      testId="seek-scrubber"
+      onKeyDown={(event) => {
+        if (disabled || duration <= 0) return
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (key === "left") onSeek(Math.max(0, (positionSecs - 5) / duration))
+        else if (key === "right") onSeek(Math.min(1, (positionSecs + 5) / duration))
+        else if (key === "home") onSeek(0)
+        else if (key === "end") onSeek(1)
+      }}
+      style={{
+        flexGrow: 1,
+        minWidth: 0,
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: space[2],
+      }}
+    >
+      <text
+        style={{
+          width: 40,
+          flexShrink: 0,
+          color: color.tertiary,
+          fontSize: type.size.micro,
+          fontFamily: type.family,
+        }}
+      >
+        {formatTime(drag != null ? shown * duration : positionSecs)}
+      </text>
+      <div
+        ref={trackRef}
+        testId="seek-track"
+        onMouseDown={(event) => {
+          if (disabled) return
+          const next = ratioAt(event.x)
+          if (next == null) return
+          dragRef.current = beginDrag(next, Date.now())
+          setDrag(next)
+          setHover(next)
+          onSeek(next)
+          onScrubDrag?.((x) => applyPointer(x, true), finish)
+        }}
+        onMouseMove={(event) => {
+          if (disabled || event.x == null) return
+          if (dragRef.current.phase === "idle") setHover(ratioAt(event.x))
+        }}
+        onMouseLeave={() => {
+          if (dragRef.current.phase === "idle") setHover(null)
+        }}
+        onMouseUp={finish}
+        style={{
+          flexGrow: 1,
+          minWidth: 0,
+          height: measure.waveformHit,
+          position: "relative",
+          display: "flex",
+          alignItems: "center",
+          cursor: "default",
+        }}
+      >
+        {tip != null && !disabled ? (
+          <div
+            testId="seek-tooltip"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: tooltipLeft(tip, bounds?.width ?? 0, TOOLTIP_WIDTH),
+              width: TOOLTIP_WIDTH,
+              height: 18,
+              borderRadius: radius.md,
+              backgroundColor: color.raised,
+              borderWidth: stroke.hairline,
+              borderColor: color.borderStrong,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              pointerEvents: "none",
+            }}
+          >
+            <text
+              style={{
+                color: color.text,
+                fontSize: type.size.micro,
+                fontFamily: type.family,
+                fontWeight: type.weight.medium,
+              }}
+            >
+              {formatTime(tip * duration)}
+            </text>
+          </div>
+        ) : null}
+        <div
+          style={{
+            width: "100%",
+            height: measure.seek,
+            borderRadius: radius.full,
+            backgroundColor: color.overlayStrong,
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "stretch",
+            overflow: "hidden",
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              flexGrow: shown,
+              flexShrink: 0,
+              flexBasis: 0,
+              height: measure.seek,
+              backgroundColor: color.accent,
+            }}
+          />
+          <div
+            testId="seek-playhead"
+            style={{
+              width: 2,
+              height: measure.seek,
+              flexShrink: 0,
+              backgroundColor: color.white,
+            }}
+          />
+          <div
+            style={{
+              flexGrow: 1 - shown,
+              flexShrink: 0,
+              flexBasis: 0,
+              height: measure.seek,
+            }}
+          />
+        </div>
+      </div>
+      <text
+        style={{
+          width: 40,
+          flexShrink: 0,
+          color: color.tertiary,
+          fontSize: type.size.micro,
+          fontFamily: type.family,
+        }}
+      >
+        {formatTime(duration)}
+      </text>
+    </div>
+  )
+}

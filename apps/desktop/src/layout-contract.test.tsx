@@ -8,6 +8,7 @@ describe("control layout contract", () => {
     expect(measure.controlSm).toBe(32)
     expect(type.size.bodyLg).toBe(14)
     expect(measure.waveformHit).toBe(44)
+    expect(measure.seek).toBe(10)
     expect(measure.player).toBe(64)
     expect(radius.lg).toBe(12)
     expect(radius.md).toBe(8)

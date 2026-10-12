@@ -87,6 +87,7 @@ export function MuseApp() {
   const [trashAsk, setTrashAsk] = useState<PendingTrash | null>(null)
   const scrubMove = useRef<((x: number) => void) | null>(null)
   const scrubEnd = useRef<(() => void) | null>(null)
+  const [scrubbing, setScrubbing] = useState(false)
 
   useEffect(() => covers.subscribe(() => setCoverTick((value) => value + 1)), [])
 
@@ -262,6 +263,7 @@ export function MuseApp() {
         display: "flex",
         flexDirection: "row",
         height: "100%",
+        position: "relative",
         backgroundColor: color.canvas,
         selectionColor: color.accentMuted,
       }}
@@ -593,6 +595,7 @@ export function MuseApp() {
             onScrubDrag={(move, finish) => {
               scrubMove.current = move
               scrubEnd.current = finish
+              setScrubbing(Boolean(move))
             }}
           />
         ) : null}
@@ -614,6 +617,23 @@ export function MuseApp() {
           </Txt>
         </div>
       </div>
+      {scrubbing ? (
+        <div
+          testId="seek-capture"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: "100%",
+            height: "100%",
+            cursor: "default",
+          }}
+          onMouseMove={(event) => {
+            if (event.x != null) scrubMove.current?.(event.x)
+          }}
+          onMouseUp={() => scrubEnd.current?.()}
+        />
+      ) : null}
     </div>
   )
 }
