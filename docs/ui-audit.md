@@ -1,0 +1,165 @@
+# Muse UI / UX audit
+
+Whole-app review against the skills on `main` (`431706f`) and the product direction: dark, monochrome, `#007BFF` only as accent; Apple Music / ElevenLabs / [untitled] for structure, not brand colors.
+
+**Base.** PR #16 and PR #17 are merged. This work branches from current `main`.
+
+**Stack.** gpuix React on gpui. No DOM, no CSS, no AccessKit tree on the React side. `StyleDesc` supports `hover` / `active`, `tabIndex`, `onFocus` / `onBlur`, `onMouseDownOutside`, and `onAuxClick`. It does not support `transform`, `font-variant-numeric`, or `:focus-visible`.
+
+**Convention docs found.** `docs/requirements/*`, ADRs, `theme.ts` tokens. No CONTRIBUTING / Storybook.
+
+## Skills read
+
+Read every `SKILL.md` under `.agents/skills/` (none under `.cursor/skills/`):
+
+| Skill | How it was used |
+| --- | --- |
+| `better-interface` | Orchestration, severity, escalation triggers, cheaper-fix order |
+| `better-accessibility` | Keyboard, focus, hit targets, names, errors that recover, reduced motion |
+| `better-layout` | Grouping, alignment spines, truncation with a way back, one primary action |
+| `better-writing` | Empty / error / confirm copy, verb-first buttons, ellipsis |
+| `better-typography` | Scale, tabular nums, truncation, punctuation |
+| `better-colors` | Token roles, one accent, contrast pairs, color-not-alone |
+| `better-ui` | Surfaces, icons, press feedback, no motion on high-frequency UI |
+| `build-gpui-apps` + Design / Coding / Focus / A11y / KeyBinding guides | Desktop conventions, default arrow cursor, visible state, ellipsis, tokens |
+| `apple-design` | Direct manipulation, feedback on press, spatial consistency, restraint |
+| `emil-design-eng` | When not to animate, press feedback, origin-aware overlays |
+| `ask-sonner` | Toast rules (Muse has no toaster — status bar is the stand-in) |
+| `break-ui` / `break` | Worst-case titles, missing covers, empty / one / long lists |
+| `explain-interface`, `build-design`, `interface-review` | Method only; this is a whole-app audit, not a change review or Figma build |
+| `animate`, `improve-animations`, `find-animation-opportunities`, `review-animations`, `animation-performance`, `animation-vocabulary`, `transitions-dev`, `transitions-polish` | Restraint: do not add motion to list, keyboard, or hover |
+| `state-machine`, `variant`, `prototype`, `pick-ui-library` | Not invoked (user asked to implement, not to prototype) |
+| `mobile-native`, `animate-expo`, `write-swift` | Not applicable |
+
+## Skill conflicts (skill wins)
+
+| Earlier instruction | Skill | What we did |
+| --- | --- | --- |
+| Pointer-hand cursor on controls | Design Guides: default arrow; hand only for links | Keep `cursor: "default"` |
+| Circular playhead / waveform seek | Owner video + later PRs; Kit Slider if it fits | Solid bar already on main; Kit Slider not added (existing gpuix React app) |
+| Press scale `0.96` (`better-ui`) | gpuix has no `transform` | Keep opacity press (`motion.activeOpacity`) |
+| `font-variant-numeric: tabular-nums` | gpuix has no OpenType feature API | Mono face on times and counts |
+| Native `<button>` / ARIA | gpuix host has no button role | `testId` / `label`, `tabIndex`, visible focus, keyboard path |
+| Kit `DropdownMenu` / rem helpers | Scoped fix in an existing gpuix app; Muse already owns `space` / `measure` | Do not add `gpui_kit`; do not migrate px tokens to rem in this PR |
+| `apple-design` / `emil-design-eng` “only say I’m ready” | User asked to audit and implement | Follow the user task and `better-interface` |
+
+## Verification
+
+There is no live Muse window on this machine. Linux has no `TestGpuixRenderer`. Findings below are from source and unit tests. **Not verified:** visible focus rings, hover wash, truncation at real widths, contrast on the painted surface, VoiceOver, reduced-motion, window resize, and drag-and-drop of files.
+
+---
+
+## Prioritized findings
+
+Effort: **S** hours-or-less, **M** a contained module, **L** a product or architecture change. Status is filled in as this PR lands.
+
+### P0 — interaction correctness and keyboard / selection
+
+| # | What | Where | Why | Effort | Status |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Single-select only; no shift-range or cmd/ctrl-toggle | `library-app.tsx` `selectedPath`, `TrackRow` click | Library UIs expect multi-select even before bulk actions exist | M | Fixed — visual + inspector follows anchor; bulk actions deferred |
+| 2 | No Up/Down/Home/End list navigation | `library-app.tsx` `onKeyDown` | Keyboard users cannot move through the list | M | Fixed |
+| 3 | Enter does not play | `TrackRow` double-click only | Standard “select, Enter” path missing | S | Fixed |
+| 4 | Space / arrows fire while typing | Root `onKeyDown` | Space in search or tags can toggle playback | S | Fixed — ignore when a field is focused |
+| 5 | Skip step disagrees: root ±5s, player buttons ±10s labeled “10 seconds” | `library-app.tsx`, `player-bar.tsx`, `seek-bar.tsx` | Learned shortcuts lie | S | Fixed — 10s everywhere |
+| 6 | Seek bar is focusable with no visible ring | `seek-bar.tsx` | Keyboard users cannot see the active control | S | Fixed |
+| 7 | Sort menu is mouse-only; no outside click | `sort-menu.tsx` | Keyboard cannot open it; panel can stick | S | Fixed |
+| 8 | Selection survives room / search filter | `setView`, `query` | Inspector can show a track that is not in the list | S | Fixed — prune to visible paths |
+| 9 | Virtual list does not reveal the keyboard selection | `virtual-list` `listStart` | Arrowing off-window loses the row | S | Fixed — keep anchor in the window |
+| 10 | Skip buttons look live with nothing loaded | `player-bar.tsx` | Misleading affordance | S | Fixed |
+
+### P1 — empty, loading, error, copy
+
+| # | What | Where | Why | Effort | Status |
+| --- | --- | --- | --- | --- | --- |
+| 11 | Every room uses “Drop files into inbox, or ingest a URL.” | `EmptyState` in `library-app.tsx` | Wrong next step in Collection / DJ / Cold | S | Fixed |
+| 12 | Search-no-results looks like an empty room | Same | Users think the library is gone | S | Fixed |
+| 13 | Errors live only in a 28px status bar with no dismiss or recovery | Status strip, `act()` | Escalation trigger: error with no way to recover | S | Fixed — recover line + dismiss |
+| 14 | Setup vault-open failure stays in the footer | `SetupPane` vs `error` | First-run miss | S | Fixed — error on the pane |
+| 15 | Inbox refresh failures are swallowed | `refreshInbox().catch(() => undefined)` | Silent drift | S | Fixed — one status note |
+| 16 | Remove schema field is one click, no confirm | `SettingsPane` | Destructive without confirm or undo | S | Fixed |
+| 17 | Inbox helper text shows on every room | Header caption | Noise; mentions ingest off Inbox | S | Fixed |
+| 18 | Folder picker returning `null` has no copy | `folder-picker.ts`, Setup / Settings Browse | Browse appears dead on Linux without zenity | S | Fixed |
+| 19 | Player idle copy mixes instruction and metadata | `player-bar.tsx` | “Select a track, then play” vs “Unknown artist” | S | Fixed |
+| 20 | Column “Format” shows bits + rate | Header vs `formatQualityBadge` | Label lies | S | Fixed — “Quality” |
+| 21 | Identity hash looks like debug output | Inspector footer | No label | S | Fixed |
+| 22 | Inspector empty is a shrug | “Select a track.” | Empty states should point forward | S | Fixed |
+| 23 | No unsaved-tags cue | Inspector Save | Selecting another row silently drops edits | S | Fixed — “Unsaved” cue only (no blocking) |
+| 24 | Settings empty fields have no next step | “No custom fields yet.” | Weak empty | S | Fixed |
+
+### P2 — hover, focus, hit targets, feedback
+
+| # | What | Where | Why | Effort | Status |
+| --- | --- | --- | --- | --- | --- |
+| 25 | No visible focus on buttons, icon buttons, sidebar, rows, sort | Shared controls | Escalation: keyboard-reachable with no indicator | M | Fixed — accent border while focused |
+| 26 | Search field is placeholder-only | `SearchField` | Placeholder is not a label | S | Fixed — visible “Search” label |
+| 27 | Volume segments are ~4–8px tall and mouse-only | `VolumeScrub` | Weak hit; no keyboard | S | Fixed — full 32px track + arrows when focused |
+| 28 | Toggle has no keyboard activation | `toggle.tsx` | Pointer-only switch | S | Fixed |
+| 29 | Cover art has no alt distinction | `cover-art.tsx` | Decorative vs informative | S | Fixed — decorative (no label); title sits beside it |
+| 30 | Status bar too short once it holds a control | `measure.status` 28 | Hit target | S | Fixed — 36 |
+
+### P3 — typography, spacing, alignment
+
+| # | What | Where | Why | Effort | Status |
+| --- | --- | --- | --- | --- | --- |
+| 31 | Times and counts use proportional figures | Rows, seek bar, sidebar | Columns jitter | S | Fixed — mono face (gpuix has no tabular-nums) |
+| 32 | Duration column 48px / seek times 40px clip `H:MM:SS` | `measure.durationCol`, `seek-bar.tsx` | Long files overflow | S | Fixed — 56 / 52 |
+| 33 | Inspector shortcut is undiscoverable | Cmd/Ctrl+I | Hidden power feature | S | Fixed — label includes shortcut |
+| 34 | Unplayable tracks have no list cue | `TrackRow` | User cannot see why Play no-ops | S | Fixed |
+| 35 | Rebuild has no ellipsis (immediate) | Header | Correct — no dialog. Left as-is | — | OK |
+| 36 | Settings Save paths not tied to `busy` | `SettingsPane` | Double submit while vault reopens | S | Fixed |
+
+---
+
+## Deferred (follow-ups)
+
+Do not half-do these in this PR.
+
+| Item | Recommendation | Effort |
+| --- | --- | --- |
+| Bulk actions on multi-select (tag, trash, DJ, Identify subset) | Add a quiet selection count + one overflow menu once the selection model is trusted on macOS | L |
+| Job cancel (Identify / Rebuild / Download) | Needs cancellable Effect work; show a Cancel next to the status once the domain can abort | L |
+| Near-miss “N to review” | A review pane, not a status string. Product flow first | L |
+| AccessKit / real roles | gpuix host work; keep labels and keyboard until the renderer exposes a tree | L |
+| Context menu (Play, Reveal, Copy path, Trash) | Use `onAuxClick` + a Kit-like menu when we have one; right-click already selects | M |
+| Dirty-tag confirm on selection change | Prefer the Unsaved cue now; a confirm would change core flow | M |
+| Cover file Browse | Need a file (not folder) picker; keep the path field | M |
+| Slide-over toasts | Status bar is enough until Sonner-like overlay exists in gpuix | L |
+| Virtualize + measure at rem zoom | Token scale is px; rem migration is a design-system PR | L |
+| Full-file waveform | Out of scope; player is a solid bar | L |
+| Adopt GPUI Kit | Ask first; scoped polish must not migrate the stack | L |
+| Motion on inspector open / sort menu | Skills: no animation on frequent chrome; instant is correct | — |
+| Inbox URL validation before download | Cheap later; invalid URLs already fail with a recover line | S |
+| Multi-column rows + … menu | Earlier PR follow-up; still right | L |
+
+---
+
+## What the owner should check by hand on macOS
+
+1. Shift-click and ⌘-click in a long Inbox list; inspector follows the last anchor; arrows extend with Shift.
+2. Enter plays the focused playable track; Space pauses; neither fires while the search or a tag field is focused.
+3. ← / → skip 10 seconds from the window and from the seek bar; Home / End on the list vs the seek bar.
+4. Sort menu: click outside, Escape, and keyboard open (Tab to Sort, Space / Enter).
+5. Empty Inbox vs empty Collection vs “No matches for ‘query’” with Clear search.
+6. Fail Open vault with a bad path — error on the Setup card, dismissible status.
+7. Remove a custom field — confirm, not one-click.
+8. Focus rings on sidebar, Sort, buttons, seek bar, volume (Tab).
+9. Long title, missing cover, unplayable row, hour-long duration.
+10. Resize with sidebar + inspector + floating player; scrubber still tracks.
+
+---
+
+## Contrast (declared tokens, not painted)
+
+Computed from `theme.ts` against `color.canvas` `#0A0A0A`:
+
+| Pair | Approx. ratio | Bar |
+| --- | --- | --- |
+| `text` `#F5F5F5` on canvas | ~18.5:1 | Passes 4.5:1 |
+| `secondary` `#A3A3A3` on canvas | ~8.5:1 | Passes |
+| `tertiary` `#737373` on canvas | ~4.6:1 | Barely AA for body; OK for captions |
+| `muted` `#525252` on canvas | ~2.8:1 | Fails 4.5:1 — do not use for essential text. Inspector identity used this; now secondary |
+| `text` on `raised` `#161616` | ~16.5:1 | Passes |
+| White label on `#007BFF` | ~3.2:1 | Fails 4.5:1 for small text; play icon is large / graphic (3:1 UI). Left as brand; do not put 13px text on the fill |
+
+Painted contrast is **Not verified**.
