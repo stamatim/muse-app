@@ -19,6 +19,7 @@ export type PaletteContext = {
   inboxCount: number
   selectedCount: number
   selectedPlayable: boolean
+  canQueue: boolean
   canProcess: boolean
   canDjOn: boolean
   canDjOff: boolean
@@ -118,13 +119,57 @@ export const buildPaletteCommands = (ctx: PaletteContext): PaletteCommand[] => [
     group: "Playback",
     title: "Now playing",
     enabled: ctx.hasSession,
-    keywords: ["cover", "visualizer", "expand"],
+    keywords: ["cover", "visualizer", "expand", "queue"],
+  },
+  {
+    id: "queue-next",
+    group: "Playback",
+    title: "Next track",
+    hint: "⌘→",
+    keywords: ["skip", "queue"],
+  },
+  {
+    id: "queue-prev",
+    group: "Playback",
+    title: "Previous track",
+    hint: "⌘←",
+    keywords: ["skip", "queue"],
+  },
+  {
+    id: "queue-shuffle",
+    group: "Playback",
+    title: "Shuffle",
+    keywords: ["random"],
+  },
+  {
+    id: "queue-repeat",
+    group: "Playback",
+    title: "Cycle repeat",
+    keywords: ["loop"],
+  },
+  {
+    id: "queue-clear",
+    group: "Playback",
+    title: "Clear queue",
+    keywords: ["next"],
   },
   {
     id: "track-play",
     group: "Track",
     title: "Play selected",
     enabled: ctx.selectedPlayable,
+  },
+  {
+    id: "track-play-next",
+    group: "Track",
+    title: "Play next",
+    enabled: ctx.canQueue,
+  },
+  {
+    id: "track-add-queue",
+    group: "Track",
+    title: "Add to queue",
+    enabled: ctx.canQueue,
   },
   {
     id: "track-reveal",

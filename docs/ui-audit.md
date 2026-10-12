@@ -129,7 +129,8 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 | Near-miss review UI | **Done** | Persist pending pairs in `.muse/near-misses.yaml`. Inbox card: candidate pair, similarity, reason. Same work (keeper rules), Keep both, Dismiss. Reviewed pairs do not re-flag. |
 | AccessKit / real roles | **Plan only** | gpuix React still has no tree. Keep `label` / `tabIndex` / visible focus / status announce. Host work: expose AccessKit roles for button, menu, dialog, and status. Until then VoiceOver will not read Muse. |
 | Virtualize + rem zoom | **Deferred** | apple-design / GPUI Kit prefer rem. better-ui says keep project tokens. User asked to leave rem zoom deferred; px `space` / `measure` stay. |
-| Full-file waveform | **Deferred** | Player is a solid bar. |
+| Play queue | **Done** | Pure `play-queue.ts` model. Play Next / Add to Queue in row `…`, right-click, bulk bar, and ⌘K. Previous/Next follow list order (sort/search). Shuffle + repeat (off/all/one) on the player. Queue lives in the expanded now-playing card: Now playing + Next up, move up/down, remove, Clear. Auto-advance on natural end (engine has no preload, so the next file loads immediately). Persist in `settings.json`. Missing/unplayable paths are pruned and skipped. |
+| Full-file waveform | **Deferred** | Player is a solid bar. Engine still exposes only the live tap, not decoded full-file peaks. |
 | Adopt GPUI Kit | **Deferred** | Skill: ask first. User left this deferred. |
 | Motion on inspector / sort | **OK** | better-ui: no animation on frequent chrome. Instant is correct. |
 
@@ -160,6 +161,15 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 18. Ingest Download stays disabled until the URL is `http(s)://…`.
 19. Start Identify / Rebuild / Download — Cancel in the status strip; progress stays honest; toast says cancelled.
 20. Identify a 0.70–0.85 pair — review card: Same work / Keep both / Dismiss. Re-Identify does not nag a decided pair.
+
+### From the play-queue pass
+21. Double-click a row in a sorted/searched list — Next walks the remainder in that order. ⌘← / ⌘→ skip previous/next; ← / → still seek ±10s.
+22. Play next and Add to queue from the row `…`, right-click, selection bar (2+), and ⌘K. Play next inserts ahead of Add to queue.
+23. Expand now playing (cover or chevron) — Now playing + Next up. Move up/down, remove, Clear. Jump a Next-up row by clicking it.
+24. Shuffle and Repeat (off → all → one) on the player pill. Repeat one replays the current file. Repeat all wraps the list that was playing.
+25. Let a track finish — the next file loads immediately (no gapless preload; the engine is still one file at a time).
+26. Quit and relaunch — queue, shuffle, and repeat persist. A missing or unplayable queued file is skipped, not selected.
+27. Tokens stay monochrome + `#007BFF`. Shuffle/repeat use the accent tone only when on.
 
 ---
 

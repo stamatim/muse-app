@@ -36,6 +36,8 @@ describe("track actions", () => {
     const actions = actionsForTracks([track({})])
     const byId = Object.fromEntries(actions.map((item) => [item.id, item]))
     expect(byId.play?.enabled).toBe(true)
+    expect(byId["play-next"]?.enabled).toBe(true)
+    expect(byId["add-queue"]?.enabled).toBe(true)
     expect(byId.process?.enabled).toBe(true)
     expect(byId["dj-on"]?.enabled).toBe(false)
     expect(byId.cold?.enabled).toBe(true)

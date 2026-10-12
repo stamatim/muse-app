@@ -16,6 +16,8 @@ export function SelectionBar({
   onCold,
   onTrash,
   onIdentify,
+  onPlayNext,
+  onAddQueue,
   onClear,
 }: {
   count: number
@@ -30,6 +32,8 @@ export function SelectionBar({
   onCold: () => void
   onTrash: () => void
   onIdentify: () => void
+  onPlayNext: () => void
+  onAddQueue: () => void
   onClear: () => void
 }) {
   if (count < 2) return null
@@ -54,6 +58,12 @@ export function SelectionBar({
       <Txt size="caption" weight="medium" style={{ flexGrow: 1 }}>
         {selectionSummary(count)}
       </Txt>
+      <Button size="sm" variant="outline" disabled={busy} onClick={onPlayNext}>
+        Play next
+      </Button>
+      <Button size="sm" variant="outline" disabled={busy} onClick={onAddQueue}>
+        Add to queue
+      </Button>
       <Button size="sm" variant="outline" disabled={busy} onClick={onIdentify}>
         Identify
       </Button>

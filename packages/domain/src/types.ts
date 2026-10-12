@@ -121,6 +121,16 @@ export type AppSettings = {
   sidebarWidth?: number | null
   /** Inspector width in px. Clamped on load. */
   inspectorWidth?: number | null
+  /** Play queue. Pruned on load against the current library. */
+  queue?: {
+    current?: string | null
+    next?: string[] | null
+    context?: string[] | null
+    history?: string[] | null
+    shuffle?: boolean | null
+    repeat?: "off" | "all" | "one" | null
+    seed?: number | null
+  } | null
 }
 
 export type ResolvedSettings = {
