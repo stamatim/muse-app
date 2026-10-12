@@ -15,8 +15,10 @@ import {
   identifyPath,
   ingestUrl,
   markProcessed,
+  moveToCold,
   openResolved,
   rebuildIndex,
+  restoreFromTrash,
   saveMetadata,
   setDjLibrary,
 } from "./library.ts"
@@ -262,10 +264,29 @@ describe("library spine", () => {
       expect(existsSync(trashed.trashedPath!)).toBe(true)
       expect(readdirSync(join(root, "cold storage")).filter((name) => name.endsWith(".wav"))).toEqual([])
       expect(cache.all()).toHaveLength(0)
+
+      const restored = await run(restoreFromTrash(settings, cache, file, trashed.trashedPath!))
+      expect(restored.restored).toBe(true)
+      expect(existsSync(restored.path)).toBe(true)
+      expect(cache.byPath(restored.path)?.room).toBe("inbox")
     } finally {
       if (previous === undefined) delete process.env.XDG_DATA_HOME
       else process.env.XDG_DATA_HOME = previous
     }
+  })
+
+  test("moveToCold keeps the file recoverable and does not trash it", async () => {
+    const { root } = vaultTree()
+    const opened = await run(openResolved({ vaultPath: root }))
+    const file = join(root, "inbox", "park.wav")
+    writeSineWav(file, { freq: 90 })
+    await run(identifyPath(opened.settings, opened.cache, file))
+    const dest = await run(moveToCold(opened.settings, opened.cache, file))
+    expect(dest.startsWith(join(root, "cold storage"))).toBe(true)
+    expect(existsSync(dest)).toBe(true)
+    expect(existsSync(file)).toBe(false)
+    expect(opened.cache.byPath(dest)?.room).toBe("cold")
+    expect(opened.cache.byPath(dest)?.keeper).toBe(false)
   })
 
   test("DJ folder outside the vault keeps metadata in .muse and moves the one audio file", async () => {

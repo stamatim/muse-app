@@ -754,6 +754,89 @@ export const deleteUnplayable = (
     return { trashed: true, path, trashedPath } satisfies TrashUnplayableResult
   })
 
+/** Manual room move. Identity and processed stay; the file remains recoverable. */
+export const relocateToRoom = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  path: string,
+  room: Room,
+) =>
+  Effect.gen(function* () {
+    const current = cache.byPath(path)
+    if (!current) return yield* Effect.fail(new TrackNotFound({ path }))
+    if (room === "dj") {
+      if (!resolved.djLibraryPath) return yield* Effect.fail(new DjLibraryPathMissing())
+      if (!current.processed) return yield* Effect.fail(new NotProcessed({ path }))
+    }
+    if (current.room === room) return path
+    const dest = yield* moveIntoRoom(resolved, path, room, asProbe(current).tags)
+    const fs = yield* MuseFs
+    const identity = yield* IdentityEngine
+    const probe = yield* identity.probe(dest)
+    const info = yield* fs.stat(dest)
+    const work = yield* readWork(resolved, current.identity)
+    cache.removePath(path)
+    cache.upsert(
+      toTrack({
+        path: dest,
+        identity: current.identity,
+        probe,
+        room,
+        processed: current.processed || room === "collection" || room === "dj",
+        keeper: room !== "cold",
+        work,
+        mtimeMs: info.mtimeMs,
+        size: info.size,
+      }),
+    )
+    return dest
+  })
+
+export const moveToCold = (resolved: ResolvedSettings, cache: IndexCache, path: string) =>
+  relocateToRoom(resolved, cache, path, "cold")
+
+export type RestoreTrashResult = {
+  path: string
+  restored: boolean
+}
+
+/** Put a trashed file back at its old library path (or a unique sibling). */
+export const restoreFromTrash = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  originalPath: string,
+  trashedPath: string,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    const identity = yield* IdentityEngine
+    if (!(yield* fs.exists(trashedPath))) {
+      return yield* Effect.fail(new TrackNotFound({ path: trashedPath }))
+    }
+    yield* fs.mkdirp(dirname(originalPath))
+    const dest = yield* uniqueDestinationEffect(dirname(originalPath), basename(originalPath), trashedPath)
+    if (dest !== trashedPath) yield* fs.move(trashedPath, dest)
+    const probe = yield* identity.probe(dest)
+    const info = yield* fs.stat(dest)
+    const room = roomForPath(resolved, dest) ?? "inbox"
+    const id = probe.identityHint || probe.pcmSha256 || dest
+    const work = yield* readWork(resolved, id)
+    cache.upsert(
+      toTrack({
+        path: dest,
+        identity: id,
+        probe,
+        room,
+        processed: work.processed,
+        keeper: room !== "cold",
+        work,
+        mtimeMs: info.mtimeMs,
+        size: info.size,
+      }),
+    )
+    return { path: dest, restored: true } satisfies RestoreTrashResult
+  })
+
 export const ingestUrl = (resolved: ResolvedSettings, cache: IndexCache, url: string) =>
   Effect.gen(function* () {
     const downloader = yield* Downloader
