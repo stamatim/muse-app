@@ -4,6 +4,15 @@ import { Effect } from "effect"
 import { formatFromPath } from "./audio.ts"
 import { IndexCache } from "./cache.ts"
 import { DjLibraryPathMissing, NotProcessed, TrackNotFound, VaultNotChosen, WindowsUnsupported } from "./errors.ts"
+import { checkAbort, JobCancelled } from "./job-control.ts"
+import {
+  decideNearMiss,
+  readNearMisses,
+  shouldReportNearMiss,
+  upsertNearMiss,
+  writeNearMisses,
+  type NearMissDecision,
+} from "./near-miss.ts"
 import { formatFilename } from "./filename.ts"
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
@@ -240,6 +249,7 @@ export type SyncIndexOptions = {
   /** Limit the walk and removals to these roots (e.g. inbox-only freshness). */
   roots?: readonly string[]
   onProgress?: (progress: IndexProgress) => void
+  signal?: AbortSignal
 }
 
 export type IndexSyncResult = IndexSyncReport & { tracks: TrackRecord[] }
@@ -284,6 +294,7 @@ export const syncIndex = (
     const total = files.length
     let done = 0
     for (const path of files) {
+      yield* checkAbort(options.signal, options.force ? "Rebuild" : "Refresh")
       options.onProgress?.({ done, total, path })
       const room = roomForPath(resolved, path)
       if (!room) {
@@ -322,10 +333,12 @@ export const rebuildIndex = (
   resolved: ResolvedSettings,
   cache: IndexCache,
   onProgress?: (progress: IndexProgress) => void,
+  signal?: AbortSignal,
 ) =>
   Effect.gen(function* () {
     const staging = IndexCache.memory()
-    const result = yield* syncIndex(resolved, staging, { force: true, refreshWorks: false, onProgress })
+    const result = yield* syncIndex(resolved, staging, { force: true, refreshWorks: false, onProgress, signal })
+    yield* checkAbort(signal, "Rebuild")
     cache.replaceAll(result.tracks)
     return cache.all()
   })
@@ -372,13 +385,20 @@ const uniqueDestinationEffect = (directory: string, filename: string, currentPat
     return join(directory, `${stem} (${Date.now()})${ext}`)
   })
 
+export type IdentifyPathOptions = {
+  treatAsSame?: string
+  signal?: AbortSignal
+}
+
 export const identifyPath = (
   resolved: ResolvedSettings,
   cache: IndexCache,
   path: string,
   acquired?: WorkRecord["acquired"],
+  options?: IdentifyPathOptions,
 ) =>
   Effect.gen(function* () {
+    yield* checkAbort(options?.signal, "Identify")
     const fs = yield* MuseFs
     const identity = yield* IdentityEngine
     if (!(yield* fs.exists(path))) {
@@ -390,15 +410,19 @@ export const identifyPath = (
     const others = cache.all().filter((track) => track.path !== path && track.playable)
     let existing: TrackRecord | undefined
     let nearMiss: { track: TrackRecord; similarity: number } | undefined
-    for (const track of others) {
-      const comparison = yield* identity.compare(probe, asProbe(track))
-      const verdict = classifyComparison(comparison)
-      if (verdict === "same") {
-        existing = track
-        break
-      }
-      if (verdict === "near-miss" && (!nearMiss || comparison.similarity > nearMiss.similarity)) {
-        nearMiss = { track, similarity: comparison.similarity }
+    if (options?.treatAsSame) {
+      existing = cache.byPath(options.treatAsSame)
+    } else {
+      for (const track of others) {
+        const comparison = yield* identity.compare(probe, asProbe(track))
+        const verdict = classifyComparison(comparison)
+        if (verdict === "same") {
+          existing = track
+          break
+        }
+        if (verdict === "near-miss" && (!nearMiss || comparison.similarity > nearMiss.similarity)) {
+          nearMiss = { track, similarity: comparison.similarity }
+        }
       }
     }
     const decision = decideIdentity(snapshot, existing ? asProbe(existing) : null)
@@ -539,6 +563,15 @@ export const identifyPath = (
       }),
     )
     if (nearMiss && !existing) {
+      const match = {
+        path: renamed,
+        candidate: nearMiss.track.path,
+        similarity: nearMiss.similarity,
+      }
+      const store = yield* readNearMisses(resolved)
+      if (!shouldReportNearMiss(store, match)) {
+        return { kind: "identified" as const, path: renamed, identity: id }
+      }
       return {
         kind: "near-miss" as const,
         path: renamed,
@@ -570,6 +603,7 @@ export const identifyInbox = (
   resolved: ResolvedSettings,
   cache: IndexCache,
   onProgress?: (progress: IndexProgress) => void,
+  signal?: AbortSignal,
 ) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
@@ -582,11 +616,13 @@ export const identifyInbox = (
       nearMisses: [],
       notes: [],
     }
+    let store = yield* readNearMisses(resolved)
     const total = files.length
     let done = 0
     for (const path of files) {
+      yield* checkAbort(signal, "Identify")
       onProgress?.({ done, total, path })
-      const result = yield* identifyPath(resolved, cache, path)
+      const result = yield* identifyPath(resolved, cache, path, undefined, { signal })
       if (result.kind === "identified") report.identified.push(result.path)
       if (result.kind === "unplayable") report.unplayable.push(result.path)
       if (result.kind === "rejected-same-format") {
@@ -600,6 +636,13 @@ export const identifyInbox = (
           similarity: result.similarity,
         })
         report.notes.push(result.reason)
+        store = upsertNearMiss(store, {
+          path: result.path,
+          candidate: result.candidate,
+          similarity: result.similarity,
+          reason: result.reason,
+          status: "pending",
+        })
       }
       if (result.kind === "demoted") {
         report.demotedToCold.push(result.loser)
@@ -608,7 +651,24 @@ export const identifyInbox = (
       done += 1
       onProgress?.({ done, total, path })
     }
+    yield* writeNearMisses(resolved, store)
     return report
+  })
+
+export const resolveNearMiss = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  path: string,
+  candidate: string,
+  decision: NearMissDecision,
+) =>
+  Effect.gen(function* () {
+    const store = yield* readNearMisses(resolved)
+    if (decision === "same") {
+      yield* identifyPath(resolved, cache, path, undefined, { treatAsSame: candidate })
+    }
+    yield* writeNearMisses(resolved, decideNearMiss(store, { path, candidate, similarity: 0 }, decision))
+    return decision
   })
 
 /** Inbox-only mtime scan: pick up Finder drops without touching other rooms. */
@@ -837,11 +897,17 @@ export const restoreFromTrash = (
     return { path: dest, restored: true } satisfies RestoreTrashResult
   })
 
-export const ingestUrl = (resolved: ResolvedSettings, cache: IndexCache, url: string) =>
+export const ingestUrl = (
+  resolved: ResolvedSettings,
+  cache: IndexCache,
+  url: string,
+  signal?: AbortSignal,
+) =>
   Effect.gen(function* () {
+    yield* checkAbort(signal, "Download")
     const downloader = yield* Downloader
     const identity = yield* IdentityEngine
-    const downloaded = yield* downloader.downloadToInbox(url, resolved.inboxPath)
+    const downloaded = yield* downloader.downloadToInbox(url, resolved.inboxPath, signal)
     const cover = yield* Effect.tryPromise({
       try: () =>
         attachDownloadedCover(downloaded.path, {

@@ -5,6 +5,7 @@ import { Effect, Layer } from "effect"
 
 import { formatFromPath } from "./audio.ts"
 import { Downloader } from "./ingest.ts"
+import { JobCancelled } from "./job-control.ts"
 import { IdentityEngine } from "./identity.ts"
 import { writeSineWav } from "./test-wav.ts"
 import type { AudioTags, ProbeResult } from "./types.ts"
@@ -98,14 +99,16 @@ export const FakeIdentityLive = Layer.succeed(
 export const FakeDownloaderLive = Layer.succeed(
   Downloader,
   Downloader.of({
-    downloadToInbox: (url, inboxPath) =>
-      Effect.sync(() => {
+    downloadToInbox: (url, inboxPath, signal) => {
+      if (signal?.aborted) return Effect.fail(new JobCancelled({ job: "Download" }))
+      return Effect.sync(() => {
         const path = join(inboxPath, `${basename(url)}.wav`)
         writeSineWav(path, { freq: 330 })
         // Same-stem JPEG, as yt-dlp --write-thumbnail does for SoundCloud art.
         writeFileSync(`${path.slice(0, -4)}.jpg`, Buffer.from([0xff, 0xd8, 0xff, 0xd9]))
         return { path, receipt: `test:${basename(url)}`, url }
-      }),
+      })
+    },
   }),
 )
 

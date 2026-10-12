@@ -47,3 +47,5 @@ export class FileIoFailed extends Data.TaggedError("FileIoFailed")<{
   readonly path: string
   readonly cause: string
 }> {}
+
+export { JobCancelled } from "./job-control.ts"
