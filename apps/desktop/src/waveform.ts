@@ -86,3 +86,30 @@ export const barHeight = (magnitude: number, maxPx: number, pulse = 1): number =
   const value = Math.min(1, Math.max(0, magnitude)) * pulse
   return Math.max(3, Math.round(value * maxPx))
 }
+
+export type ScrubGeometry = { left: number; width: number }
+
+/** Build a window-x → ratio map from two or more (x, ratio) samples. */
+export const geometryFromSamples = (
+  samples: { x: number; ratio: number }[],
+): ScrubGeometry | null => {
+  let left: { x: number; ratio: number } | null = null
+  let right: { x: number; ratio: number } | null = null
+  for (const sample of samples) {
+    if (!Number.isFinite(sample.x) || !Number.isFinite(sample.ratio)) continue
+    if (!left || sample.ratio < left.ratio) left = sample
+    if (!right || sample.ratio > right.ratio) right = sample
+  }
+  if (!left || !right || Math.abs(right.ratio - left.ratio) < 0.02) return null
+  const width = (right.x - left.x) / (right.ratio - left.ratio)
+  if (!Number.isFinite(width) || Math.abs(width) < 8) return null
+  return { left: left.x - left.ratio * width, width }
+}
+
+export const ratioAtX = (x: number, geometry: ScrubGeometry): number => {
+  if (geometry.width === 0) return 0
+  return Math.min(1, Math.max(0, (x - geometry.left) / geometry.width))
+}
+
+export const throttleMs = (lastAt: number, now: number, gap = 80): boolean => now - lastAt >= gap
+

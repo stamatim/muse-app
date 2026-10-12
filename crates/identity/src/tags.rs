@@ -49,7 +49,7 @@ pub fn read_tags(path: &str) -> Result<AudioTags, IdentityError> {
         genres: nonempty(tag.genre().map(|s| s.to_string())),
         remixer: text(tag, ItemKey::Remixer),
         label: text(tag, ItemKey::Label).or_else(|| text(tag, ItemKey::Publisher)),
-        has_cover: !tag.pictures().is_empty(),
+        has_cover: tagged.tags().any(|entry| !entry.pictures().is_empty()),
     })
 }
 
@@ -82,16 +82,19 @@ pub fn read_cover(path: &str) -> Result<Option<CoverArt>, IdentityError> {
         .options(ParseOptions::new().read_cover_art(true))
         .read()
         .map_err(|err| IdentityError::Tags(err.to_string()))?;
-    let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) else {
-        return Ok(None);
-    };
-    let Some(picture) = tag.pictures().first() else {
-        return Ok(None);
-    };
-    Ok(Some(CoverArt {
-        mime: mime_to_string(picture.mime_type()),
-        bytes: picture.data().to_vec(),
-    }))
+    Ok(first_cover(&tagged))
+}
+
+fn first_cover(tagged: &lofty::file::TaggedFile) -> Option<CoverArt> {
+    for tag in tagged.tags() {
+        if let Some(picture) = tag.pictures().first() {
+            return Some(CoverArt {
+                mime: mime_to_string(picture.mime_type()),
+                bytes: picture.data().to_vec(),
+            });
+        }
+    }
+    None
 }
 
 pub fn write_cover(path: &str, mime: &str, bytes: &[u8]) -> Result<(), IdentityError> {

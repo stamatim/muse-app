@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react"
-import { readCover, writeCover } from "@muse/identity"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { writeCover } from "@muse/identity"
 import {
   formatDuration,
   formatIdentifyStatus,
@@ -15,12 +15,14 @@ import {
 } from "@muse/domain"
 
 import { Button } from "./components/ui/button.tsx"
+import { CoverArt } from "./components/ui/cover-art.tsx"
 import { EmptyState } from "./components/ui/empty-state.tsx"
 import { SearchField, TextField } from "./components/ui/field.tsx"
 import { Icon } from "./components/ui/icon.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
 import { Page } from "./components/ui/page.tsx"
 import { QualityBadge } from "./components/ui/quality-badge.tsx"
+import { covers } from "./cover-cache.ts"
 import { SidebarRow } from "./components/ui/sidebar-row.tsx"
 import { Toggle } from "./components/ui/toggle.tsx"
 import { Txt } from "./components/ui/txt.tsx"
@@ -76,7 +78,7 @@ export function MuseApp() {
   const [schema, setSchema] = useState<SchemaField[]>([])
   const [ingestUrl, setIngestUrl] = useState("")
   const [coverPath, setCoverPath] = useState("")
-  const [coverSrc, setCoverSrc] = useState<string | null>(null)
+  const [coverTick, setCoverTick] = useState(0)
   const [newFieldKey, setNewFieldKey] = useState("")
   const [newFieldLabel, setNewFieldLabel] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -89,11 +91,16 @@ export function MuseApp() {
   const [isPlaying, setIsPlaying] = useState(false)
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const [trashAsk, setTrashAsk] = useState<PendingTrash | null>(null)
+  const scrubMove = useRef<((x: number) => void) | null>(null)
+  const scrubEnd = useRef<(() => void) | null>(null)
+
+  useEffect(() => covers.subscribe(() => setCoverTick((value) => value + 1)), [])
 
   useEffect(() => {
     void (async () => {
       const loaded = await loadAppSettings()
       setSettings(loaded)
+      setInspectorOpen(loaded.inspectorOpen !== false)
       if (loaded.vaultPath) {
         try {
           const opened = await openSession(loaded)
@@ -128,7 +135,6 @@ export function MuseApp() {
     if (!selected) {
       setTags(emptyTags)
       setFields({})
-      setCoverSrc(null)
       return
     }
     setTags({
@@ -143,19 +149,7 @@ export function MuseApp() {
       label: selected.label ?? "",
     })
     setFields({ ...selected.fields })
-    if (!selected.hasCover) {
-      setCoverSrc(null)
-      return
-    }
-    try {
-      const cover = readCover(selected.path)
-      if (cover) {
-        setCoverSrc(`data:${cover.mime};base64,${Buffer.from(cover.bytes).toString("base64")}`)
-      }
-    } catch {
-      setCoverSrc(null)
-    }
-  }, [selected?.path, selected?.hasCover])
+  }, [selected?.path])
 
   useEffect(() => {
     setTrashAsk((pending) => (pending && pending.path !== selectedPath ? null : pending))
@@ -211,6 +205,16 @@ export function MuseApp() {
     await saveAppSettings(next)
   }
 
+  const setInspector = (open: boolean) => {
+    setInspectorOpen(open)
+    void persistSettings({ ...settings, inspectorOpen: open })
+  }
+
+  const coverFor = (path: string | null | undefined) => {
+    void coverTick
+    return path ? covers.peek(path) ?? null : null
+  }
+
   const openVault = async (path: string) => {
     await act("Opening vault", async () => {
       const next = { ...settings, vaultPath: path }
@@ -226,10 +230,26 @@ export function MuseApp() {
   const WINDOW = 60
   const end = Math.min(tracks.length, listStart + WINDOW)
 
+  useEffect(() => {
+    const paths = tracks.slice(listStart, end).map((track) => track.path)
+    if (selectedPath) paths.push(selectedPath)
+    if (nowPlaying) paths.push(nowPlaying)
+    covers.ensure(paths)
+  }, [tracks, listStart, end, selectedPath, nowPlaying])
+
   return (
     <div
+      onMouseMove={(event) => {
+        if (event.x != null) scrubMove.current?.(event.x)
+      }}
+      onMouseUp={() => scrubEnd.current?.()}
       onKeyDown={(event) => {
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        const mods = event.modifiers
+        if ((mods?.cmd || mods?.ctrl) && (key === "i" || key === "\\" || key === "]")) {
+          setInspector(!inspectorOpen)
+          return
+        }
         if (key === "space" || key === " ") {
           togglePlayback(selected?.playable ? selected.path : nowPlaying)
         } else if (key === "left") {
@@ -343,19 +363,14 @@ export function MuseApp() {
                   display: "flex",
                   flexDirection: "column",
                   gap: space[3],
+                  flexShrink: 0,
                 }}
               >
                 <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2] }}>
                   <Txt size="heading" weight="semibold" style={{ flexGrow: 1 }}>
                     {VIEWS.find((entry) => entry.id === view)?.label}
                   </Txt>
-                  {!inspectorOpen ? (
-                    <IconButton
-                      name="chevronLeft"
-                      label="Show metadata"
-                      onClick={() => setInspectorOpen(true)}
-                    />
-                  ) : null}
+                  <InspectorToggle open={inspectorOpen} onToggle={() => setInspector(!inspectorOpen)} />
                 </div>
                 <div style={{ display: "flex", flexDirection: "row", gap: space[2], alignItems: "center" }}>
                   <SearchField
@@ -367,7 +382,6 @@ export function MuseApp() {
                     }}
                   />
                   <Button
-                    size="sm"
                     variant="outline"
                     disabled={busy}
                     onClick={() =>
@@ -381,7 +395,6 @@ export function MuseApp() {
                   </Button>
                   {view === "inbox" ? (
                     <Button
-                      size="sm"
                       disabled={busy}
                       onClick={() =>
                         act("Identifying inbox", async () => {
@@ -426,7 +439,19 @@ export function MuseApp() {
                     </Button>
                   </div>
                 ) : null}
-                <div style={{ display: "flex", flexDirection: "row", gap: space[2], alignItems: "center" }}>
+                <Txt tone="tertiary" size="caption">
+                  Files dropped in Finder show up here. Identify to resolve keepers. Download receipts are not
+                  identity.
+                </Txt>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "row",
+                    gap: space[2],
+                    alignItems: "center",
+                    height: measure.controlSm,
+                  }}
+                >
                   {SORTS.map((entry) => {
                     const active = sortBy === entry.id
                     return (
@@ -441,9 +466,9 @@ export function MuseApp() {
                           setListStart(0)
                         }}
                         style={{
-                          paddingLeft: space[2],
-                          paddingRight: space[2],
-                          height: 22,
+                          paddingLeft: space[3],
+                          paddingRight: space[3],
+                          height: measure.controlSm,
                           borderRadius: radius.sm,
                           backgroundColor: active ? color.accentSubtle : "transparent",
                           display: "flex",
@@ -451,7 +476,7 @@ export function MuseApp() {
                           cursor: "pointer",
                         }}
                       >
-                        <Txt tone={active ? "accent" : "tertiary"} size="micro" weight={active ? "semibold" : "regular"}>
+                        <Txt tone={active ? "accent" : "tertiary"} size="caption" weight={active ? "semibold" : "regular"}>
                           {entry.label}
                           {active ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
                         </Txt>
@@ -459,10 +484,6 @@ export function MuseApp() {
                     )
                   })}
                 </div>
-                <Txt tone="tertiary" size="caption">
-                  Files dropped in Finder show up here. Identify to resolve keepers. Download receipts are not
-                  identity.
-                </Txt>
               </div>
 
               {tracks.length === 0 ? (
@@ -472,7 +493,7 @@ export function MuseApp() {
                   itemCount={tracks.length}
                   windowStart={listStart}
                   estimatedItemHeight={measure.row}
-                  style={{ flexGrow: 1, minHeight: 0, paddingLeft: space[3], paddingRight: space[3] }}
+                  style={{ flexGrow: 1, minHeight: 0, width: "100%" }}
                   onVisibleRange={(event) =>
                     setListStart(Math.max(0, Math.floor(event.startIndex ?? 0) - WINDOW / 4))
                   }
@@ -484,6 +505,7 @@ export function MuseApp() {
                       index={listStart + offset}
                       active={track.path === selectedPath}
                       playing={track.path === nowPlaying && isPlaying}
+                      coverSrc={coverFor(track.path)}
                       onClick={() => setSelectedPath(track.path)}
                       onPlay={() => track.playable && togglePlayback(track.path)}
                     />
@@ -494,14 +516,14 @@ export function MuseApp() {
 
             <Inspector
               open={inspectorOpen}
-              onToggle={() => setInspectorOpen((open) => !open)}
+              onToggle={() => setInspector(!inspectorOpen)}
               selected={selected}
               tags={tags}
               setTags={setTags}
               fields={fields}
               setFields={setFields}
               schema={schema}
-              coverSrc={coverSrc}
+              coverSrc={coverFor(selectedPath)}
               coverPath={coverPath}
               setCoverPath={setCoverPath}
               busy={busy}
@@ -565,9 +587,14 @@ export function MuseApp() {
         {session ? (
           <PlayerBar
             tracks={allTracks}
+            coverSrc={coverFor(nowPlaying)}
             onPlayingPath={(path, playing) => {
               setNowPlaying(path)
               setIsPlaying(playing)
+            }}
+            onScrubDrag={(move, finish) => {
+              scrubMove.current = move
+              scrubEnd.current = finish
             }}
           />
         ) : null}
@@ -598,6 +625,7 @@ function TrackRow({
   index,
   active,
   playing,
+  coverSrc,
   onClick,
   onPlay,
 }: {
@@ -605,6 +633,7 @@ function TrackRow({
   index: number
   active: boolean
   playing: boolean
+  coverSrc: string | null
   onClick: () => void
   onPlay: () => void
 }) {
@@ -614,14 +643,14 @@ function TrackRow({
   return (
     <div
       style={{
+        width: "100%",
+        alignSelf: "stretch",
         height: measure.row,
-        paddingRight: space[2],
-        borderRadius: radius.md,
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
-        gap: space[2],
         overflow: "hidden",
+        flexShrink: 0,
         backgroundColor: active ? color.rowSelected : index % 2 === 1 ? color.stripe : "transparent",
         hover: { backgroundColor: active ? color.rowSelected : color.overlay },
       }}
@@ -635,29 +664,6 @@ function TrackRow({
         }}
       />
       <div
-        testId={playing ? "Pause" : "Play"}
-        onClick={track.playable ? onPlay : undefined}
-        style={{
-          width: measure.thumb,
-          height: measure.thumb,
-          borderRadius: radius.sm,
-          backgroundColor: playing ? color.accent : color.raised,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          flexShrink: 0,
-          cursor: track.playable ? "pointer" : "default",
-          opacity: track.playable ? 1 : 0.45,
-          hover: track.playable ? { backgroundColor: playing ? color.accent : color.overlayStrong } : undefined,
-        }}
-      >
-        <Icon
-          name={playing ? "pause" : "play"}
-          color={playing ? color.onAccent : color.secondary}
-          size={12}
-        />
-      </div>
-      <div
         onClick={(event) => {
           onClick()
           if ((event.clickCount ?? 1) >= 2 && track.playable) onPlay()
@@ -665,27 +671,82 @@ function TrackRow({
         style={{
           flexGrow: 1,
           minWidth: 0,
-          height: 32,
-          overflow: "hidden",
+          height: measure.row,
+          paddingLeft: space[3],
+          paddingRight: space[4],
           display: "flex",
-          flexDirection: "column",
-          justifyContent: "center",
-          gap: 1,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: space[3],
         }}
       >
-        <Txt tone={playing ? "accent" : "text"} size="body" weight="medium" truncate>
-          {title}
-        </Txt>
-        {artist ? (
-          <Txt tone="tertiary" size="micro" truncate>
-            {artist}
+        <div
+          testId={playing ? "Pause" : "Play"}
+          onClick={() => {
+            if (track.playable) onPlay()
+          }}
+          style={{
+            width: measure.thumb,
+            height: measure.thumb,
+            flexShrink: 0,
+            cursor: track.playable ? "pointer" : "default",
+          }}
+        >
+          <CoverArt src={coverSrc} size={measure.thumb} />
+        </div>
+        <div
+          style={{
+            flexGrow: 1,
+            minWidth: 0,
+            height: 32,
+            overflow: "hidden",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            gap: 1,
+          }}
+        >
+          <Txt tone={playing ? "accent" : "text"} size="body" weight="medium" truncate>
+            {title}
           </Txt>
-        ) : null}
+          {artist ? (
+            <Txt tone="tertiary" size="micro" truncate>
+              {artist}
+            </Txt>
+          ) : null}
+        </div>
+        <Txt tone="tertiary" size="micro" style={{ width: measure.durationCol, flexShrink: 0 }}>
+          {formatDuration(track.durationSecs)}
+        </Txt>
+        <QualityBadge label={quality} />
       </div>
-      <Txt tone="tertiary" size="micro" style={{ width: 40, flexShrink: 0 }}>
-        {formatDuration(track.durationSecs)}
+    </div>
+  )
+}
+
+function InspectorToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <div
+      testId={open ? "Hide metadata" : "Show metadata"}
+      onClick={onToggle}
+      style={{
+        height: measure.control,
+        paddingLeft: space[3],
+        paddingRight: space[3],
+        borderRadius: radius.md,
+        backgroundColor: open ? color.overlayStrong : color.overlay,
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: space[2],
+        cursor: "pointer",
+        hover: { backgroundColor: color.overlayStrong },
+      }}
+    >
+      <Icon name="panel" color={open ? color.accent : color.secondary} size={16} />
+      <Txt tone={open ? "accent" : "secondary"} size="body" weight="semibold">
+        Metadata
       </Txt>
-      <QualityBadge label={quality} />
     </div>
   )
 }
@@ -751,7 +812,7 @@ function Inspector({
           gap: space[2],
         }}
       >
-        <IconButton name="chevronLeft" label="Show metadata" onClick={onToggle} />
+        <IconButton name="panel" label="Show metadata" tone="ghost" onClick={onToggle} />
       </div>
     )
   }
@@ -780,7 +841,7 @@ function Inspector({
         <Txt size="title" weight="semibold" style={{ flexGrow: 1 }}>
           Metadata
         </Txt>
-        <IconButton name="chevronRight" label="Hide metadata" onClick={onToggle} />
+        <IconButton name="panel" label="Hide metadata" tone="active" onClick={onToggle} />
       </div>
       {!selected ? (
         <Txt tone="secondary" size="body">
@@ -788,29 +849,7 @@ function Inspector({
         </Txt>
       ) : (
         <>
-          {coverSrc ? (
-            <img
-              src={coverSrc}
-              objectFit="cover"
-              style={{ width: measure.cover, height: measure.cover, borderRadius: radius.lg }}
-            />
-          ) : (
-            <div
-              style={{
-                width: measure.cover,
-                height: measure.cover,
-                borderRadius: radius.lg,
-                backgroundColor: color.raised,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Txt tone="muted" size="micro">
-                No cover
-              </Txt>
-            </div>
-          )}
+          <CoverArt src={coverSrc} size={measure.cover} radius={radius.lg} />
           <div style={{ display: "flex", flexDirection: "column", gap: space[1] }}>
             <Txt size="body" weight="semibold" truncate>
               {trackTitle(selected)}
@@ -1056,7 +1095,7 @@ function SettingsPane({
             <Txt size="body" style={{ flexGrow: 1 }}>
               {field.label} ({field.key})
             </Txt>
-            <Button size="sm" variant="outline" onClick={() => onRemoveField(field.key)}>
+            <Button variant="outline" onClick={() => onRemoveField(field.key)}>
               Remove
             </Button>
           </div>

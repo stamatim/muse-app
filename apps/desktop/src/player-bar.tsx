@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { formatQualityBadge, trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
+import { CoverArt } from "./components/ui/cover-art.tsx"
 import { Icon } from "./components/ui/icon.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
 import { QualityBadge } from "./components/ui/quality-badge.tsx"
@@ -10,20 +11,28 @@ import { color, measure, radius, space, stroke } from "./theme.ts"
 import {
   WAVE_BARS,
   barHeight,
+  geometryFromSamples,
   idleEnvelope,
   paintLivePeaks,
   pulseScale,
+  ratioAtX,
   seedEnvelope,
+  throttleMs,
+  type ScrubGeometry,
 } from "./waveform.ts"
 
 const VOL_STEPS = 10
 
 export function PlayerBar({
   tracks,
+  coverSrc,
   onPlayingPath,
+  onScrubDrag,
 }: {
   tracks: TrackRecord[]
+  coverSrc?: string | null
   onPlayingPath?: (path: string | null, playing: boolean) => void
+  onScrubDrag?: (handler: ((x: number) => void) | null, finish: (() => void) | null) => void
 }) {
   const [snap, setSnap] = useState<JsPlayerSnapshot>(() => player.snapshot())
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -96,22 +105,7 @@ export function PlayerBar({
           minWidth: 0,
         }}
       >
-        <div
-          style={{
-            width: measure.play,
-            height: measure.play,
-            borderRadius: radius.md,
-            backgroundColor: color.raised,
-            borderWidth: stroke.hairline,
-            borderColor: color.border,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            flexShrink: 0,
-          }}
-        >
-          <Icon name={snap.playing ? "pause" : "play"} color={snap.playing ? color.accent : color.muted} size={14} />
-        </div>
+        <CoverArt src={coverSrc} size={measure.play} radius={radius.md} />
         <div style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
           <Txt size="body" weight="semibold" truncate>
             {title}
@@ -141,8 +135,7 @@ export function PlayerBar({
         <IconButton
           name={snap.playing ? "pause" : "play"}
           label={snap.playing ? "Pause" : "Play"}
-          size={measure.play}
-          iconSize={16}
+          size="lg"
           tone="accent"
           disabled={!snap.path}
           onClick={() => togglePlayback()}
@@ -160,12 +153,13 @@ export function PlayerBar({
           pulse={pulse}
           disabled={!snap.path || duration <= 0}
           onSeek={(ratio) => duration > 0 && player.seek(ratio * duration)}
+          onScrubDrag={onScrubDrag}
         />
       </div>
 
       <div
         style={{
-          width: 200,
+          width: 220,
           flexShrink: 0,
           display: "flex",
           flexDirection: "row",
@@ -174,7 +168,7 @@ export function PlayerBar({
           gap: space[2],
         }}
       >
-        <Icon name="volume" color={color.tertiary} size={14} />
+        <Icon name="volume" color={color.tertiary} size={16} />
         <VolumeScrub value={snap.volume} onSeek={(ratio) => player.setVolume(ratio)} />
         <QualityBadge label={quality} />
       </div>
@@ -190,6 +184,7 @@ function WaveformScrubber({
   pulse,
   disabled,
   onSeek,
+  onScrubDrag,
 }: {
   bars: number[]
   progress: number
@@ -198,9 +193,53 @@ function WaveformScrubber({
   pulse: number
   disabled: boolean
   onSeek: (ratio: number) => void
+  onScrubDrag?: (handler: ((x: number) => void) | null, finish: (() => void) | null) => void
 }) {
   const [hover, setHover] = useState<number | null>(null)
-  const hoverSecs = hover == null ? positionSecs : hover * duration
+  const [preview, setPreview] = useState<number | null>(null)
+  const drag = useRef(false)
+  const samples = useRef<{ x: number; ratio: number }[]>([])
+  const geometry = useRef<ScrubGeometry | null>(null)
+  const lastSeek = useRef(0)
+  const previewRef = useRef<number | null>(null)
+
+  const shown = preview ?? hover ?? progress
+  const shownSecs = shown * duration
+
+  const applyRatio = (ratio: number, commit: boolean) => {
+    const next = Math.min(1, Math.max(0, ratio))
+    previewRef.current = next
+    setPreview(next)
+    setHover(next)
+    const now = Date.now()
+    if (commit || throttleMs(lastSeek.current, now, 90)) {
+      lastSeek.current = now
+      onSeek(next)
+    }
+  }
+
+  const finish = () => {
+    if (!drag.current) return
+    drag.current = false
+    const ratio = previewRef.current
+    if (ratio != null) onSeek(ratio)
+    setPreview(null)
+    previewRef.current = null
+    onScrubDrag?.(null, null)
+  }
+
+  const fromWindowX = (x: number, fallback?: number) => {
+    if (Number.isFinite(x) && geometry.current) return ratioAtX(x, geometry.current)
+    return fallback
+  }
+
+  const noteSample = (x: number | undefined, ratio: number) => {
+    if (x == null || !Number.isFinite(x)) return
+    samples.current = [...samples.current.slice(-7), { x, ratio }]
+    geometry.current = geometryFromSamples(samples.current) ?? geometry.current
+  }
+
+  useEffect(() => () => onScrubDrag?.(null, null), [onScrubDrag])
 
   return (
     <div
@@ -223,37 +262,64 @@ function WaveformScrubber({
         gap: space[2],
       }}
     >
-      <Txt tone={hover == null ? "tertiary" : "accent"} size="micro" style={{ width: 36, flexShrink: 0 }}>
-        {formatTime(hoverSecs)}
+      <Txt tone={hover == null && preview == null ? "tertiary" : "accent"} size="micro" style={{ width: 40, flexShrink: 0 }}>
+        {formatTime(shownSecs)}
       </Txt>
       <div
+        testId="waveform-track"
         style={{
           flexGrow: 1,
           minWidth: 0,
-          height: measure.waveform + 8,
+          height: measure.waveformHit,
           display: "flex",
           flexDirection: "row",
           alignItems: "center",
           gap: 1,
-          cursor: disabled ? "default" : "pointer",
+          cursor: disabled ? "default" : "ew-resize",
         }}
-        onMouseLeave={() => setHover(null)}
+        onMouseLeave={() => {
+          if (!drag.current) setHover(null)
+        }}
+        onMouseUp={finish}
       >
         {bars.map((magnitude, index) => {
           const ratio = bars.length <= 1 ? 0 : index / (bars.length - 1)
-          const played = ratio <= progress
+          const played = ratio <= shown
+          const head = Math.abs(ratio - shown) < 1 / bars.length
           return (
             <div
               key={index}
-              onMouseDown={() => {
-                if (!disabled) onSeek(ratio)
+              onMouseDown={(event) => {
+                if (disabled) return
+                drag.current = true
+                noteSample(event.x, ratio)
+                applyRatio(fromWindowX(event.x ?? 0, ratio) ?? ratio, true)
+                onScrubDrag?.(
+                  (x) => {
+                    if (!drag.current) return
+                    const next = fromWindowX(x, previewRef.current ?? ratio)
+                    if (next != null) {
+                      noteSample(x, next)
+                      applyRatio(next, false)
+                    }
+                  },
+                  finish,
+                )
               }}
-              onMouseEnter={() => {
-                if (!disabled) setHover(ratio)
+              onMouseEnter={(event) => {
+                if (disabled) return
+                noteSample(event.x, ratio)
+                if (drag.current) applyRatio(fromWindowX(event.x ?? 0, ratio) ?? ratio, false)
+                else setHover(ratio)
+              }}
+              onMouseMove={(event) => {
+                if (disabled || !drag.current) return
+                const next = fromWindowX(event.x ?? 0, ratio)
+                if (next != null) applyRatio(next, false)
               }}
               style={{
                 flexGrow: 1,
-                height: measure.waveform,
+                height: measure.waveformHit,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -261,19 +327,18 @@ function WaveformScrubber({
             >
               <div
                 style={{
-                  width: "100%",
-                  maxWidth: 3,
-                  height: barHeight(magnitude, measure.waveform, pulse),
-                  borderRadius: 1,
-                  backgroundColor: played ? color.accent : color.overlayStrong,
-                  opacity: hover != null && Math.abs(ratio - hover) < 1 / bars.length ? 1 : played ? 1 : 0.85,
+                  width: head ? 3 : "100%",
+                  maxWidth: head ? 3 : 3,
+                  height: head ? measure.waveformHit - 8 : barHeight(magnitude, measure.waveform, pulse),
+                  borderRadius: head ? radius.full : 1,
+                  backgroundColor: head ? color.white : played ? color.accent : color.overlayStrong,
                 }}
               />
             </div>
           )
         })}
       </div>
-      <Txt tone="tertiary" size="micro" style={{ width: 36, flexShrink: 0 }}>
+      <Txt tone="tertiary" size="micro" style={{ width: 40, flexShrink: 0 }}>
         {formatTime(duration)}
       </Txt>
     </div>
@@ -292,7 +357,7 @@ function VolumeScrub({
       testId="volume-scrubber"
       style={{
         width: 72,
-        height: 18,
+        height: measure.iconSm,
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
@@ -310,7 +375,7 @@ function VolumeScrub({
             onMouseDown={() => onSeek(ratio)}
             style={{
               flexGrow: 1,
-              height: on ? 6 : 3,
+              height: on ? 8 : 4,
               borderRadius: 1,
               backgroundColor: on ? color.accent : color.overlayStrong,
             }}
