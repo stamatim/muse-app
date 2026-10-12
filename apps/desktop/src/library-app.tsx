@@ -22,6 +22,7 @@ import { SearchField, TextField } from "./components/ui/field.tsx"
 import { Icon } from "./components/ui/icon.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
 import { Page } from "./components/ui/page.tsx"
+import { SortChip } from "./components/ui/sort-chip.tsx"
 import { QualityBadge } from "./components/ui/quality-badge.tsx"
 import { covers } from "./cover-cache.ts"
 import { SidebarRow } from "./components/ui/sidebar-row.tsx"
@@ -452,39 +453,28 @@ export function MuseApp() {
                     gap: space[2],
                     alignItems: "center",
                     height: measure.controlSm,
+                    minHeight: measure.controlSm,
+                    maxHeight: measure.controlSm,
+                    flexShrink: 0,
+                    overflow: "hidden",
                   }}
                 >
-                  {SORTS.map((entry) => {
-                    const active = sortBy === entry.id
-                    return (
-                      <div
-                        key={entry.id}
-                        onClick={() => {
-                          if (active) setSortDir((dir) => (dir === "asc" ? "desc" : "asc"))
-                          else {
-                            setSortBy(entry.id)
-                            setSortDir("asc")
-                          }
-                          setListStart(0)
-                        }}
-                        style={{
-                          paddingLeft: space[3],
-                          paddingRight: space[3],
-                          height: measure.controlSm,
-                          borderRadius: radius.sm,
-                          backgroundColor: active ? color.accentSubtle : "transparent",
-                          display: "flex",
-                          alignItems: "center",
-                          cursor: "pointer",
-                        }}
-                      >
-                        <Txt tone={active ? "accent" : "tertiary"} size="caption" weight={active ? "semibold" : "regular"}>
-                          {entry.label}
-                          {active ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
-                        </Txt>
-                      </div>
-                    )
-                  })}
+                  {SORTS.map((entry) => (
+                    <SortChip
+                      key={entry.id}
+                      label={entry.label}
+                      active={sortBy === entry.id}
+                      dir={sortDir}
+                      onClick={() => {
+                        if (sortBy === entry.id) setSortDir((dir) => (dir === "asc" ? "desc" : "asc"))
+                        else {
+                          setSortBy(entry.id)
+                          setSortDir("asc")
+                        }
+                        setListStart(0)
+                      }}
+                    />
+                  ))}
                 </div>
               </div>
 
@@ -691,7 +681,7 @@ function TrackRow({
             width: measure.thumb,
             height: measure.thumb,
             flexShrink: 0,
-            cursor: track.playable ? "pointer" : "default",
+            cursor: "default",
           }}
         >
           <CoverArt src={coverSrc} size={measure.thumb} />
@@ -733,6 +723,9 @@ function InspectorToggle({ open, onToggle }: { open: boolean; onToggle: () => vo
       onClick={onToggle}
       style={{
         height: measure.control,
+        minHeight: measure.control,
+        maxHeight: measure.control,
+        flexShrink: 0,
         paddingLeft: space[3],
         paddingRight: space[3],
         borderRadius: radius.md,
@@ -741,12 +734,13 @@ function InspectorToggle({ open, onToggle }: { open: boolean; onToggle: () => vo
         flexDirection: "row",
         alignItems: "center",
         gap: space[2],
-        cursor: "pointer",
+        overflow: "hidden",
+        cursor: "default",
         hover: { backgroundColor: color.overlayStrong },
       }}
     >
       <Icon name="panel" color={open ? color.accent : color.secondary} size={16} />
-      <Txt tone={open ? "accent" : "secondary"} size="body" weight="semibold">
+      <Txt tone={open ? "accent" : "secondary"} size="body" weight="semibold" style={{ whiteSpace: "nowrap" }}>
         Metadata
       </Txt>
     </div>
@@ -798,26 +792,7 @@ function Inspector({
   onCancelTrash: () => void
   onConfirmTrash: () => void
 }) {
-  if (!open) {
-    return (
-      <div
-        style={{
-          width: measure.inspectorRail,
-          flexShrink: 0,
-          height: "100%",
-          borderWidth: stroke.hairline,
-          borderColor: color.border,
-          paddingTop: TITLEBAR_CLEARANCE,
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: space[2],
-        }}
-      >
-        <IconButton name="panel" label="Show metadata" tone="ghost" onClick={onToggle} />
-      </div>
-    )
-  }
+  if (!open) return null
 
   const source = selected ? formatSource(selected.source) : ""
   const quality = selected ? formatQualityBadge(selected) : ""
@@ -904,45 +879,45 @@ function Inspector({
             />
           ))}
           <TextField label="Cover file" value={coverPath} onChange={setCoverPath} placeholder="/path/to/art.jpg" />
-          <Button disabled={!selected.playable} variant="outline" onClick={onPlay}>
-            {playing ? "Pause" : "Play"}
-          </Button>
-          <Button disabled={busy} onClick={onSave}>
-            Save tags
-          </Button>
-          {!selected.processed ? (
-            <Button variant="outline" disabled={busy || !selected.playable} onClick={onProcessed}>
-              Mark processed
+          <div style={{ display: "flex", flexDirection: "column", gap: space[2], flexShrink: 0 }}>
+            <Button disabled={busy} onClick={onSave}>
+              Save tags
             </Button>
-          ) : (
-            <Toggle
-              on={selected.room === "dj"}
-              disabled={busy}
-              label="DJ library"
-              onChange={onDj}
-            />
-          )}
-          {trashAsk?.path === selected.path ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: space[2] }}>
-              <Txt size="body" weight="semibold">
-                Move to the Trash?
-              </Txt>
-              <Txt tone="secondary" size="caption">
-                {selected.path.split("/").at(-1)} leaves the library and is not cold-stored. You can restore it from
-                the Trash. Muse will not permanently delete it.
-              </Txt>
-              <Button variant="destructive" disabled={busy} onClick={onConfirmTrash}>
-                Move to Trash
+            <div style={{ display: "flex", flexDirection: "row", gap: space[2] }}>
+              <Button grow disabled={!selected.playable} variant="outline" onClick={onPlay}>
+                {playing ? "Pause" : "Play"}
               </Button>
-              <Button variant="outline" disabled={busy} onClick={onCancelTrash}>
-                Keep file
-              </Button>
+              {!selected.processed ? (
+                <Button grow variant="outline" disabled={busy || !selected.playable} onClick={onProcessed}>
+                  Mark processed
+                </Button>
+              ) : null}
             </div>
-          ) : (
-            <Button variant="destructive" disabled={busy} onClick={onAskTrash}>
-              Mark unplayable
-            </Button>
-          )}
+            {selected.processed ? (
+              <Toggle on={selected.room === "dj"} disabled={busy} label="DJ library" onChange={onDj} />
+            ) : null}
+            {trashAsk?.path === selected.path ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: space[2] }}>
+                <Txt size="body" weight="semibold">
+                  Move to the Trash?
+                </Txt>
+                <Txt tone="secondary" size="caption">
+                  {selected.path.split("/").at(-1)} leaves the library and is not cold-stored. You can restore it from
+                  the Trash. Muse will not permanently delete it.
+                </Txt>
+                <Button variant="destructive" disabled={busy} onClick={onConfirmTrash}>
+                  Move to Trash
+                </Button>
+                <Button variant="outline" disabled={busy} onClick={onCancelTrash}>
+                  Keep file
+                </Button>
+              </div>
+            ) : (
+              <Button variant="destructive" disabled={busy} onClick={onAskTrash}>
+                Mark unplayable…
+              </Button>
+            )}
+          </div>
           <Txt tone="muted" size="micro">
             {selected.identity.slice(0, 16)}
           </Txt>

@@ -20,7 +20,7 @@ export function Toggle({
         flexDirection: "row",
         alignItems: "center",
         gap: space[3],
-        cursor: disabled ? "default" : "pointer",
+        cursor: "default",
         opacity: disabled ? motion.disabledOpacity : 1,
       }}
     >

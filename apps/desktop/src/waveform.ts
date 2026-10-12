@@ -1,3 +1,5 @@
+import { measure, space } from "./theme.ts"
+
 /** Bars in the player scrubber. Dense enough to read, not a 128-wide hairline. */
 export const WAVE_BARS = 80
 
@@ -112,4 +114,53 @@ export const ratioAtX = (x: number, geometry: ScrubGeometry): number => {
 }
 
 export const throttleMs = (lastAt: number, now: number, gap = 80): boolean => now - lastAt >= gap
+
+export const DRAG_THRESHOLD_PX = 3
+export const SETTLE_EPS = 0.008
+
+export const WAVEFORM_TIME_COL = 40
+export const WAVEFORM_NOW_PLAYING = 200
+export const WAVEFORM_RIGHT_COL = 220
+
+/** Window-x insets to the waveform track. Must match `PlayerBar` chrome. */
+export const WAVEFORM_INSET_LEFT =
+  space[4] +
+  WAVEFORM_NOW_PLAYING +
+  space[4] +
+  measure.icon +
+  space[2] +
+  measure.play +
+  space[2] +
+  measure.icon +
+  space[2] +
+  WAVEFORM_TIME_COL +
+  space[2]
+
+export const WAVEFORM_INSET_RIGHT =
+  space[4] + WAVEFORM_RIGHT_COL + space[4] + WAVEFORM_TIME_COL + space[2]
+
+export const waveformGeometry = (windowWidth: number): ScrubGeometry => ({
+  left: WAVEFORM_INSET_LEFT,
+  width: Math.max(8, windowWidth - WAVEFORM_INSET_LEFT - WAVEFORM_INSET_RIGHT),
+})
+
+export type ScrubPhase = "idle" | "armed" | "dragging" | "settling"
+
+export const shouldBeginDrag = (startX: number, x: number): boolean =>
+  Math.abs(x - startX) >= DRAG_THRESHOLD_PX
+
+export const shouldSettle = (preview: number, progress: number): boolean =>
+  Math.abs(preview - progress) <= SETTLE_EPS
+
+export const displayRatio = (
+  preview: number | null,
+  hover: number | null,
+  progress: number,
+): number => preview ?? hover ?? progress
+
+/** One playhead only — never two adjacent bars both marked as the head. */
+export const playheadBar = (shown: number, barCount: number): number => {
+  if (barCount <= 1) return 0
+  return Math.round(Math.min(1, Math.max(0, shown)) * (barCount - 1))
+}
 

@@ -15,6 +15,9 @@ function FieldShell({
     <div
       style={{
         height: measure.control,
+        minHeight: measure.control,
+        maxHeight: measure.control,
+        flexShrink: 0,
         paddingLeft: space[3],
         paddingRight: space[3],
         borderRadius: radius.md,
@@ -25,6 +28,7 @@ function FieldShell({
         flexDirection: "row",
         alignItems: "center",
         gap: space[2],
+        overflow: "hidden",
       }}
     >
       {children}
@@ -56,7 +60,7 @@ function FieldInput({
       style={{
         flexGrow: 1,
         minWidth: 0,
-        fontSize: type.size.body,
+        fontSize: type.size.bodyLg,
         fontFamily: type.family,
         color: color.text,
       }}
