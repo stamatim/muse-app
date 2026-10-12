@@ -117,6 +117,10 @@ export type AppSettings = {
   filenamePattern?: string | null
   /** Remember the metadata inspector open/closed across launches. */
   inspectorOpen?: boolean | null
+  /** Sidebar width in px. Clamped on load. */
+  sidebarWidth?: number | null
+  /** Inspector width in px. Clamped on load. */
+  inspectorWidth?: number | null
 }
 
 export type ResolvedSettings = {

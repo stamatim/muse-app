@@ -6,6 +6,11 @@ export const INBOX_REFRESH_MS = 2500
 export const formatProgress = (label: string, progress: IndexProgress): string =>
   progress.total > 0 ? `${label} ${progress.done}/${progress.total}` : label
 
+export const progressRatio = (done: number, total: number): number => {
+  if (!Number.isFinite(done) || !Number.isFinite(total) || total <= 0) return 0
+  return Math.min(1, Math.max(0, done / total))
+}
+
 export const identifyStatus = (report: IdentityReport, inboxRemaining: number): string =>
   formatIdentifySummary(report, inboxRemaining)
 

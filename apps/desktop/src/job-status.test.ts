@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { COVER_NOTE_EMBEDDED, formatIdentifySummary, formatIngestStatus } from "@muse/domain"
 
-import { formatProgress, identifyStatus, inboxRefreshNote, nextStatusAfterRefresh } from "./job-status.ts"
+import { formatProgress, identifyStatus, inboxRefreshNote, nextStatusAfterRefresh, progressRatio } from "./job-status.ts"
 
 describe("job status", () => {
   test("identify summary stays in the requested shape", () => {
@@ -31,6 +31,10 @@ describe("job status", () => {
   test("progress is visible for long jobs", () => {
     expect(formatProgress("Identifying", { done: 3, total: 12 })).toBe("Identifying 3/12")
     expect(formatProgress("Rebuilding", { done: 0, total: 0 })).toBe("Rebuilding")
+    expect(progressRatio(3, 12)).toBeCloseTo(0.25)
+    expect(progressRatio(0, 0)).toBe(0)
+    expect(progressRatio(9, 3)).toBe(1)
+    expect(progressRatio(Number.NaN, 10)).toBe(0)
   })
 
   test("inbox refresh notes only fire when the room changed", () => {
