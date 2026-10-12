@@ -10,16 +10,20 @@ end try`
     const text = (await new Response(proc.stdout).text()).trim()
     return text || null
   }
-  try {
-    const proc = Bun.spawn(["zenity", "--file-selection", "--directory", `--title=${prompt}`], {
-      stdout: "pipe",
-      stderr: "pipe",
-    })
-    const code = await proc.exited
-    const text = (await new Response(proc.stdout).text()).trim()
-    if (code === 0 && text) return text
-  } catch {
-    return null
+  for (const args of [
+    ["zenity", "--file-selection", "--directory", `--title=${prompt}`],
+    ["kdialog", "--getexistingdirectory", ".", "--title", prompt],
+  ]) {
+    try {
+      const proc = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" })
+      const [code, text] = await Promise.all([
+        proc.exited,
+        new Response(proc.stdout).text(),
+      ])
+      if (code === 0 && text.trim()) return text.trim()
+    } catch {
+      // Try another available desktop folder picker.
+    }
   }
   return null
 }
