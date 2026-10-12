@@ -67,11 +67,13 @@ export function Toaster({
             {toast.action ? (
               <div
                 testId={`toast-action-${toast.action.id}`}
+                role="button"
+                aria-label={toast.action.label}
                 tabIndex={0}
                 onClick={() => onAction(toast)}
                 onKeyDown={(event) => {
                   const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-                  if (key === "enter") onAction(toast)
+                  if (key === "enter" || key === "space" || key === " ") onAction(toast)
                 }}
                 style={{
                   alignSelf: "flex-start",

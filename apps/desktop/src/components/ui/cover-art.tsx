@@ -20,6 +20,7 @@ export function CoverArt({
     return (
       <img
         src={src}
+        alt=""
         objectFit="cover"
         style={{
           width: size,

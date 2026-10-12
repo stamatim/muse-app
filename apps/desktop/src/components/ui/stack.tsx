@@ -1,6 +1,8 @@
 import type { StyleDesc } from "@gpuix/react"
 import { Children, type ReactNode } from "react"
 
+import type { A11yProps } from "../../a11y.ts"
+
 import {
   stackStyle,
   type AlignToken,
@@ -24,6 +26,8 @@ export function Stack({
   onClick,
   onMouseEnter,
   onMouseLeave,
+  role,
+  ...a11y
 }: {
   children?: ReactNode
   direction?: StackDirection
@@ -38,11 +42,13 @@ export function Stack({
   onClick?: () => void
   onMouseEnter?: () => void
   onMouseLeave?: () => void
-}) {
+} & A11yProps) {
   const items = divider ? withDividers(children, direction) : children
   return (
     <div
       testId={testId}
+      role={role}
+      {...a11y}
       onClick={onClick}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}

@@ -1,5 +1,6 @@
 import { useState } from "react"
 
+import { isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { stackStyle } from "../../layout.ts"
@@ -20,6 +21,9 @@ export function Toggle({
   const [focused, setFocused] = useState(false)
   return (
     <div
+      role="switch"
+      aria-label={label}
+      aria-selected={on}
       tabIndex={disabled ? undefined : 0}
       testId={label}
       onFocus={() => {
@@ -33,7 +37,7 @@ export function Toggle({
       onKeyDown={(event) => {
         if (disabled) return
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-        if (key === "enter") onChange(!on)
+        if (isActivateKey(key)) onChange(!on)
       }}
       onClick={disabled ? undefined : () => onChange(!on)}
       style={{

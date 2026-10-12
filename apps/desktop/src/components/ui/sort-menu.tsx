@@ -1,6 +1,7 @@
 import { useState } from "react"
 import type { TrackSort } from "@muse/domain"
 
+import { isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { motion as Motion } from "@gpuix/react"
@@ -62,6 +63,9 @@ export function SortMenu({
     >
       <div
         testId="sort-menu"
+        role="button"
+        aria-label="Sort"
+        aria-expanded={open}
         tabIndex={0}
         onFocus={() => {
           setFocused(true)
@@ -73,7 +77,7 @@ export function SortMenu({
         }}
         onKeyDown={(event) => {
           const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-          if (key === "enter" || key === "space" || key === " ") onOpenChange(!open)
+          if (isActivateKey(key)) onOpenChange(!open)
           if (key === "escape") onOpenChange(false)
         }}
         onClick={() => onOpenChange(!open)}
@@ -112,6 +116,8 @@ export function SortMenu({
         >
         <div
           testId="sort-menu-panel"
+          role="menu"
+          aria-label="Sort tracks"
           style={{
             paddingTop: GAP.xs,
             paddingBottom: GAP.xs,
@@ -171,10 +177,27 @@ function SortMenuItem({
   checked: boolean
   onClick: () => void
 }) {
+  const [focused, setFocused] = useState(false)
   return (
     <div
       testId={`sort-${label}`}
+      role="menuitemradio"
+      aria-label={label}
+      aria-selected={checked}
+      tabIndex={0}
+      onFocus={() => {
+        setFocused(true)
+        setChromeFocused(true)
+      }}
+      onBlur={() => {
+        setFocused(false)
+        setChromeFocused(false)
+      }}
       onClick={onClick}
+      onKeyDown={(event) => {
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (isActivateKey(key)) onClick()
+      }}
       style={{
         height: measure.controlSm,
         minHeight: measure.controlSm,
@@ -185,6 +208,7 @@ function SortMenuItem({
         paddingRight: GAP.md,
         overflow: "hidden",
         cursor: "default",
+        ...focusBorder(focused),
         hover: { backgroundColor: color.overlay },
       }}
     >

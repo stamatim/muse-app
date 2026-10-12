@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { measure } from "./theme.ts"
 import {
   SEEK_THROTTLE_MS,
+  asPaintedBox,
   beginDrag,
   displayRatio,
   endDrag,
@@ -23,6 +24,9 @@ describe("seek pointer math", () => {
     expect(ratioFromPointer(0, bounds)).toBe(0)
     expect(ratioFromPointer(900, bounds)).toBe(1)
     expect(parsePaintedBounds([400, 10, 200, 44])).toEqual({ left: 400, width: 200 })
+    expect(parsePaintedBounds({ x: 400, y: 10, width: 200, height: 44 })).toEqual({ left: 400, width: 200 })
+    expect(asPaintedBox({ x: 400, y: 10, width: 200, height: 44 })?.height).toBe(44)
+    expect(asPaintedBox([400, 10, 200, 44])?.height).toBe(44)
     expect(parsePaintedBounds([0, 0, 4, 10])).toBeNull()
     expect(parsePaintedBounds(null)).toBeNull()
   })

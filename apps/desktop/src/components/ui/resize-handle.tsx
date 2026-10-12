@@ -10,6 +10,8 @@ export function ResizeHandle({
   return (
     <div
       testId={label}
+      role="separator"
+      aria-label={label}
       onMouseDown={(event) => {
         if (event.x == null) return
         onDragStart(event.x)

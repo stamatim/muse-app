@@ -41,17 +41,21 @@ function FieldInput({
   onChange,
   onFocus,
   onBlur,
+  ariaLabel,
 }: {
   value: string
   placeholder?: string
   onChange: (value: string) => void
   onFocus: () => void
   onBlur: () => void
+  ariaLabel?: string
 }) {
   return (
     <input
       value={value}
       placeholder={placeholder}
+      role={ariaLabel === "Search" ? "searchbox" : "textbox"}
+      aria-label={ariaLabel}
       onChange={(event) => onChange(event.value ?? "")}
       onFocus={onFocus}
       onBlur={onBlur}
@@ -94,6 +98,7 @@ export function TextField({
         <FieldInput
           value={value}
           placeholder={placeholder}
+          ariaLabel={label}
           onChange={onChange}
           onFocus={() => set(true)}
           onBlur={() => set(false)}
@@ -129,6 +134,7 @@ export function SearchField({
         <FieldInput
           value={value}
           placeholder={placeholder}
+          ariaLabel="Search"
           onChange={onChange}
           onFocus={() => set(true)}
           onBlur={() => set(false)}

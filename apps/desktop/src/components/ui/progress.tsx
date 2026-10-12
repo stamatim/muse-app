@@ -15,6 +15,9 @@ export function ProgressBar({
   return (
     <div
       testId="job-progress"
+      role="progressbar"
+      aria-label="Job progress"
+      aria-valuetext={`${done} of ${total}`}
       style={{
         width,
         height: 3,

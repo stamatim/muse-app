@@ -1,5 +1,9 @@
+import { useState } from "react"
 import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
+import { isActivateKey } from "../../a11y.ts"
+import { setChromeFocused } from "../../chrome-focus.ts"
+import { focusBorder } from "../../focus-style.ts"
 import { GAP } from "../../layout.ts"
 import { color, measure, radius, stroke } from "../../theme.ts"
 import { Button } from "./button.tsx"
@@ -25,7 +29,13 @@ export function QueuePanel({
   onClear: () => void
 }) {
   return (
-    <VStack testId="queue-panel" gap="sm" style={{ width: "100%", flexShrink: 0 }}>
+    <VStack
+      testId="queue-panel"
+      gap="sm"
+      role="list"
+      aria-label="Play queue"
+      style={{ width: "100%", flexShrink: 0 }}
+    >
       <HStack gap="sm">
         <Txt size="caption" weight="semibold">
           Now playing
@@ -63,6 +73,8 @@ export function QueuePanel({
               <HStack
                 key={`${path}-${index}`}
                 testId={`queue-item-${index}`}
+                role="listitem"
+                aria-label={`${title}${artist ? `, ${artist}` : ""}`}
                 gap="xs"
                 style={{
                   height: measure.control,
@@ -73,18 +85,7 @@ export function QueuePanel({
                   hover: { backgroundColor: color.overlay },
                 }}
               >
-                <div style={{ flexGrow: 1, minWidth: 0 }} onClick={() => onPlayIndex?.(index)}>
-                  <VStack gap="none" style={{ gap: 1 }}>
-                    <Txt size="body" truncate>
-                      {title}
-                    </Txt>
-                    {artist ? (
-                      <Txt tone="tertiary" size="micro" truncate>
-                        {artist}
-                      </Txt>
-                    ) : null}
-                  </VStack>
-                </div>
+                <QueueJumpHit title={title} artist={artist} onPlay={() => onPlayIndex?.(index)} />
                 <IconButton
                   name="chevronUp"
                   size="sm"
@@ -107,5 +108,48 @@ export function QueuePanel({
       )}
       <div style={{ height: stroke.hairline, backgroundColor: color.border, flexShrink: 0 }} />
     </VStack>
+  )
+}
+
+function QueueJumpHit({
+  title,
+  artist,
+  onPlay,
+}: {
+  title: string
+  artist: string
+  onPlay: () => void
+}) {
+  const [focused, setFocused] = useState(false)
+  return (
+    <div
+      style={{ flexGrow: 1, minWidth: 0, borderRadius: radius.sm, ...focusBorder(focused) }}
+      role="button"
+      aria-label={`Play ${title}`}
+      tabIndex={0}
+      onFocus={() => {
+        setFocused(true)
+        setChromeFocused(true)
+      }}
+      onBlur={() => {
+        setFocused(false)
+        setChromeFocused(false)
+      }}
+      onClick={onPlay}
+      onKeyDown={(event) => {
+        if (isActivateKey(event.key ?? event.keyChar ?? "")) onPlay()
+      }}
+    >
+      <VStack gap="none" style={{ gap: 1 }}>
+        <Txt size="body" truncate>
+          {title}
+        </Txt>
+        {artist ? (
+          <Txt tone="tertiary" size="micro" truncate>
+            {artist}
+          </Txt>
+        ) : null}
+      </VStack>
+    </div>
   )
 }

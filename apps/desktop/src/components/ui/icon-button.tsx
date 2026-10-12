@@ -1,6 +1,7 @@
 import { motion as Motion } from "@gpuix/react"
 import { useState } from "react"
 
+import { isActivateKey } from "../../a11y.ts"
 import type { IconName } from "../../icons.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
@@ -24,14 +25,18 @@ export function IconButton({
   size = "md",
   tone = "ghost",
   disabled,
+  expanded,
+  selected,
 }: {
   name: IconName
-  /** Accessible name. gpuix has no ARIA tree; also the automation testId. */
+  /** Accessible name. Also the automation testId. */
   label: string
   onClick?: () => void
   size?: IconButtonSize
   tone?: "ghost" | "accent" | "muted" | "active"
   disabled?: boolean
+  expanded?: boolean
+  selected?: boolean
 }) {
   const box = boxes[size]
   const fill =
@@ -45,6 +50,10 @@ export function IconButton({
   return (
     <div
       testId={label}
+      role="button"
+      aria-label={label}
+      aria-expanded={expanded}
+      aria-selected={selected}
       tabIndex={disabled ? undefined : 0}
       onFocus={() => {
         setFocused(true)
@@ -58,7 +67,7 @@ export function IconButton({
         if (disabled) return
         press.onKeyDown(event)
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-        if (key === "enter") onClick?.()
+        if (isActivateKey(key)) onClick?.()
       }}
       onKeyUp={press.onKeyUp}
       onMouseDown={disabled ? undefined : press.onMouseDown}

@@ -20,6 +20,7 @@ import {
   type TrackSort,
 } from "@muse/domain"
 
+import { trackRowLabel } from "./a11y.ts"
 import { actionLabel, nextActionPhase, shouldClearFeedback, type ActionPhase } from "./action-state.ts"
 import { interpretKey, seekTarget } from "./app-keys.ts"
 import { useChromeFocused } from "./chrome-focus.ts"
@@ -928,25 +929,27 @@ export function MuseApp() {
             Workshop before the booth · ⌘K
           </Txt>
         </VStack>
-        {VIEWS.map((entry) => (
-          <SidebarRow
-            key={entry.id}
-            icon={entry.icon}
-            label={entry.label}
-            count={entry.id === "settings" ? undefined : counts[entry.id]}
-            active={view === entry.id}
-            onClick={() => {
-              const stays = entry.id !== "settings" && selected?.room === entry.id
-              guardThen(stays ? selectedPath : null, () => {
-                setView(entry.id)
-                setListStart(0)
-                setSortOpen(false)
-                setQuery("")
-                setMenu(null)
-              })
-            }}
-          />
-        ))}
+        <VStack gap="xs" role="navigation" aria-label="Library">
+          {VIEWS.map((entry) => (
+            <SidebarRow
+              key={entry.id}
+              icon={entry.icon}
+              label={entry.label}
+              count={entry.id === "settings" ? undefined : counts[entry.id]}
+              active={view === entry.id}
+              onClick={() => {
+                const stays = entry.id !== "settings" && selected?.room === entry.id
+                guardThen(stays ? selectedPath : null, () => {
+                  setView(entry.id)
+                  setListStart(0)
+                  setSortOpen(false)
+                  setQuery("")
+                  setMenu(null)
+                })
+              }}
+            />
+          ))}
+        </VStack>
       </VStack>
       <div style={{ width: stroke.hairline, height: "100%", backgroundColor: color.divider, flexShrink: 0 }} />
       <ResizeHandle label="Resize sidebar" onDragStart={(x) => beginResize("sidebar", x)} />
@@ -1201,6 +1204,8 @@ export function MuseApp() {
                   itemCount={tracks.length}
                   windowStart={listStart}
                   estimatedItemHeight={measure.row}
+                  role="listbox"
+                  aria-label="Tracks"
                   style={{ flexGrow: 1, minHeight: 0, width: "100%" }}
                   onVisibleRange={(event) =>
                     setListStart(Math.max(0, Math.floor(event.startIndex ?? 0) - WINDOW / 4))
@@ -1350,6 +1355,8 @@ export function MuseApp() {
 
         <HStack
           gap="sm"
+          role="status"
+          aria-label={statusAnnounce(error, statusFromToasts(toasts), status)}
           style={{
             height: measure.status,
             minHeight: measure.status,
@@ -1469,6 +1476,9 @@ function TrackRow({
   const fill = focused ? color.overlayStrong : selected ? color.rowSelected : "transparent"
   return (
     <div
+      role="option"
+      aria-label={trackRowLabel(title, artist, formatDuration(track.durationSecs), track.playable)}
+      aria-selected={selected}
       style={{
         width: "100%",
         alignSelf: "stretch",
@@ -1562,6 +1572,8 @@ function InspectorToggle({ open, onToggle }: { open: boolean; onToggle: () => vo
       name="panel"
       label={inspectorShortcutLabel(open)}
       tone={open ? "active" : "ghost"}
+      expanded={open}
+      selected={open}
       onClick={onToggle}
     />
   )

@@ -1,6 +1,7 @@
 import { motion as Motion } from "@gpuix/react"
 import { useState, type ReactNode } from "react"
 
+import { isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { GAP } from "../../layout.ts"
@@ -56,6 +57,7 @@ export function Button({
   disabled,
   grow,
   testId,
+  label,
 }: {
   children: ReactNode
   onClick?: () => void
@@ -65,6 +67,8 @@ export function Button({
   /** Sit in a row of equal actions. */
   grow?: boolean
   testId?: string
+  /** Accessible name. Defaults to string children. */
+  label?: string
 }) {
   const look = variants[variant]
   const box = sizes[size]
@@ -72,9 +76,12 @@ export function Button({
   const press = usePress(disabled)
   const reduced = prefersReducedMotion()
   const inset = pressInset(press.pressed, Boolean(disabled), reduced)
+  const name = label ?? (typeof children === "string" ? children : undefined)
   return (
     <div
       testId={testId}
+      role="button"
+      aria-label={name}
       tabIndex={disabled ? undefined : 0}
       onFocus={() => {
         setFocused(true)
@@ -88,7 +95,7 @@ export function Button({
         if (disabled) return
         press.onKeyDown(event)
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-        if (key === "enter") onClick?.()
+        if (isActivateKey(key)) onClick?.()
       }}
       onKeyUp={press.onKeyUp}
       onMouseDown={disabled ? undefined : press.onMouseDown}

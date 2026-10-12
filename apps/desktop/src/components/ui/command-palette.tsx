@@ -8,6 +8,7 @@ import {
   stepIndex,
   type PaletteCommand,
 } from "../../command-palette.ts"
+import { focusBorder } from "../../focus-style.ts"
 import { GAP } from "../../layout.ts"
 import { color, measure, radius, stroke, type } from "../../theme.ts"
 import { HStack, VStack } from "./stack.tsx"
@@ -74,6 +75,8 @@ export function CommandPalette({
       />
       <div
         testId="command-palette"
+        role="dialog"
+        aria-label="Command palette"
         onKeyDown={(event) => {
           const command = interpretPaletteKey(event.key ?? event.keyChar ?? "")
           if (!command) return
@@ -110,6 +113,7 @@ export function CommandPalette({
           <input
             testId="command-palette-input"
             value={query}
+            aria-label="Search commands"
             placeholder="Jump to a room or run a command"
             autoFocus
             onChange={(event) => {
@@ -128,7 +132,13 @@ export function CommandPalette({
             }}
           />
         </HStack>
-        <VStack gap="none" grow style={{ overflow: "scroll", paddingTop: GAP.xs, paddingBottom: GAP.xs }}>
+        <VStack
+          gap="none"
+          grow
+          role="listbox"
+          aria-label="Commands"
+          style={{ overflow: "scroll", paddingTop: GAP.xs, paddingBottom: GAP.xs }}
+        >
           {visible.length === 0 ? (
             <VStack gap="none" align="center" style={{ paddingTop: GAP["2xl"], paddingBottom: GAP["2xl"] }}>
               <Txt tone="tertiary" size="body">
@@ -152,6 +162,9 @@ export function CommandPalette({
                     <HStack
                       key={item.id}
                       testId={`palette-${item.id}`}
+                      role="option"
+                      aria-label={item.title}
+                      aria-selected={active}
                       gap="sm"
                       onClick={() => run(item.id)}
                       style={{
@@ -162,6 +175,8 @@ export function CommandPalette({
                         paddingRight: GAP.md,
                         backgroundColor: active ? color.overlayStrong : "transparent",
                         cursor: "default",
+                        borderRadius: radius.sm,
+                        ...focusBorder(active, "transparent"),
                         hover: { backgroundColor: active ? color.overlayStrong : color.overlay },
                       }}
                     >

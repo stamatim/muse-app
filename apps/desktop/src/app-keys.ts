@@ -40,8 +40,8 @@ export const interpretKey = (
   if (chord && k === "right") return { type: "queue-next" }
   if (k === "escape") return { type: "dismiss" }
   if (typing) return null
-  if (k === "space" || k === " ") return { type: "play-pause" }
   if (chrome) return null
+  if (k === "space" || k === " ") return { type: "play-pause" }
   if (k === "enter") return { type: "play-selected" }
   if (k === "left") return { type: "seek", delta: -SEEK_STEP_SECS }
   if (k === "right") return { type: "seek", delta: SEEK_STEP_SECS }

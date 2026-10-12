@@ -1,6 +1,7 @@
 import { useGpuix, type PublicInstance } from "@gpuix/react"
 import { useEffect, useRef, useState } from "react"
 
+import { seekValueText } from "../../a11y.ts"
 import { SEEK_STEP_SECS } from "../../app-keys.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { hasUsablePeaks } from "../../file-peaks.ts"
@@ -46,7 +47,7 @@ export function SeekBar({
   const [focused, setFocused] = useState(false)
 
   const readBounds = () =>
-    paintedTrackBounds(renderer as { getElementBounds?: (id: number) => number[] | null }, trackRef.current?.id)
+    paintedTrackBounds(renderer, trackRef.current?.id)
 
   const ratioAt = (x: number | undefined): number | null => {
     if (x == null || !Number.isFinite(x)) return null
@@ -85,6 +86,9 @@ export function SeekBar({
     <div
       tabIndex={disabled ? undefined : 0}
       testId="seek-scrubber"
+      role="slider"
+      aria-label="Seek"
+      aria-valuetext={seekValueText(formatTime(drag != null ? shown * duration : positionSecs), formatTime(duration))}
       onFocus={() => {
         setFocused(true)
         setChromeFocused(true)

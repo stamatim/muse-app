@@ -1,5 +1,6 @@
 import { useState } from "react"
 
+import { isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import type { IconName } from "../../icons.ts"
@@ -25,6 +26,9 @@ export function SidebarRow({
   const [focused, setFocused] = useState(false)
   return (
     <div
+      role="button"
+      aria-label={typeof count === "number" ? `${label}, ${count}` : label}
+      aria-selected={Boolean(active)}
       tabIndex={0}
       onFocus={() => {
         setFocused(true)
@@ -36,7 +40,7 @@ export function SidebarRow({
       }}
       onKeyDown={(event) => {
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-        if (key === "enter") onClick?.()
+        if (isActivateKey(key)) onClick?.()
       }}
       onClick={onClick}
       style={{
