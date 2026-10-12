@@ -124,6 +124,9 @@ export const measure = {
   seekTime: 52,
   badgeCol: 108,
   visualizer: 96,
+  toast: 320,
+  toastOffset: 16,
+  menu: 220,
   /** Inner floating player pill. */
   player: 64,
   playerWrap: 8,

@@ -3,16 +3,20 @@ import {
   addSchemaField,
   deleteUnplayable,
   identifyInbox,
+  identifyPath,
   ingestUrl,
   loadAppSettings,
   markProcessed,
+  moveToCold,
   MuseFsLive,
   NativeIdentityLive,
   openResolved,
   readSchema,
   rebuildIndex,
   refreshInbox,
+  relocateToRoom,
   removeSchemaField,
+  restoreFromTrash,
   syncIndex,
   saveAppSettings,
   saveMetadata,
@@ -83,6 +87,22 @@ export class MuseSession {
 
   async identifyInbox(onProgress?: (progress: IndexProgress) => void) {
     return run(identifyInbox(this.settings, this.cache, onProgress))
+  }
+
+  async identifyPath(path: string) {
+    return run(identifyPath(this.settings, this.cache, path))
+  }
+
+  async moveToCold(path: string) {
+    return run(moveToCold(this.settings, this.cache, path))
+  }
+
+  async relocateToRoom(path: string, room: Room) {
+    return run(relocateToRoom(this.settings, this.cache, path, room))
+  }
+
+  async restoreFromTrash(originalPath: string, trashedPath: string) {
+    return run(restoreFromTrash(this.settings, this.cache, originalPath, trashedPath))
   }
 
   async saveMetadata(path: string, input: MetadataInput) {

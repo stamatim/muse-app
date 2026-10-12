@@ -59,6 +59,7 @@ describe("design tokens", () => {
     expect(type.mono).toBeTruthy()
     expect(measure.durationCol).toBe(56)
     expect(measure.status).toBe(36)
+    expect(measure.toast).toBe(320)
   })
 
   test("mixRgb and visColor stay on the token hues", () => {

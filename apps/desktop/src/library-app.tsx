@@ -22,22 +22,36 @@ import { CoverArt } from "./components/ui/cover-art.tsx"
 import { EmptyState } from "./components/ui/empty-state.tsx"
 import { SearchField, TextField } from "./components/ui/field.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
+import { ActionMenu } from "./components/ui/menu.tsx"
 import { Page } from "./components/ui/page.tsx"
 import { QualityBadge } from "./components/ui/quality-badge.tsx"
 import { SectionCard } from "./components/ui/section-card.tsx"
+import { SelectionBar } from "./components/ui/selection-bar.tsx"
 import { SortMenu } from "./components/ui/sort-menu.tsx"
+import { Toaster } from "./components/ui/toaster.tsx"
 import { covers } from "./cover-cache.ts"
 import {
-  draftDirty,
+  dirtyConfirmDetail,
+  dirtyConfirmTitle,
+  inspectorDraftDirty,
+  leavingDirtyTrack,
+  requestDirtyConfirm,
+  type PendingDirty,
+} from "./dirty-guard.ts"
+import {
   folderPickHint,
   inboxRefreshFail,
+  ingestUrlHint,
   inspectorShortcutLabel,
   recoverStatus,
   roomEmptyDetail,
   roomEmptyTitle,
   searchEmptyDetail,
   searchEmptyTitle,
+  statusAnnounce,
 } from "./empty-copy.ts"
+import { coverMime, coverPickHint, isCoverFile, pickCoverFile } from "./file-picker.ts"
+import { copyText, revealPath } from "./host-actions.ts"
 import { SidebarRow } from "./components/ui/sidebar-row.tsx"
 import { Toggle } from "./components/ui/toggle.tsx"
 import { Txt } from "./components/ui/txt.tsx"
@@ -55,7 +69,19 @@ import {
   selectAll,
   type Selection,
 } from "./list-selection.ts"
-import { decideTrash, requestTrashConfirm, type PendingTrash } from "./trash-confirm.ts"
+import {
+  expireToasts,
+  pushToast,
+  statusFromToasts,
+  type Toast,
+} from "./toast-queue.ts"
+import {
+  actionsForTracks,
+  ingestUrlLooksValid,
+  summarizeBulk,
+  type TrackActionId,
+} from "./track-actions.ts"
+import { decideTrash, requestTrashConfirm, requestTrashConfirmMany, type PendingTrash } from "./trash-confirm.ts"
 import { PlayerBar } from "./player-bar.tsx"
 import { player, retargetPlayback, stopIfPlaying, togglePlayback } from "./player-runtime.ts"
 import { formatProgress, inboxRefreshNote, INBOX_REFRESH_MS, nextStatusAfterRefresh } from "./job-status.ts"
@@ -115,11 +141,23 @@ export function MuseApp() {
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const [sortOpen, setSortOpen] = useState(false)
   const [trashAsk, setTrashAsk] = useState<PendingTrash | null>(null)
+  const [dirtyAsk, setDirtyAsk] = useState<PendingDirty | null>(null)
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const [menu, setMenu] = useState<{ path: string; x: number; y: number } | null>(null)
+  const [coverHint, setCoverHint] = useState<string | null>(null)
+  const afterDirty = useRef<(() => void) | null>(null)
+  const undoRestore = useRef<{ original: string; trashed: string }[] | null>(null)
+  const undoRelocate = useRef<{ path: string; room: Room }[] | null>(null)
   const scrubMove = useRef<((x: number) => void) | null>(null)
   const scrubEnd = useRef<(() => void) | null>(null)
   const [scrubbing, setScrubbing] = useState(false)
 
   useEffect(() => covers.subscribe(() => setCoverTick((value) => value + 1)), [])
+
+  useEffect(() => {
+    const id = setInterval(() => setToasts((queue) => expireToasts(queue)), 250)
+    return () => clearInterval(id)
+  }, [])
 
   useEffect(() => {
     void (async () => {
@@ -150,6 +188,20 @@ export function MuseApp() {
     if (!session || !selectedPath) return null
     return session.cache.byPath(selectedPath) ?? null
   }, [session, selectedPath, tick])
+
+  const selectedTracks = useMemo(() => {
+    void tick
+    if (!session) return []
+    return selection.paths
+      .map((path) => session.cache.byPath(path))
+      .filter((track): track is TrackRecord => Boolean(track))
+  }, [session, selection.paths, tick])
+
+  const tagsDirty = inspectorDraftDirty(selected, tags, fields, coverPath)
+
+  const notify = (input: Parameters<typeof pushToast>[1]) => {
+    setToasts((queue) => pushToast(queue, input))
+  }
 
   const allTracks = useMemo(() => {
     void tick
@@ -228,6 +280,50 @@ export function MuseApp() {
     }
   }
 
+  const runOnPaths = async (
+    label: string,
+    paths: string[],
+    each: (path: string) => Promise<string | void>,
+    verb: string,
+    undo?: { kind: "relocate"; room: Room } | { kind: "trash" },
+  ) => {
+    if (!session) return
+    await act(label, async () => {
+      let ok = 0
+      let fail = 0
+      const relocated: { path: string; room: Room }[] = []
+      const trashed: { original: string; trashed: string }[] = []
+      for (const path of paths) {
+        const track = session.cache.byPath(path)
+        const previousRoom = track?.room
+        try {
+          const dest = await each(path)
+          ok += 1
+          if (typeof dest === "string") {
+            retargetPlayback(path, dest)
+            if (undo?.kind === "relocate" && previousRoom) relocated.push({ path: dest, room: previousRoom })
+          }
+        } catch {
+          fail += 1
+        }
+      }
+      if (undo?.kind === "relocate") undoRelocate.current = relocated
+      if (undo?.kind === "trash") undoRestore.current = trashed
+      const title = summarizeBulk(verb, ok, fail)
+      notify({
+        kind: fail && !ok ? "error" : "success",
+        title,
+        action:
+          undo?.kind === "relocate" && relocated.length
+            ? { label: "Undo", id: "undo-relocate" }
+            : undo?.kind === "trash" && trashed.length
+              ? { label: "Undo", id: "undo-trash" }
+              : undefined,
+      })
+      return title
+    })
+  }
+
   const persistSettings = async (next: AppSettings) => {
     setSettings(next)
     await saveAppSettings(next)
@@ -275,9 +371,171 @@ export function MuseApp() {
 
   const applySelection = (next: Selection) => {
     setSelection(next)
+    setMenu(null)
     if (next.focus) {
       const index = orderedPaths.indexOf(next.focus)
       if (index >= 0) setListStart((start) => revealIndex(index, start, WINDOW))
+    }
+  }
+
+  const guardThen = (nextPath: string | null, proceed: () => void) => {
+    if (leavingDirtyTrack(tagsDirty, selectedPath, nextPath)) {
+      afterDirty.current = proceed
+      setDirtyAsk(requestDirtyConfirm(selectedPath!, trackTitle(selected!)))
+      if (!inspectorOpen) setInspector(true)
+      return
+    }
+    proceed()
+  }
+
+  const applySelectionGuarded = (next: Selection) => {
+    guardThen(next.anchor, () => {
+      setCoverPath("")
+      setCoverHint(null)
+      applySelection(next)
+    })
+  }
+
+  const saveSelectedTags = async () => {
+    if (!session || !selected) return
+    const dest = await session.saveMetadata(selected.path, {
+      tags: { ...tags, hasCover: selected.hasCover },
+      fields,
+    })
+    let next = dest
+    if (coverPath.trim()) {
+      const bytes = await Bun.file(coverPath.trim()).bytes()
+      writeCover(next, coverMime(coverPath.trim()), Buffer.from(bytes))
+      await session.rebuild()
+    }
+    retargetPlayback(selected.path, next)
+    setCoverPath("")
+    applySelection({ anchor: next, focus: next, paths: selection.paths.map((path) => (path === selected.path ? next : path)) })
+    notify({ kind: "success", title: "Tags saved" })
+  }
+
+  const performTrash = async (paths: string[]) => {
+    if (!session) return
+    await act("Moving to Trash", async () => {
+      let ok = 0
+      let fail = 0
+      const restored: { original: string; trashed: string }[] = []
+      for (const path of paths) {
+        try {
+          const result = await session.deleteUnplayable(path, { confirmed: true })
+          if (!result.trashed || !result.trashedPath) continue
+          stopIfPlaying(path)
+          restored.push({ original: path, trashed: result.trashedPath })
+          ok += 1
+        } catch {
+          fail += 1
+        }
+      }
+      undoRestore.current = restored
+      applySelection(emptySelection())
+      const title = summarizeBulk("Moved to Trash", ok, fail)
+      notify({
+        kind: fail && !ok ? "error" : "success",
+        title,
+        action: restored.length ? { label: "Undo", id: "undo-trash" } : undefined,
+      })
+      return title
+    })
+  }
+
+  const performAction = async (id: TrackActionId, paths: string[]) => {
+    if (!session) return
+    const tracks = paths
+      .map((path) => session.cache.byPath(path))
+      .filter((track): track is TrackRecord => Boolean(track))
+    if (id === "play") {
+      const track = tracks[0]
+      if (track?.playable) togglePlayback(track.path)
+      return
+    }
+    if (id === "reveal") {
+      const path = tracks[0]?.path
+      if (path) {
+        const ok = await revealPath(path)
+        notify(ok ? { kind: "info", title: "Revealed in Finder" } : { kind: "error", title: "Couldn’t reveal file. Open the folder in Finder." })
+      }
+      return
+    }
+    if (id === "copy-path") {
+      const path = tracks[0]?.path
+      if (path) {
+        const ok = await copyText(path)
+        notify(ok ? { kind: "success", title: "Path copied" } : { kind: "error", title: "Couldn’t copy path. Select the path in the inspector." })
+      }
+      return
+    }
+    if (id === "identify") {
+      await runOnPaths("Identifying", paths, async (path) => {
+        const result = await session.identifyPath(path)
+        return "path" in result && result.path ? result.path : path
+      }, "Identified")
+      return
+    }
+    if (id === "process") {
+      const eligible = tracks.filter((track) => track.playable && !track.processed && track.room === "inbox").map((track) => track.path)
+      await runOnPaths("Marking processed", eligible, (path) => session.markProcessed(path), "Processed")
+      if (eligible.length) setView("collection")
+      return
+    }
+    if (id === "dj-on") {
+      const eligible = tracks.filter((track) => track.processed && track.room !== "dj").map((track) => track.path)
+      await runOnPaths("Moving DJ library", eligible, (path) => session.setDjLibrary(path, true), "Added to DJ", {
+        kind: "relocate",
+        room: "collection",
+      })
+      return
+    }
+    if (id === "dj-off") {
+      const eligible = tracks.filter((track) => track.room === "dj").map((track) => track.path)
+      await runOnPaths("Moving DJ library", eligible, (path) => session.setDjLibrary(path, false), "Removed from DJ", {
+        kind: "relocate",
+        room: "dj",
+      })
+      return
+    }
+    if (id === "cold") {
+      const eligible = tracks.filter((track) => track.room !== "cold").map((track) => track.path)
+      await runOnPaths("Moving to cold storage", eligible, (path) => session.moveToCold(path), "Moved to cold storage", {
+        kind: "relocate",
+        room: "inbox",
+      })
+      return
+    }
+    if (id === "trash") {
+      setTrashAsk(requestTrashConfirmMany(paths))
+    }
+  }
+
+  const undoToast = async (toast: Toast) => {
+    if (!session) return
+    if (toast.action?.id === "undo-trash" && undoRestore.current) {
+      const items = undoRestore.current
+      undoRestore.current = null
+      await act("Restoring", async () => {
+        for (const item of items) {
+          const restored = await session.restoreFromTrash(item.original, item.trashed)
+          retargetPlayback(item.original, restored.path)
+        }
+        notify({ kind: "success", title: items.length === 1 ? "Restored from Trash" : `Restored ${items.length} files` })
+        return "Restored"
+      })
+    }
+    if (toast.action?.id === "undo-relocate" && undoRelocate.current) {
+      const items = undoRelocate.current
+      undoRelocate.current = null
+      await act("Undoing move", async () => {
+        for (const item of items) {
+          const dest = await session.relocateToRoom(item.path, item.room)
+          retargetPlayback(item.path, dest)
+        }
+        notify({ kind: "success", title: "Move undone" })
+        return "Undone"
+      })
     }
   }
 
@@ -295,8 +553,13 @@ export function MuseApp() {
         if (!command) return
         if (command.type === "toggle-inspector") setInspector(!inspectorOpen)
         else if (command.type === "dismiss") {
-          setTrashAsk(null)
-          setSortOpen(false)
+          if (menu) setMenu(null)
+          else if (dirtyAsk) {
+            setDirtyAsk(null)
+            afterDirty.current = null
+          } else if (trashAsk) setTrashAsk(null)
+          else if (toasts.length) setToasts((queue) => queue.slice(0, -1))
+          else setSortOpen(false)
         } else if (command.type === "play-pause") {
           togglePlayback(selected?.playable ? selected.path : nowPlaying)
         } else if (command.type === "play-selected") {
@@ -305,11 +568,11 @@ export function MuseApp() {
           const snap = player.snapshot()
           player.seek(seekTarget(snap.positionSecs, snap.durationSecs || 0, command.delta))
         } else if (command.type === "move") {
-          applySelection(moveSelect(orderedPaths, selection, command.delta, command.extend))
+          applySelectionGuarded(moveSelect(orderedPaths, selection, command.delta, command.extend))
         } else if (command.type === "move-edge") {
-          applySelection(moveToEdge(orderedPaths, selection, command.edge, command.extend))
+          applySelectionGuarded(moveToEdge(orderedPaths, selection, command.edge, command.extend))
         } else if (command.type === "select-all") {
-          applySelection(selectAll(orderedPaths, selection))
+          applySelectionGuarded(selectAll(orderedPaths, selection))
         }
       }}
       style={{
@@ -353,10 +616,14 @@ export function MuseApp() {
             count={entry.id === "settings" ? undefined : counts[entry.id]}
             active={view === entry.id}
             onClick={() => {
-              setView(entry.id)
-              setListStart(0)
-              setSortOpen(false)
-              setQuery("")
+              const stays = entry.id !== "settings" && selected?.room === entry.id
+              guardThen(stays ? selectedPath : null, () => {
+                setView(entry.id)
+                setListStart(0)
+                setSortOpen(false)
+                setQuery("")
+                setMenu(null)
+              })
             }}
           />
         ))}
@@ -499,11 +766,12 @@ export function MuseApp() {
                       />
                     </div>
                     <Button
-                      disabled={busy || !ingestUrl.trim()}
+                      disabled={busy || !ingestUrlLooksValid(ingestUrl)}
                       onClick={() =>
                         act("Downloading", async () => {
                           const result = await session.ingest(ingestUrl.trim())
                           setIngestUrl("")
+                          notify({ kind: "success", title: formatIngestStatus(result) })
                           return formatIngestStatus(result)
                         })
                       }
@@ -512,7 +780,11 @@ export function MuseApp() {
                     </Button>
                   </div>
                 ) : null}
-                {view === "inbox" ? (
+                {view === "inbox" && ingestUrl.trim() && !ingestUrlLooksValid(ingestUrl) ? (
+                  <Txt tone="tertiary" size="caption">
+                    {ingestUrlHint()}
+                  </Txt>
+                ) : view === "inbox" ? (
                   <Txt tone="tertiary" size="caption">
                     Files dropped in Finder show up here. Identify to resolve keepers. A download is not identity.
                   </Txt>
@@ -556,6 +828,21 @@ export function MuseApp() {
                   Quality
                 </Txt>
               </div>
+              <SelectionBar
+                count={selection.paths.length}
+                busy={busy}
+                canProcess={selectedTracks.some((track) => track.playable && !track.processed && track.room === "inbox")}
+                canDjOn={selectedTracks.some((track) => track.processed && track.room !== "dj")}
+                canDjOff={selectedTracks.some((track) => track.room === "dj")}
+                canCold={selectedTracks.some((track) => track.room !== "cold")}
+                onIdentify={() => void performAction("identify", selection.paths)}
+                onProcess={() => void performAction("process", selection.paths)}
+                onDjOn={() => void performAction("dj-on", selection.paths)}
+                onDjOff={() => void performAction("dj-off", selection.paths)}
+                onCold={() => void performAction("cold", selection.paths)}
+                onTrash={() => void performAction("trash", selection.paths)}
+                onClear={() => applySelectionGuarded(emptySelection())}
+              />
 
               {tracks.length === 0 ? (
                 query.trim() ? (
@@ -592,9 +879,18 @@ export function MuseApp() {
                       coverSrc={coverFor(track.path)}
                       onSelect={(event) => {
                         setSortOpen(false)
-                        applySelection(clickSelect(orderedPaths, selection, track.path, clickModsFromEvent(event)))
+                        applySelectionGuarded(
+                          clickSelect(orderedPaths, selection, track.path, clickModsFromEvent(event)),
+                        )
                       }}
                       onPlay={() => track.playable && togglePlayback(track.path)}
+                      onMenu={(x, y) => {
+                        const next = clickSelect(orderedPaths, selection, track.path, { toggle: false, range: false })
+                        applySelectionGuarded(next)
+                        if (!leavingDirtyTrack(tagsDirty, selectedPath, next.anchor)) {
+                          setMenu({ path: track.path, x, y })
+                        }
+                      }}
                     />
                   ))}
                 </virtual-list>
@@ -616,40 +912,24 @@ export function MuseApp() {
               busy={busy}
               playing={selected?.path === nowPlaying && isPlaying}
               onPlay={() => selected?.playable && togglePlayback(selected.path)}
-              onSave={() =>
-                selected &&
-                act("Writing tags", async () => {
-                  const dest = await session.saveMetadata(selected.path, {
-                    tags: { ...tags, hasCover: selected.hasCover },
-                    fields,
-                  })
-                  if (coverPath.trim()) {
-                    const bytes = await Bun.file(coverPath.trim()).bytes()
-                    const mime = coverPath.endsWith(".png") ? "image/png" : "image/jpeg"
-                    writeCover(dest, mime, Buffer.from(bytes))
-                    await session.rebuild()
-                  }
-                  retargetPlayback(selected.path, dest)
-                  applySelection({ anchor: dest, focus: dest, paths: [dest] })
-                })
-              }
-              onProcessed={() =>
-                selected &&
-                act("Marking processed", async () => {
-                  const dest = await session.markProcessed(selected.path)
-                  retargetPlayback(selected.path, dest)
-                  applySelection({ anchor: dest, focus: dest, paths: [dest] })
-                  setView("collection")
-                })
-              }
-              onDj={(on) =>
-                selected &&
-                act("Moving DJ library", async () => {
-                  const dest = await session.setDjLibrary(selected.path, on)
-                  retargetPlayback(selected.path, dest)
-                  applySelection({ anchor: dest, focus: dest, paths: [dest] })
-                })
-              }
+              coverHint={coverHint}
+              dirtyAsk={dirtyAsk}
+              onBrowseCover={async () => {
+                const path = await pickCoverFile("Choose cover art")
+                if (path && isCoverFile(path)) {
+                  setCoverPath(path)
+                  setCoverHint(null)
+                } else setCoverHint(coverPickHint())
+              }}
+              onDropCover={(path) => {
+                if (isCoverFile(path)) {
+                  setCoverPath(path)
+                  setCoverHint(null)
+                } else setCoverHint("Drop a JPEG, PNG, GIF, or WebP file.")
+              }}
+              onSave={() => selected && act("Writing tags", () => saveSelectedTags())}
+              onProcessed={() => selected && void performAction("process", [selected.path])}
+              onDj={(on) => selected && void performAction(on ? "dj-on" : "dj-off", [selected.path])}
               trashAsk={trashAsk}
               onAskTrash={() => {
                 if (selected) setTrashAsk(requestTrashConfirm(selected.path))
@@ -658,14 +938,26 @@ export function MuseApp() {
               onConfirmTrash={() => {
                 const decision = decideTrash(trashAsk, "confirm")
                 setTrashAsk(null)
-                if (!decision.confirmed || !decision.path) return
-                const path = decision.path
-                void act("Moving to Trash", async () => {
-                  const result = await session.deleteUnplayable(path, { confirmed: decision.confirmed })
-                  if (!result.trashed) return
-                  stopIfPlaying(path)
-                  applySelection(emptySelection())
+                if (!decision.confirmed || !decision.paths.length) return
+                void performTrash(decision.paths)
+              }}
+              onDirtySave={() => {
+                setDirtyAsk(null)
+                void act("Writing tags", async () => {
+                  await saveSelectedTags()
+                  afterDirty.current?.()
+                  afterDirty.current = null
                 })
+              }}
+              onDirtyDiscard={() => {
+                setDirtyAsk(null)
+                setCoverPath("")
+                afterDirty.current?.()
+                afterDirty.current = null
+              }}
+              onDirtyStay={() => {
+                setDirtyAsk(null)
+                afterDirty.current = null
               }}
             />
           </div>
@@ -702,7 +994,7 @@ export function MuseApp() {
           }}
         >
           <Txt tone={error ? "text" : "tertiary"} size="micro" style={{ flexGrow: 1, minWidth: 0 }} truncate>
-            {error ?? status}
+            {statusAnnounce(error, statusFromToasts(toasts), status)}
           </Txt>
           {error ? (
             <Button size="sm" variant="ghost" onClick={() => setError(null)}>
@@ -711,6 +1003,23 @@ export function MuseApp() {
           ) : null}
         </div>
       </div>
+      <Toaster toasts={toasts} onChange={setToasts} onAction={(toast) => void undoToast(toast)} />
+      {menu ? (
+        <div
+          style={{
+            position: "absolute",
+            left: menu.x > 8 ? menu.x : undefined,
+            right: menu.x > 8 ? undefined : measure.toastOffset,
+            top: menu.y > 8 ? menu.y : TITLEBAR_CLEARANCE + 120,
+          }}
+        >
+          <ActionMenu
+            items={actionsForTracks(selectedTracks.length ? selectedTracks : selected ? [selected] : [])}
+            onPick={(id) => void performAction(id as TrackActionId, selection.paths.length ? selection.paths : [menu.path])}
+            onClose={() => setMenu(null)}
+          />
+        </div>
+      ) : null}
       {scrubbing ? (
         <div
           testId="seek-capture"
@@ -741,6 +1050,7 @@ function TrackRow({
   coverSrc,
   onSelect,
   onPlay,
+  onMenu,
 }: {
   track: TrackRecord
   index: number
@@ -750,6 +1060,7 @@ function TrackRow({
   coverSrc: string | null
   onSelect: (event: { modifiers?: { shift?: boolean; cmd?: boolean; ctrl?: boolean }; clickCount?: number }) => void
   onPlay: () => void
+  onMenu: (x: number, y: number) => void
 }) {
   void index
   const title = trackTitle(track)
@@ -779,7 +1090,10 @@ function TrackRow({
           if ((event.clickCount ?? 1) >= 2 && track.playable) onPlay()
         }}
         onAuxClick={(event) => {
-          if (event.isRightClick) onSelect({ modifiers: undefined, clickCount: 1 })
+          if (event.isRightClick) {
+            onSelect({ modifiers: undefined, clickCount: 1 })
+            onMenu(event.x ?? 0, event.y ?? 0)
+          }
         }}
         style={{
           flexGrow: 1,
@@ -836,6 +1150,11 @@ function TrackRow({
         </Txt>
         <QualityBadge label={quality} />
       </div>
+      {selected || focused ? (
+        <IconButton name="more" size="sm" label="Track actions" onClick={() => onMenu(0, 0)} />
+      ) : (
+        <div style={{ width: measure.iconSm, height: measure.iconSm, flexShrink: 0 }} />
+      )}
     </div>
   )
 }
@@ -873,6 +1192,13 @@ function Inspector({
   onCancelTrash,
   onConfirmTrash,
   onTyping,
+  coverHint,
+  dirtyAsk,
+  onBrowseCover,
+  onDropCover,
+  onDirtySave,
+  onDirtyDiscard,
+  onDirtyStay,
 }: {
   open: boolean
   selected: TrackRecord | null
@@ -885,6 +1211,7 @@ function Inspector({
   coverSrc: string | null
   coverPath: string
   setCoverPath: (value: string) => void
+  coverHint: string | null
   busy: boolean
   playing: boolean
   onPlay: () => void
@@ -895,29 +1222,18 @@ function Inspector({
   onAskTrash: () => void
   onCancelTrash: () => void
   onConfirmTrash: () => void
+  dirtyAsk: PendingDirty | null
+  onBrowseCover: () => void
+  onDropCover: (path: string) => void
+  onDirtySave: () => void
+  onDirtyDiscard: () => void
+  onDirtyStay: () => void
 }) {
   if (!open) return null
 
   const source = selected ? formatSource(selected.source) : ""
   const quality = selected ? formatQualityBadge(selected) : ""
-  const tagsDirty = selected
-    ? draftDirty(
-        {
-          title: selected.title ?? "",
-          artist: selected.artist ?? "",
-          albumArtist: selected.albumArtist ?? "",
-          album: selected.album ?? "",
-          date: selected.date ?? "",
-          trackNumber: selected.trackNumber ?? "",
-          genres: selected.genres ?? "",
-          remixer: selected.remixer ?? "",
-          label: selected.label ?? "",
-        },
-        tags,
-      ) ||
-      draftDirty(selected.fields, fields) ||
-      Boolean(coverPath.trim())
-    : false
+  const tagsDirty = inspectorDraftDirty(selected, tags, fields, coverPath)
 
   return (
     <div
@@ -941,8 +1257,40 @@ function Inspector({
         <EmptyState title="No track selected" detail="Click a row, or use the arrows. Inspector follows the last click." />
       ) : (
         <>
+          {dirtyAsk ? (
+            <SectionCard
+              compact
+              title={dirtyConfirmTitle(dirtyAsk.title)}
+              description={dirtyConfirmDetail()}
+              actions={
+                <>
+                  <Button size="sm" variant="ghost" onClick={onDirtyStay}>
+                    Keep editing
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={onDirtyDiscard}>
+                    Discard
+                  </Button>
+                  <Button size="sm" onClick={onDirtySave}>
+                    Save tags
+                  </Button>
+                </>
+              }
+            />
+          ) : null}
           <div style={{ display: "flex", flexDirection: "column", gap: space[2], paddingTop: space[1] }}>
-            <CoverArt src={coverSrc} size={measure.cover} radius={radius.lg} />
+            <div
+              testId="cover-drop"
+              onClick={onBrowseCover}
+              onAuxClick={(event) => {
+                const path =
+                  (event as { paths?: string[] }).paths?.[0] ??
+                  (event as { files?: string[] }).files?.[0] ??
+                  ""
+                if (path) onDropCover(path)
+              }}
+            >
+              <CoverArt src={coverPath.trim() || coverSrc} size={measure.cover} radius={radius.lg} />
+            </div>
             <Txt size="title" weight="semibold" truncate>
               {trackTitle(selected)}
             </Txt>
@@ -1012,13 +1360,29 @@ function Inspector({
                 onFocusChange={onTyping}
               />
             ))}
-            <TextField
-              label="Cover file"
-              value={coverPath}
-              onChange={setCoverPath}
-              placeholder="/path/to/art.jpg"
-              onFocusChange={onTyping}
-            />
+            <div style={{ display: "flex", flexDirection: "row", gap: space[2], alignItems: "flex-end" }}>
+              <div style={{ flexGrow: 1 }}>
+                <TextField
+                  label="Cover file"
+                  value={coverPath}
+                  onChange={setCoverPath}
+                  placeholder="/path/to/art.jpg"
+                  onFocusChange={onTyping}
+                />
+              </div>
+              <Button variant="outline" disabled={busy} onClick={onBrowseCover}>
+                Browse
+              </Button>
+            </div>
+            {coverHint ? (
+              <Txt tone="tertiary" size="caption">
+                {coverHint}
+              </Txt>
+            ) : (
+              <Txt tone="tertiary" size="caption">
+                Browse or type a path. Drop an image onto the cover.
+              </Txt>
+            )}
           </SectionCard>
           <SectionCard compact title="Playback" description="Play this file or move it to the next room.">
             <div style={{ display: "flex", flexDirection: "row", gap: space[2] }}>
@@ -1039,9 +1403,11 @@ function Inspector({
             compact
             title="Remove"
             description={
-              trashAsk?.path === selected.path
-                ? `${selected.path.split("/").at(-1)} leaves the library and is not cold-stored. You can restore it from the Trash. Muse will not permanently delete it.`
-                : "Mark the file unplayable and send it to the Trash."
+              trashAsk?.paths.length
+                ? trashAsk.paths.length === 1
+                  ? `${selected.path.split("/").at(-1)} leaves the library and is not cold-stored. You can restore it from the Trash. Muse will not permanently delete it.`
+                  : `Move ${trashAsk.paths.length} files to Trash? They leave the library and are not cold-stored. Muse will not permanently delete them.`
+                : "Send the file to the Trash. Confirm first — Muse will not permanently delete it."
             }
             actions={
               trashAsk?.path === selected.path ? (

@@ -42,6 +42,10 @@ Read every `SKILL.md` under `.agents/skills/` (none under `.cursor/skills/`):
 | Native `<button>` / ARIA | gpuix host has no button role | `testId` / `label`, `tabIndex`, visible focus, keyboard path |
 | Kit `DropdownMenu` / rem helpers | Scoped fix in an existing gpuix app; Muse already owns `space` / `measure` | Do not add `gpui_kit`; do not migrate px tokens to rem in this PR |
 | `apple-design` / `emil-design-eng` “only say I’m ready” | User asked to audit and implement | Follow the user task and `better-interface` |
+| Undo instead of confirm (`apple-design` Agency, `better-writing`) | FR-309 / ADR-0011: confirm before Trash | Confirm Trash (required), then Undo toast to restore |
+| Auto-dismiss every toast (user request) | `better-accessibility`: action/error toasts stay | Success/info auto-dismiss; error and Undo stay |
+| rem / Dynamic Type (`apple-design`, GPUI Kit) | User: leave rem zoom deferred; `better-ui` keep project tokens | Stay on px `space` / `measure` |
+| Press scale `0.96` / springs | gpuix has no `transform`; better-ui: no motion on frequent chrome | Opacity press; toasts are instant (no spring) |
 
 ## Verification
 
@@ -111,31 +115,29 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 
 ---
 
-## Deferred (follow-ups)
+## Follow-up status (after the deferred-actions pass)
 
-Do not half-do these in this PR.
-
-| Item | Recommendation | Effort |
+| Item | Status | Notes |
 | --- | --- | --- |
-| Bulk actions on multi-select (tag, trash, DJ, Identify subset) | Add a quiet selection count + one overflow menu once the selection model is trusted on macOS | L |
-| Job cancel (Identify / Rebuild / Download) | Needs cancellable Effect work; show a Cancel next to the status once the domain can abort | L |
-| Near-miss “N to review” | A review pane, not a status string. Product flow first | L |
-| AccessKit / real roles | gpuix host work; keep labels and keyboard until the renderer exposes a tree | L |
-| Context menu (Play, Reveal, Copy path, Trash) | Use `onAuxClick` + a Kit-like menu when we have one; right-click already selects | M |
-| Dirty-tag confirm on selection change | Prefer the Unsaved cue now; a confirm would change core flow | M |
-| Cover file Browse | Need a file (not folder) picker; keep the path field | M |
-| Slide-over toasts | Status bar is enough until Sonner-like overlay exists in gpuix | L |
-| Virtualize + measure at rem zoom | Token scale is px; rem migration is a design-system PR | L |
-| Full-file waveform | Out of scope; player is a solid bar | L |
-| Adopt GPUI Kit | Ask first; scoped polish must not migrate the stack | L |
-| Motion on inspector open / sort menu | Skills: no animation on frequent chrome; instant is correct | — |
-| Inbox URL validation before download | Cheap later; invalid URLs already fail with a recover line | S |
-| Multi-column rows + … menu | Earlier PR follow-up; still right | L |
+| Bulk actions on multi-select | **Done** | Selection bar (2+) + row `…` / right-click. Process, Identify, DJ, cold storage, Trash… Undo after cold / DJ / trash. |
+| Context menu / row `…` | **Done** | `onAuxClick` + `ActionMenu`. Play, Reveal, Copy path, Identify, Process, DJ, Cold, Trash… |
+| Dirty-tag confirm | **Done** | Save tags / Discard / Keep editing before leaving a dirty track. |
+| Cover file Browse | **Done** | Native image picker + path field + drop onto cover (uses picker as the single-pointer path). |
+| Toasts | **Done** | Stacked bottom-right. Success/info auto-dismiss (hover-pause). Error and Undo stay until dismissed. Escape dismisses the top toast. Status strip announces the newest toast. |
+| Inbox URL validation | **Done** | Download stays disabled until `http(s)://…`. |
+| Job cancel | **Open** | Next PR: AbortSignal through identify / rebuild / ingest. |
+| Near-miss review UI | **Open** | Next PR: persist pairs + confirm same / keep both / dismiss. |
+| AccessKit / real roles | **Plan only** | gpuix React still has no tree. Keep `label` / `tabIndex` / visible focus / status announce. Host work: expose AccessKit roles for button, menu, dialog, and status. Until then VoiceOver will not read Muse. |
+| Virtualize + rem zoom | **Deferred** | apple-design / GPUI Kit prefer rem. better-ui says keep project tokens. User asked to leave rem zoom deferred; px `space` / `measure` stay. |
+| Full-file waveform | **Deferred** | Player is a solid bar. |
+| Adopt GPUI Kit | **Deferred** | Skill: ask first. User left this deferred. |
+| Motion on inspector / sort | **OK** | better-ui: no animation on frequent chrome. Instant is correct. |
 
 ---
 
 ## What the owner should check by hand on macOS
 
+### From the first polish pass
 1. Shift-click and ⌘-click in a long Inbox list; inspector follows the last anchor; arrows extend with Shift.
 2. Enter plays the focused playable track; Space pauses; neither fires while the search or a tag field is focused.
 3. ← / → skip 10 seconds from the window and from the seek bar; Home / End on the list vs the seek bar.
@@ -146,6 +148,16 @@ Do not half-do these in this PR.
 8. Focus rings on sidebar, Sort, buttons, seek bar, volume (Tab).
 9. Long title, missing cover, unplayable row, hour-long duration.
 10. Resize with sidebar + inspector + floating player; scrubber still tracks.
+
+### From the deferred-actions pass
+11. Select two or more tracks — selection bar: Identify, Process / DJ / Cold, Trash…, Clear.
+12. Right-click and `…` on a row — Play, Reveal in Finder, Copy path, room actions, Trash…
+13. Edit tags, then click another row — Save tags / Discard / Keep editing. Escape keeps editing.
+14. Cover Browse picks an image; typed path still works; drop hint is visible.
+15. Trash one or many — confirm (FR-309), then Undo toast restores the file(s).
+16. Move to cold storage — toast Undo returns the file to the previous room.
+17. Success toasts fade; error and Undo stay; hover pauses; Escape dismisses the top toast.
+18. Ingest Download stays disabled until the URL is `http(s)://…`.
 
 ---
 

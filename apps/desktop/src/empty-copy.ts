@@ -41,6 +41,11 @@ export const inboxRefreshFail = (): string =>
 export const inspectorShortcutLabel = (open: boolean): string =>
   open ? "Hide metadata (⌘I)" : "Show metadata (⌘I)"
 
+export const ingestUrlHint = (): string => "Paste a full http(s) URL. yt-dlp needs the whole link."
+
+export const statusAnnounce = (error: string | null, toast: string | null, status: string): string =>
+  error ?? toast ?? status
+
 export const draftDirty = (current: Record<string, string>, next: Record<string, string>): boolean => {
   const keys = new Set([...Object.keys(current), ...Object.keys(next)])
   for (const key of keys) {
