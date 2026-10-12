@@ -6,14 +6,16 @@ import { setChromeFocused } from "./chrome-focus.ts"
 import { BarVisualizer } from "./components/ui/bar-visualizer.tsx"
 import { Button } from "./components/ui/button.tsx"
 import { CoverArt } from "./components/ui/cover-art.tsx"
+import { FileWaveform } from "./components/ui/file-waveform.tsx"
 import { QueuePanel } from "./components/ui/queue-panel.tsx"
 import { focusBorder } from "./focus-style.ts"
 import { Icon } from "./components/ui/icon.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
 import { SeekBar } from "./components/ui/seek-bar.tsx"
 import { Txt } from "./components/ui/txt.tsx"
+import { peaksForPath } from "./file-peaks.ts"
 import { repeatLabel, trackEnded, type RepeatMode } from "./play-queue.ts"
-import { player, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
+import { player, requestFilePeaks, cancelFilePeaks, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
 import { paintedTrackBounds, ratioFromPointer } from "./scrubber.ts"
 import { color, measure, radius, space, stroke } from "./theme.ts"
 
@@ -76,6 +78,8 @@ export function PlayerBar({
     const id = setInterval(() => {
       const next = player.snapshot()
       if (trackEnded(prevSnap.current, next) && next.path) onTrackEndedRef.current?.(next.path)
+      if (next.path) requestFilePeaks(next.path)
+      else if (prevSnap.current.path) cancelFilePeaks()
       prevSnap.current = next
       setSnap(next)
       setNowMs(Date.now())
@@ -92,6 +96,7 @@ export function PlayerBar({
   const progress = duration > 0 ? Math.min(1, snap.positionSecs / duration) : 0
   const silent = snap.outputHost === "silent"
   const spectrum = snap.visualizer.spectrum
+  const filePeaks = peaksForPath(snap.path, snap.filePeaksPath, snap.filePeaks)
 
   return (
     <div
@@ -144,6 +149,14 @@ export function PlayerBar({
                 width={measure.visualizer}
                 height={48}
               />
+              {filePeaks ? (
+                <FileWaveform
+                  testId="now-playing-waveform"
+                  peaks={filePeaks}
+                  progress={progress}
+                  height={measure.fileWave}
+                />
+              ) : null}
               {onReveal ? (
                 <div style={{ alignSelf: "flex-start" }}>
                   <Button size="sm" variant="outline" onClick={onReveal}>
@@ -252,6 +265,7 @@ export function PlayerBar({
           duration={duration}
           positionSecs={snap.positionSecs}
           disabled={!snap.path || duration <= 0}
+          peaks={filePeaks}
           onSeek={(ratio) => duration > 0 && player.seek(ratio * duration)}
           onScrubDrag={onScrubDrag}
         />

@@ -130,7 +130,7 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 | AccessKit / real roles | **Plan only** | gpuix React still has no tree. Keep `label` / `tabIndex` / visible focus / status announce. Host work: expose AccessKit roles for button, menu, dialog, and status. Until then VoiceOver will not read Muse. |
 | Virtualize + rem zoom | **Deferred** | apple-design / GPUI Kit prefer rem. better-ui says keep project tokens. User asked to leave rem zoom deferred; px `space` / `measure` stay. |
 | Play queue | **Done** | Pure `play-queue.ts` model. Play Next / Add to Queue in row `…`, right-click, bulk bar, and ⌘K. Previous/Next follow list order (sort/search). Shuffle + repeat (off/all/one) on the player. Queue lives in the expanded now-playing card: Now playing + Next up, move up/down, remove, Clear. Auto-advance on natural end (engine has no preload, so the next file loads immediately). Persist in `settings.json`. Missing/unplayable paths are pruned and skipped. |
-| Full-file waveform | **Deferred** | Player is a solid bar. Engine still exposes only the live tap, not decoded full-file peaks. |
+| Full-file waveform | **Done** | Engine extracts 256 peak buckets in the background, caches them under `~/Library/Caches/Muse/peaks` (path + mtime + size). The solid-bar scrubber stays: peaks paint inside the 10px track, played portion `#007BFF`, 2px playhead. Fallback is the current fill while loading or if decode fails. Expanded now-playing shows a taller read-only waveform. Row thumbnails deferred (virtual-list cost). |
 | Adopt GPUI Kit | **Deferred** | Skill: ask first. User left this deferred. |
 | Motion on inspector / sort | **OK** | better-ui: no animation on frequent chrome. Instant is correct. |
 
@@ -170,6 +170,14 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 25. Let a track finish — the next file loads immediately (no gapless preload; the engine is still one file at a time).
 26. Quit and relaunch — queue, shuffle, and repeat persist. A missing or unplayable queued file is skipped, not selected.
 27. Tokens stay monochrome + `#007BFF`. Shuffle/repeat use the accent tone only when on.
+
+### From the full-file waveform pass
+28. Play a track — the solid 10px bar stays; a dim peak shape fills in after a beat. Played portion is `#007BFF`. The 2px playhead and click/drag seek are unchanged.
+29. Expand now playing — a taller read-only waveform appears above the queue. It is not a second scrubber.
+30. Seek while peaks are still loading — the current solid fill is there; peaks replace it when ready, without a jump in the playhead.
+31. A damaged or tiny silent file keeps the solid bar (no empty scribble).
+32. Quit and replay the same file — peaks appear immediately from the disk cache. After touching the file (mtime/size) they recompute.
+33. List scrolling stays as it was. Row waveform thumbnails are not in this pass.
 
 ---
 

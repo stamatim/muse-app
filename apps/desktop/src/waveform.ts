@@ -12,10 +12,10 @@ const fnv = (input: string): number => {
 }
 
 /**
- * Calm placeholder envelope for a path. The engine only exposes a live tap of
- * the current buffer (`visualizer.waveform`, 128 signed peaks), not a decoded
- * full-file waveform. Seeding a deterministic shape means the scrubber looks
- * like a track immediately; live peaks paint over it as playback advances.
+ * Calm placeholder envelope for a path. Kept for tests and any surface that
+ * still wants a deterministic stand-in. The player scrubber now prefers
+ * decoded full-file peaks from the native extractor (`filePeaks` on the
+ * snapshot) and falls back to the solid bar while those load.
  */
 export const seedEnvelope = (key: string, bars = WAVE_BARS): number[] => {
   const salt = fnv(key || "idle")

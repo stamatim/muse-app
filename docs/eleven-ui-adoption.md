@@ -32,7 +32,7 @@ Behavior and data handling are unchanged: identify, ingest, relocate, trash, and
 | --- | --- |
 | `orb.tsx` | Three.js / WebGL. gpuix cannot host it. The bar visualizer covers “now playing is alive.” |
 | `matrix.tsx` | LED-grid / VU toy. Too loud for a calm library. |
-| `waveform.tsx`, `live-waveform.tsx` | Canvas + microphone. The seek bar already replaced the old waveform scrubber (PR #17). Live spectrum feeds the bar visualizer instead. |
+| `waveform.tsx`, `live-waveform.tsx` | Canvas + microphone. The seek bar stays a solid bar; decoded file peaks now paint inside it (native extractor). Live spectrum still feeds the bar visualizer. |
 | `conversation-bar`, `conversation`, `speech-input`, `transcript-viewer`, `mic-selector`, `voice-picker` | Voice-chat / transcription products. Muse is a music library. |
 | `AudioPlayerSpeed` | Native player has no playback-rate API. Adding one is a player-engine change, not UI. |
 | Play-button buffering spinner | Local files decode in `load()`; `JsPlayerSnapshot` has no buffering flag. |

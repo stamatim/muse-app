@@ -82,7 +82,7 @@ Terms: **vault** is the user-picked library root. **Work** is a piece of audio i
 | --- | --- | --- | --- |
 | FR-701 | The user can play, pause, and seek any track in any room, and see what is playing. | now | Accepted |
 | FR-702 | Playback runs through native audio, not JS audio. | now | Accepted — see OQ-701 |
-| FR-703 | A visualizer (spectrum / waveform, in the spirit of [cliamp](https://www.cliamp.stream/)) reacts to the playing audio. | now | Accepted |
+| FR-703 | A visualizer (spectrum / waveform, in the spirit of [cliamp](https://www.cliamp.stream/)) reacts to the playing audio. The seek bar can show decoded full-file peaks inside the solid track. | now | Accepted |
 | FR-704 | The player is single-track. It offers no A→B mix audition, second deck, or crossfade tooling. | now | Accepted |
 | FR-705 | The user can queue tracks (Play Next / Add to Queue), skip previous/next, shuffle, and repeat (off / all / one). One file plays at a time. The rest of the current list (sort/search) is the default remainder. | now | Accepted |
 

@@ -64,6 +64,24 @@ describe("native player", () => {
     expect(player.snapshot().playing).toBe(false)
   })
 
+  test("extracts full-file peaks in the background", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "muse-peaks-"))
+    const path = join(dir, "tone.wav")
+    writeSineWav(path, 220, 0.35)
+    const player = spawn()
+    player.requestFilePeaks(path)
+    let snap = player.snapshot()
+    for (let i = 0; i < 80 && !snap.filePeaks?.length; i += 1) {
+      await Bun.sleep(15)
+      snap = player.snapshot()
+    }
+    expect(snap.filePeaksPath).toBe(path)
+    expect(snap.filePeaks?.length).toBe(256)
+    expect(snap.filePeaks?.some((value) => value > 0.15)).toBe(true)
+    player.requestFilePeaks(path)
+    expect(player.snapshot().filePeaks?.length).toBe(256)
+  })
+
   test("rejects garbage audio", () => {
     const dir = mkdtempSync(join(tmpdir(), "muse-player-"))
     const path = join(dir, "nope.wav")

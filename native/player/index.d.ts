@@ -11,6 +11,8 @@ export declare class NativePlayer {
   setVolume(volume: number): void
   consume(frames: number): void
   snapshot(): JsPlayerSnapshot
+  requestFilePeaks(path: string): void
+  cancelFilePeaks(): void
   shutdown(): void
 }
 
@@ -26,6 +28,9 @@ export interface JsPlayerSnapshot {
   volume: number
   visualizer: JsVisFrame
   error?: string
+  filePeaks?: Array<number>
+  filePeaksPath?: string
+  filePeaksError?: string
 }
 
 export interface JsTrackInfo {

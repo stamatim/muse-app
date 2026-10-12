@@ -120,6 +120,8 @@ export const measure = {
   waveformHit: 44,
   /** Visual height of the solid seek track. Hover does not change this. */
   seek: 10,
+  /** Read-only full-file waveform in the expanded now-playing card. */
+  fileWave: 36,
   durationCol: 56,
   seekTime: 52,
   badgeCol: 108,
