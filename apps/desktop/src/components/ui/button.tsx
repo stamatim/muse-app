@@ -1,9 +1,12 @@
+import { motion as Motion } from "@gpuix/react"
 import { useState, type ReactNode } from "react"
 
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { GAP } from "../../layout.ts"
-import { color, measure, motion, radius, stroke, type } from "../../theme.ts"
+import { innerSize, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "../../press-paint.ts"
+import { color, measure, radius, stroke, type } from "../../theme.ts"
+import { usePress } from "../../use-press.ts"
 
 type Variant = "default" | "destructive" | "outline" | "ghost"
 type Size = "sm" | "md"
@@ -66,7 +69,9 @@ export function Button({
   const look = variants[variant]
   const box = sizes[size]
   const [focused, setFocused] = useState(false)
-  const ring = focusBorder(focused, look.borderColor)
+  const press = usePress(disabled)
+  const reduced = prefersReducedMotion()
+  const inset = pressInset(press.pressed, Boolean(disabled), reduced)
   return (
     <div
       testId={testId}
@@ -81,9 +86,14 @@ export function Button({
       }}
       onKeyDown={(event) => {
         if (disabled) return
+        press.onKeyDown(event)
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
         if (key === "enter") onClick?.()
       }}
+      onKeyUp={press.onKeyUp}
+      onMouseDown={disabled ? undefined : press.onMouseDown}
+      onMouseUp={press.onMouseUp}
+      onMouseLeave={press.onMouseLeave}
       onClick={disabled ? undefined : onClick}
       style={{
         display: "flex",
@@ -96,36 +106,50 @@ export function Button({
         flexShrink: 0,
         flexGrow: grow ? 1 : 0,
         minWidth: grow ? 0 : undefined,
-        paddingLeft: box.paddingX,
-        paddingRight: box.paddingX,
-        borderRadius: radius.md,
-        backgroundColor: look.backgroundColor,
-        borderWidth: look.borderWidth || ring.borderWidth,
-        borderColor: ring.borderColor,
-        overflow: "hidden",
         cursor: "default",
-        opacity: disabled ? motion.disabledOpacity : 1,
-        hover: disabled
-          ? undefined
-          : {
-              opacity: motion.hoverOpacity,
-              backgroundColor: variant === "ghost" || variant === "destructive" ? color.overlay : look.backgroundColor,
-            },
-        active: disabled ? undefined : { opacity: motion.activeOpacity },
+        ...focusBorder(focused),
       }}
     >
-      <text
+      <Motion.div
+        initial={false}
+        animate={{
+          height: innerSize(box.height, inset),
+          opacity: pressOpacity(press.pressed, Boolean(disabled)),
+        }}
+        transition={pressTransition(reduced)}
         style={{
-          color: look.color,
-          fontSize: box.fontSize,
-          fontFamily: type.family,
-          fontWeight: type.weight.semibold,
-          whiteSpace: "nowrap",
-          lineHeight: box.height,
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          width: grow ? "100%" : undefined,
+          paddingLeft: box.paddingX,
+          paddingRight: box.paddingX,
+          borderRadius: radius.md,
+          backgroundColor: look.backgroundColor,
+          borderWidth: look.borderWidth,
+          borderColor: look.borderColor,
+          overflow: "hidden",
+          hover: disabled
+            ? undefined
+            : {
+                backgroundColor: variant === "ghost" || variant === "destructive" ? color.overlay : look.backgroundColor,
+              },
         }}
       >
-        {children}
-      </text>
+        <text
+          style={{
+            color: look.color,
+            fontSize: box.fontSize,
+            fontFamily: type.family,
+            fontWeight: type.weight.semibold,
+            whiteSpace: "nowrap",
+            lineHeight: innerSize(box.height, inset),
+          }}
+        >
+          {children}
+        </text>
+      </Motion.div>
     </div>
   )
 }

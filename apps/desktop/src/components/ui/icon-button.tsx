@@ -1,9 +1,12 @@
+import { motion as Motion } from "@gpuix/react"
 import { useState } from "react"
 
 import type { IconName } from "../../icons.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
-import { color, measure, motion, radius } from "../../theme.ts"
+import { innerSize, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "../../press-paint.ts"
+import { color, measure, radius } from "../../theme.ts"
+import { usePress } from "../../use-press.ts"
 import { Icon } from "./icon.tsx"
 
 export type IconButtonSize = "sm" | "md" | "lg"
@@ -35,6 +38,10 @@ export function IconButton({
     tone === "accent" ? color.accent : tone === "muted" ? color.overlay : tone === "active" ? color.overlayStrong : "transparent"
   const iconColor = tone === "accent" ? color.onAccent : tone === "active" ? color.accent : color.secondary
   const [focused, setFocused] = useState(false)
+  const press = usePress(disabled)
+  const reduced = prefersReducedMotion()
+  const inset = pressInset(press.pressed, Boolean(disabled), reduced)
+  const painted = innerSize(box.box, inset)
   return (
     <div
       testId={label}
@@ -49,9 +56,14 @@ export function IconButton({
       }}
       onKeyDown={(event) => {
         if (disabled) return
+        press.onKeyDown(event)
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
         if (key === "enter") onClick?.()
       }}
+      onKeyUp={press.onKeyUp}
+      onMouseDown={disabled ? undefined : press.onMouseDown}
+      onMouseUp={press.onMouseUp}
+      onMouseLeave={press.onMouseLeave}
       onClick={disabled ? undefined : onClick}
       style={{
         width: box.box,
@@ -59,19 +71,32 @@ export function IconButton({
         minWidth: box.box,
         minHeight: box.box,
         flexShrink: 0,
-        borderRadius: radius.full,
-        backgroundColor: fill,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         cursor: "default",
-        opacity: disabled ? motion.disabledOpacity : 1,
         ...focusBorder(focused),
-        hover: disabled ? undefined : { backgroundColor: tone === "accent" ? color.accent : color.overlay },
-        active: disabled ? undefined : { opacity: motion.activeOpacity },
       }}
     >
-      <Icon name={name} color={iconColor} size={box.icon} />
+      <Motion.div
+        initial={false}
+        animate={{
+          width: painted,
+          height: painted,
+          opacity: pressOpacity(press.pressed, Boolean(disabled)),
+        }}
+        transition={pressTransition(reduced)}
+        style={{
+          borderRadius: radius.full,
+          backgroundColor: fill,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          hover: disabled ? undefined : { backgroundColor: tone === "accent" ? color.accent : color.overlay },
+        }}
+      >
+        <Icon name={name} color={iconColor} size={box.icon} />
+      </Motion.div>
     </div>
   )
 }

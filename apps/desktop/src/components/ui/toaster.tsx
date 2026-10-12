@@ -1,4 +1,7 @@
+import { motion as Motion } from "@gpuix/react"
+
 import { GAP } from "../../layout.ts"
+import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
 import { dismissToast, pauseToasts, resumeToasts, type Toast } from "../../toast-queue.ts"
 import { color, measure, motion, radius, stroke } from "../../theme.ts"
 import { IconButton } from "./icon-button.tsx"
@@ -15,6 +18,7 @@ export function Toaster({
   onAction: (toast: Toast) => void
 }) {
   if (toasts.length === 0) return null
+  const enter = overlayEnter(prefersReducedMotion())
   return (
     <VStack
       testId="toaster"
@@ -29,8 +33,14 @@ export function Toaster({
       }}
     >
       {toasts.map((toast) => (
-        <HStack
+        <Motion.div
           key={toast.id}
+          initial={enter.initial}
+          animate={enter.animate}
+          transition={enter.transition}
+          style={{ width: "100%" }}
+        >
+        <HStack
           testId={`toast-${toast.kind}`}
           gap="sm"
           align="start"
@@ -83,6 +93,7 @@ export function Toaster({
             onClick={() => onChange(dismissToast(toasts, toast.id))}
           />
         </HStack>
+        </Motion.div>
       ))}
     </VStack>
   )
