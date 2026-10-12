@@ -13,6 +13,8 @@ describe("control layout contract", () => {
     expect(measure.durationCol).toBe(56)
     expect(measure.seekTime).toBe(52)
     expect(measure.status).toBe(36)
+    expect(measure.toast).toBe(320)
+    expect(measure.menu).toBe(220)
     expect(radius.lg).toBe(12)
     expect(radius.md).toBe(8)
   })
