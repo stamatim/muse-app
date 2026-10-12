@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from "react"
 
 import { SEEK_STEP_SECS } from "../../app-keys.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
+import { hasUsablePeaks } from "../../file-peaks.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { formatTime } from "../../player-runtime.ts"
+import { FileWaveform } from "./file-waveform.tsx"
 import {
   beginDrag,
   endDrag,
@@ -14,7 +16,8 @@ import {
   tooltipLeft,
   type DragState,
 } from "../../scrubber.ts"
-import { color, measure, radius, space, stroke, type } from "../../theme.ts"
+import { GAP, stackStyle } from "../../layout.ts"
+import { color, measure, radius, stroke, type } from "../../theme.ts"
 
 const TOOLTIP_WIDTH = 52
 
@@ -23,6 +26,7 @@ export function SeekBar({
   duration,
   positionSecs,
   disabled,
+  peaks,
   onSeek,
   onScrubDrag,
 }: {
@@ -30,6 +34,7 @@ export function SeekBar({
   duration: number
   positionSecs: number
   disabled: boolean
+  peaks?: number[] | null
   onSeek: (ratio: number) => void
   onScrubDrag?: (handler: ((x: number) => void) | null, finish: (() => void) | null) => void
 }) {
@@ -99,10 +104,7 @@ export function SeekBar({
       style={{
         flexGrow: 1,
         minWidth: 0,
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: space[2],
+        ...stackStyle({ direction: "row", gap: "sm", align: "center" }),
         borderRadius: radius.md,
         ...focusBorder(focused),
       }}
@@ -191,34 +193,88 @@ export function SeekBar({
             alignItems: "stretch",
             overflow: "hidden",
             pointerEvents: "none",
+            position: "relative",
           }}
         >
+          {hasUsablePeaks(peaks) ? (
+            <div
+              testId="seek-waveform"
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: "100%",
+                height: "100%",
+              }}
+            >
+              <FileWaveform peaks={peaks} progress={shown} height={measure.seek} />
+            </div>
+          ) : (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: "100%",
+                height: "100%",
+                display: "flex",
+                flexDirection: "row",
+              }}
+            >
+              <div
+                style={{
+                  flexGrow: shown,
+                  flexShrink: 0,
+                  flexBasis: 0,
+                  height: measure.seek,
+                  backgroundColor: color.accent,
+                }}
+              />
+              <div
+                style={{
+                  flexGrow: 1 - shown,
+                  flexShrink: 0,
+                  flexBasis: 0,
+                  height: measure.seek,
+                }}
+              />
+            </div>
+          )}
           <div
             style={{
-              flexGrow: shown,
-              flexShrink: 0,
-              flexBasis: 0,
+              width: "100%",
               height: measure.seek,
-              backgroundColor: color.accent,
+              display: "flex",
+              flexDirection: "row",
+              alignItems: "stretch",
             }}
-          />
-          <div
-            testId="seek-playhead"
-            style={{
-              width: 2,
-              height: measure.seek,
-              flexShrink: 0,
-              backgroundColor: color.white,
-            }}
-          />
-          <div
-            style={{
-              flexGrow: 1 - shown,
-              flexShrink: 0,
-              flexBasis: 0,
-              height: measure.seek,
-            }}
-          />
+          >
+            <div
+              style={{
+                flexGrow: shown,
+                flexShrink: 0,
+                flexBasis: 0,
+                height: measure.seek,
+              }}
+            />
+            <div
+              testId="seek-playhead"
+              style={{
+                width: 2,
+                height: measure.seek,
+                flexShrink: 0,
+                backgroundColor: color.white,
+              }}
+            />
+            <div
+              style={{
+                flexGrow: 1 - shown,
+                flexShrink: 0,
+                flexBasis: 0,
+                height: measure.seek,
+              }}
+            />
+          </div>
         </div>
       </div>
       <text

@@ -17,6 +17,14 @@ export const tryPlayPath = (path: string): boolean => {
   }
 }
 
+export const requestFilePeaks = (path: string) => {
+  player.requestFilePeaks(path)
+}
+
+export const cancelFilePeaks = () => {
+  player.cancelFilePeaks()
+}
+
 export const togglePlayback = (path?: string | null) => {
   const snap = player.snapshot()
   if (path && snap.path !== path) {

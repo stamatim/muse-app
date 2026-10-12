@@ -8,7 +8,9 @@ import {
   stepIndex,
   type PaletteCommand,
 } from "../../command-palette.ts"
-import { color, measure, radius, space, stroke, type } from "../../theme.ts"
+import { GAP } from "../../layout.ts"
+import { color, measure, radius, stroke, type } from "../../theme.ts"
+import { HStack, VStack } from "./stack.tsx"
 import { Icon } from "./icon.tsx"
 import { Txt } from "./txt.tsx"
 
@@ -92,18 +94,15 @@ export function CommandPalette({
           overflow: "hidden",
         }}
       >
-        <div
+        <HStack
+          gap="sm"
           style={{
             height: measure.control,
             minHeight: measure.control,
-            paddingLeft: space[3],
-            paddingRight: space[3],
+            paddingLeft: GAP.md,
+            paddingRight: GAP.md,
             borderWidth: stroke.hairline,
             borderColor: color.border,
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: space[2],
             flexShrink: 0,
           }}
         >
@@ -128,42 +127,39 @@ export function CommandPalette({
               color: color.text,
             }}
           />
-        </div>
-        <div style={{ flexGrow: 1, minHeight: 0, overflow: "scroll", paddingTop: space[1], paddingBottom: space[1] }}>
+        </HStack>
+        <VStack gap="none" grow style={{ overflow: "scroll", paddingTop: GAP.xs, paddingBottom: GAP.xs }}>
           {visible.length === 0 ? (
-            <div style={{ paddingTop: space[6], paddingBottom: space[6], alignItems: "center" }}>
+            <VStack gap="none" align="center" style={{ paddingTop: GAP["2xl"], paddingBottom: GAP["2xl"] }}>
               <Txt tone="tertiary" size="body">
                 No matching commands
               </Txt>
-            </div>
+            </VStack>
           ) : (
             groups.map((group) => (
-              <div key={group.group} style={{ paddingTop: space[2] }}>
+              <VStack key={group.group} gap="none" style={{ paddingTop: GAP.sm }}>
                 <Txt
                   tone="tertiary"
                   size="micro"
                   weight="semibold"
-                  style={{ paddingLeft: space[3], paddingRight: space[3], paddingBottom: space[1] }}
+                  style={{ paddingLeft: GAP.md, paddingRight: GAP.md, paddingBottom: GAP.xs }}
                 >
                   {group.group}
                 </Txt>
                 {group.items.map((item) => {
                   const active = item.id === selected?.id
                   return (
-                    <div
+                    <HStack
                       key={item.id}
                       testId={`palette-${item.id}`}
+                      gap="sm"
                       onClick={() => run(item.id)}
                       style={{
                         height: measure.controlSm,
                         minHeight: measure.controlSm,
                         maxHeight: measure.controlSm,
-                        paddingLeft: space[3],
-                        paddingRight: space[3],
-                        display: "flex",
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: space[2],
+                        paddingLeft: GAP.md,
+                        paddingRight: GAP.md,
                         backgroundColor: active ? color.overlayStrong : "transparent",
                         cursor: "default",
                         hover: { backgroundColor: active ? color.overlayStrong : color.overlay },
@@ -177,13 +173,13 @@ export function CommandPalette({
                           {item.hint}
                         </Txt>
                       ) : null}
-                    </div>
+                    </HStack>
                   )
                 })}
-              </div>
+              </VStack>
             ))
           )}
-        </div>
+        </VStack>
       </div>
     </div>
   )

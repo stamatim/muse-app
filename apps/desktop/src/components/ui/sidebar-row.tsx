@@ -3,8 +3,10 @@ import { useState } from "react"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import type { IconName } from "../../icons.ts"
-import { color, measure, radius, space } from "../../theme.ts"
+import { GAP, stackStyle } from "../../layout.ts"
+import { color, measure, radius } from "../../theme.ts"
 import { Icon } from "./icon.tsx"
+import { Spacer } from "./stack.tsx"
 import { Txt } from "./txt.tsx"
 
 export function SidebarRow({
@@ -38,16 +40,13 @@ export function SidebarRow({
       }}
       onClick={onClick}
       style={{
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: space[2],
+        ...stackStyle({ direction: "row", gap: "sm", align: "center" }),
         height: measure.icon,
         minHeight: measure.icon,
         maxHeight: measure.icon,
         flexShrink: 0,
-        paddingLeft: space[3],
-        paddingRight: space[3],
+        paddingLeft: GAP.md,
+        paddingRight: GAP.md,
         borderRadius: radius.md,
         overflow: "hidden",
         backgroundColor: active ? color.overlayStrong : "transparent",
@@ -61,6 +60,7 @@ export function SidebarRow({
       <Txt tone={active ? "text" : "secondary"} size="body" truncate style={{ flexGrow: 1, whiteSpace: "nowrap" }}>
         {label}
       </Txt>
+      <Spacer />
       {typeof count === "number" ? (
         <Txt tone="tertiary" size="micro" mono>
           {String(count)}

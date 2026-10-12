@@ -6,16 +6,20 @@ import { setChromeFocused } from "./chrome-focus.ts"
 import { BarVisualizer } from "./components/ui/bar-visualizer.tsx"
 import { Button } from "./components/ui/button.tsx"
 import { CoverArt } from "./components/ui/cover-art.tsx"
+import { FileWaveform } from "./components/ui/file-waveform.tsx"
 import { QueuePanel } from "./components/ui/queue-panel.tsx"
 import { focusBorder } from "./focus-style.ts"
 import { Icon } from "./components/ui/icon.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
 import { SeekBar } from "./components/ui/seek-bar.tsx"
 import { Txt } from "./components/ui/txt.tsx"
+import { peaksForPath } from "./file-peaks.ts"
 import { repeatLabel, trackEnded, type RepeatMode } from "./play-queue.ts"
-import { player, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
+import { player, requestFilePeaks, cancelFilePeaks, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
 import { paintedTrackBounds, ratioFromPointer } from "./scrubber.ts"
-import { color, measure, radius, space, stroke } from "./theme.ts"
+import { GAP, stackStyle } from "./layout.ts"
+import { color, measure, radius, stroke } from "./theme.ts"
+import { HStack, VStack } from "./components/ui/stack.tsx"
 
 const VOL_STEPS = 10
 const VOLUME_WIDTH = 72
@@ -76,6 +80,8 @@ export function PlayerBar({
     const id = setInterval(() => {
       const next = player.snapshot()
       if (trackEnded(prevSnap.current, next) && next.path) onTrackEndedRef.current?.(next.path)
+      if (next.path) requestFilePeaks(next.path)
+      else if (prevSnap.current.path) cancelFilePeaks()
       prevSnap.current = next
       setSnap(next)
       setNowMs(Date.now())
@@ -92,19 +98,18 @@ export function PlayerBar({
   const progress = duration > 0 ? Math.min(1, snap.positionSecs / duration) : 0
   const silent = snap.outputHost === "silent"
   const spectrum = snap.visualizer.spectrum
+  const filePeaks = peaksForPath(snap.path, snap.filePeaksPath, snap.filePeaks)
 
   return (
-    <div
+    <VStack
+      gap="sm"
       style={{
         flexShrink: 0,
-        paddingLeft: space[4],
-        paddingRight: space[4],
+        paddingLeft: GAP.lg,
+        paddingRight: GAP.lg,
         paddingTop: measure.playerWrap,
         paddingBottom: measure.playerWrap,
         backgroundColor: color.canvas,
-        display: "flex",
-        flexDirection: "column",
-        gap: space[2],
       }}
     >
       {expanded && (loaded || (upcoming?.length ?? 0) > 0) ? (
@@ -112,22 +117,20 @@ export function PlayerBar({
           testId="now-playing"
           style={{
             minHeight: measure.nowPlaying,
-            paddingTop: space[4],
-            paddingBottom: space[4],
-            paddingLeft: space[4],
-            paddingRight: space[4],
+            paddingTop: GAP.lg,
+            paddingBottom: GAP.lg,
+            paddingLeft: GAP.lg,
+            paddingRight: GAP.lg,
             borderRadius: radius.lg,
             backgroundColor: color.raised,
             borderWidth: stroke.hairline,
             borderColor: color.border,
-            display: "flex",
-            flexDirection: "column",
-            gap: space[4],
+            ...stackStyle({ direction: "column", gap: "lg" }),
           }}
         >
-          <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[4] }}>
+          <HStack gap="lg">
             <CoverArt src={coverSrc} loading={coverLoading} size={measure.cover} radius={radius.md} />
-            <div style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: space[2] }}>
+            <VStack gap="sm" grow>
               <Txt size="title" weight="semibold" truncate>
                 {title}
               </Txt>
@@ -144,6 +147,14 @@ export function PlayerBar({
                 width={measure.visualizer}
                 height={48}
               />
+              {filePeaks ? (
+                <FileWaveform
+                  testId="now-playing-waveform"
+                  peaks={filePeaks}
+                  progress={progress}
+                  height={measure.fileWave}
+                />
+              ) : null}
               {onReveal ? (
                 <div style={{ alignSelf: "flex-start" }}>
                   <Button size="sm" variant="outline" onClick={onReveal}>
@@ -151,8 +162,8 @@ export function PlayerBar({
                   </Button>
                 </div>
               ) : null}
-            </div>
-          </div>
+            </VStack>
+          </HStack>
           <QueuePanel
             now={track}
             upcoming={upcoming ?? []}
@@ -165,31 +176,25 @@ export function PlayerBar({
         </div>
       ) : null}
 
-      <div
+      <HStack
+        gap="lg"
         style={{
           height: measure.player,
           minHeight: measure.player,
           maxHeight: measure.player,
-          paddingLeft: space[4],
-          paddingRight: space[4],
+          paddingLeft: GAP.lg,
+          paddingRight: GAP.lg,
           borderRadius: radius.full,
           backgroundColor: color.raised,
           borderWidth: stroke.hairline,
           borderColor: color.borderStrong,
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          gap: space[4],
         }}
       >
         <div
           style={{
-            width: measure.playerCover + space[3] + measure.playerTitle,
+            width: measure.playerCover + GAP.md + measure.playerTitle,
             flexShrink: 0,
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: space[3],
+            ...stackStyle({ direction: "row", gap: "md", align: "center" }),
             minWidth: 0,
           }}
         >
@@ -216,15 +221,7 @@ export function PlayerBar({
           height={measure.visMiniH}
         />
 
-        <div
-          style={{
-            flexShrink: 0,
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: space[2],
-          }}
-        >
+        <HStack gap="sm" style={{ flexShrink: 0 }}>
           <IconButton
             name="skipBack"
             label="Previous"
@@ -245,26 +242,19 @@ export function PlayerBar({
             disabled={!loaded && !(upcoming?.length ?? 0)}
             onClick={onNext}
           />
-        </div>
+        </HStack>
 
         <SeekBar
           progress={progress}
           duration={duration}
           positionSecs={snap.positionSecs}
           disabled={!snap.path || duration <= 0}
+          peaks={filePeaks}
           onSeek={(ratio) => duration > 0 && player.seek(ratio * duration)}
           onScrubDrag={onScrubDrag}
         />
 
-        <div
-          style={{
-            flexShrink: 0,
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: space[2],
-          }}
-        >
+        <HStack gap="sm" style={{ flexShrink: 0 }}>
           <Icon name="volume" color={color.tertiary} size={VOLUME_ICON} />
           <VolumeScrub value={snap.volume} onSeek={(ratio) => player.setVolume(ratio)} />
           <IconButton
@@ -288,9 +278,9 @@ export function PlayerBar({
             disabled={!loaded && !(upcoming?.length ?? 0)}
             onClick={onToggleExpand}
           />
-        </div>
-      </div>
-    </div>
+        </HStack>
+      </HStack>
+    </VStack>
   )
 }
 

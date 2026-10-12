@@ -18,7 +18,7 @@ Same ID, phase, and status rules as [functional.md](./functional.md). All below 
 | ID | Requirement | Status |
 | --- | --- | --- |
 | NFR-201 | Muse runs no Chromium, Electron, or webview process. | Accepted |
-| NFR-202 | Audio buffers, decoded samples, and visualizer data live on the native side, not in the JS heap. | Accepted |
+| NFR-202 | Audio buffers, decoded samples, and visualizer data live on the native side, not in the JS heap. Downsampled file peaks (256 buckets) may cross the bridge; PCM does not. | Accepted |
 | NFR-203 | Muse stays lean on memory: no browser engine, and no large data (audio, decoded samples, full-library lists) held in the JS heap. No numeric target yet. | Accepted |
 | NFR-204 | A numeric memory budget at 10,000+ tracks (idle and while playing). Open item: set it after measuring Muse on real libraries. | Proposed |
 

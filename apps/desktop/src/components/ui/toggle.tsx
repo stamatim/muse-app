@@ -2,7 +2,8 @@ import { useState } from "react"
 
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
-import { color, motion, radius, space } from "../../theme.ts"
+import { stackStyle } from "../../layout.ts"
+import { color, motion, radius } from "../../theme.ts"
 import { Txt } from "./txt.tsx"
 
 export function Toggle({
@@ -36,10 +37,7 @@ export function Toggle({
       }}
       onClick={disabled ? undefined : () => onChange(!on)}
       style={{
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: space[3],
+        ...stackStyle({ direction: "row", gap: "md", align: "center" }),
         cursor: "default",
         opacity: disabled ? motion.disabledOpacity : 1,
         borderRadius: radius.md,

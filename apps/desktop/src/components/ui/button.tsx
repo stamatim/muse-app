@@ -2,7 +2,8 @@ import { useState, type ReactNode } from "react"
 
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
-import { color, measure, motion, radius, space, stroke, type } from "../../theme.ts"
+import { GAP } from "../../layout.ts"
+import { color, measure, motion, radius, stroke, type } from "../../theme.ts"
 
 type Variant = "default" | "destructive" | "outline" | "ghost"
 type Size = "sm" | "md"
@@ -40,8 +41,8 @@ const variants: Record<
 }
 
 const sizes: Record<Size, { height: number; paddingX: number; fontSize: number }> = {
-  sm: { height: measure.controlSm, paddingX: space[3], fontSize: type.size.caption },
-  md: { height: measure.control, paddingX: space[3], fontSize: type.size.bodyLg },
+  sm: { height: measure.controlSm, paddingX: GAP.md, fontSize: type.size.caption },
+  md: { height: measure.control, paddingX: GAP.md, fontSize: type.size.bodyLg },
 }
 
 export function Button({

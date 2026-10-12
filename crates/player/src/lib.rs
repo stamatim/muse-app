@@ -6,9 +6,14 @@
 mod decode;
 mod engine;
 mod output;
+mod peaks;
 mod visualizer;
 
 pub use engine::{map_channels, resample_interleaved, Player, Snapshot, TrackInfo};
+pub use peaks::{
+    cache_key, extract_file_peaks, fold_peaks, peaks_cache_dir, FilePeaks, PeakExtractor, PeakView,
+    FILE_PEAK_BUCKETS,
+};
 pub use visualizer::{VisFrame, Visualizer, SPECTRUM_BINS, WAVE_POINTS};
 
 #[derive(Debug, thiserror::Error)]
@@ -17,6 +22,8 @@ pub enum PlayerError {
     Unplayable(String),
     #[error("seek: {0}")]
     Seek(String),
+    #[error("cancelled")]
+    Cancelled,
 }
 
 #[cfg(test)]

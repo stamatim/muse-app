@@ -1,7 +1,7 @@
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
-use muse_player::{Player, Snapshot, TrackInfo, VisFrame};
+use muse_player::{PeakExtractor, PeakView, Player, Snapshot, TrackInfo, VisFrame};
 
 #[napi(object)]
 pub struct JsTrackInfo {
@@ -33,11 +33,15 @@ pub struct JsPlayerSnapshot {
     pub volume: f64,
     pub visualizer: JsVisFrame,
     pub error: Option<String>,
+    pub file_peaks: Option<Vec<f64>>,
+    pub file_peaks_path: Option<String>,
+    pub file_peaks_error: Option<String>,
 }
 
 #[napi]
 pub struct NativePlayer {
     inner: Player,
+    peaks: PeakExtractor,
 }
 
 #[napi]
@@ -46,6 +50,7 @@ impl NativePlayer {
     pub fn new() -> Self {
         Self {
             inner: Player::start(),
+            peaks: PeakExtractor::new(),
         }
     }
 
@@ -93,11 +98,22 @@ impl NativePlayer {
 
     #[napi]
     pub fn snapshot(&self) -> JsPlayerSnapshot {
-        to_js_snapshot(self.inner.snapshot())
+        to_js_snapshot(self.inner.snapshot(), self.peaks.peek())
+    }
+
+    #[napi]
+    pub fn request_file_peaks(&self, path: String) {
+        self.peaks.request(path);
+    }
+
+    #[napi]
+    pub fn cancel_file_peaks(&self) {
+        self.peaks.cancel();
     }
 
     #[napi]
     pub fn shutdown(&self) {
+        self.peaks.cancel();
         self.inner.shutdown();
     }
 }
@@ -121,7 +137,10 @@ fn to_js_vis(frame: VisFrame) -> JsVisFrame {
     }
 }
 
-fn to_js_snapshot(snap: Snapshot) -> JsPlayerSnapshot {
+fn to_js_snapshot(snap: Snapshot, peaks: PeakView) -> JsPlayerSnapshot {
+    let file_peaks = peaks
+        .buckets
+        .map(|buckets| buckets.into_iter().map(f64::from).collect());
     JsPlayerSnapshot {
         path: snap.path,
         playing: snap.playing,
@@ -134,5 +153,8 @@ fn to_js_snapshot(snap: Snapshot) -> JsPlayerSnapshot {
         volume: snap.volume as f64,
         visualizer: to_js_vis(snap.visualizer),
         error: snap.error,
+        file_peaks,
+        file_peaks_path: peaks.path,
+        file_peaks_error: peaks.error,
     }
 }
