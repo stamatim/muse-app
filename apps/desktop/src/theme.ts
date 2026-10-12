@@ -116,6 +116,8 @@ export const measure = {
   cover: 120,
   waveform: 22,
   waveformHit: 44,
+  /** Visual height of the solid seek track. Hover does not change this. */
+  seek: 10,
   durationCol: 48,
   badgeCol: 108,
   visualizer: 96,
