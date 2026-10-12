@@ -1,4 +1,4 @@
-import { measure, space } from "./theme.ts"
+import { measure, space, stroke } from "./theme.ts"
 
 /** Bars in the player scrubber. Dense enough to read, not a 128-wide hairline. */
 export const WAVE_BARS = 80
@@ -119,25 +119,40 @@ export const DRAG_THRESHOLD_PX = 3
 export const SETTLE_EPS = 0.008
 
 export const WAVEFORM_TIME_COL = 40
-export const WAVEFORM_NOW_PLAYING = 200
-export const WAVEFORM_RIGHT_COL = 220
+export const VOLUME_WIDTH = 72
+export const VOLUME_ICON = 16
 
-/** Window-x insets to the waveform track. Must match `PlayerBar` chrome. */
+/**
+ * Floating player chrome. Window-x insets must match `PlayerBar`:
+ * sidebar + divider + wrap pad + inner pad + cover/title/transport/time.
+ */
 export const WAVEFORM_INSET_LEFT =
+  measure.sidebar +
+  stroke.hairline +
   space[4] +
-  WAVEFORM_NOW_PLAYING +
+  space[4] +
+  measure.playerCover +
+  space[3] +
+  measure.playerTitle +
   space[4] +
   measure.icon +
   space[2] +
   measure.play +
   space[2] +
   measure.icon +
-  space[2] +
+  space[4] +
   WAVEFORM_TIME_COL +
   space[2]
 
 export const WAVEFORM_INSET_RIGHT =
-  space[4] + WAVEFORM_RIGHT_COL + space[4] + WAVEFORM_TIME_COL + space[2]
+  space[2] +
+  WAVEFORM_TIME_COL +
+  space[4] +
+  VOLUME_ICON +
+  space[2] +
+  VOLUME_WIDTH +
+  space[4] +
+  space[4]
 
 export const waveformGeometry = (windowWidth: number): ScrubGeometry => ({
   left: WAVEFORM_INSET_LEFT,

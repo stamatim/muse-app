@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
+import { measure } from "./theme.ts"
 import {
   WAVE_BARS,
   WAVEFORM_INSET_LEFT,
@@ -66,14 +67,17 @@ describe("waveform scrubber", () => {
     expect(throttleMs(0, 40)).toBe(false)
   })
 
-  test("maps window x across the full waveform from player chrome insets", () => {
-    expect(WAVEFORM_INSET_LEFT).toBe(416)
-    expect(WAVEFORM_INSET_RIGHT).toBe(300)
+  test("maps window x across the full waveform from floating player chrome", () => {
+    expect(WAVEFORM_INSET_LEFT).toBe(673)
+    expect(WAVEFORM_INSET_RIGHT).toBe(192)
+    expect(WAVEFORM_INSET_LEFT).toBeGreaterThan(measure.sidebar)
+    expect(WAVEFORM_INSET_RIGHT).toBeGreaterThan(80)
     const geo = waveformGeometry(1280)
-    expect(geo).toEqual({ left: 416, width: 564 })
-    expect(ratioAtX(416, geo)).toBe(0)
-    expect(ratioAtX(416 + 282, geo)).toBe(0.5)
-    expect(ratioAtX(416 + 564, geo)).toBe(1)
+    expect(geo.left).toBe(WAVEFORM_INSET_LEFT)
+    expect(geo.width).toBe(1280 - WAVEFORM_INSET_LEFT - WAVEFORM_INSET_RIGHT)
+    expect(ratioAtX(WAVEFORM_INSET_LEFT, geo)).toBe(0)
+    expect(ratioAtX(WAVEFORM_INSET_LEFT + geo.width / 2, geo)).toBe(0.5)
+    expect(ratioAtX(WAVEFORM_INSET_LEFT + geo.width, geo)).toBe(1)
     expect(ratioAtX(0, geo)).toBe(0)
     expect(ratioAtX(2000, geo)).toBe(1)
   })

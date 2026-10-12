@@ -1,16 +1,18 @@
 import { useWindowSize } from "@gpuix/react"
 import { useEffect, useRef, useState } from "react"
-import { formatQualityBadge, trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
+import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
 import { CoverArt } from "./components/ui/cover-art.tsx"
 import { Icon } from "./components/ui/icon.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
-import { QualityBadge } from "./components/ui/quality-badge.tsx"
 import { Txt } from "./components/ui/txt.tsx"
 import { formatTime, player, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
 import { color, measure, radius, space, stroke } from "./theme.ts"
 import {
+  VOLUME_ICON,
+  VOLUME_WIDTH,
   WAVE_BARS,
+  WAVEFORM_TIME_COL,
   barHeight,
   displayRatio,
   idleEnvelope,
@@ -58,11 +60,6 @@ export function PlayerBar({
   const duration = snap.durationSecs || track?.durationSecs || 0
   const progress = duration > 0 ? Math.min(1, snap.positionSecs / duration) : 0
   const silent = snap.outputHost === "silent"
-  const quality = formatQualityBadge({
-    bitsPerSample: track?.bitsPerSample,
-    sampleRate: snap.sampleRate || track?.sampleRate,
-    format: track?.format,
-  })
 
   if (snap.path && cacheRef.current.path !== snap.path) {
     cacheRef.current = { path: snap.path, bars: seedEnvelope(snap.path) }
@@ -84,69 +81,83 @@ export function PlayerBar({
     <div
       style={{
         flexShrink: 0,
-        height: measure.player,
-        borderWidth: stroke.hairline,
-        borderColor: color.border,
-        backgroundColor: color.canvas,
         paddingLeft: space[4],
         paddingRight: space[4],
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: space[4],
+        paddingTop: measure.playerWrap,
+        paddingBottom: measure.playerWrap,
+        backgroundColor: color.canvas,
       }}
     >
       <div
         style={{
-          width: 200,
-          flexShrink: 0,
+          height: measure.player,
+          minHeight: measure.player,
+          maxHeight: measure.player,
+          paddingLeft: space[4],
+          paddingRight: space[4],
+          borderRadius: radius.full,
+          backgroundColor: color.raised,
+          borderWidth: stroke.hairline,
+          borderColor: color.borderStrong,
           display: "flex",
           flexDirection: "row",
           alignItems: "center",
-          gap: space[3],
-          minWidth: 0,
+          gap: space[4],
+          overflow: "hidden",
         }}
       >
-        <CoverArt src={coverSrc} size={measure.play} radius={radius.md} />
-        <div style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-          <Txt size="body" weight="semibold" truncate>
-            {title}
-          </Txt>
-          <Txt tone="tertiary" size="micro" truncate>
-            {artist}
-            {silent ? " · silent output" : ""}
-          </Txt>
+        <div
+          style={{
+            width: measure.playerCover + space[3] + measure.playerTitle,
+            flexShrink: 0,
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: space[3],
+            minWidth: 0,
+          }}
+        >
+          <CoverArt src={coverSrc} size={measure.playerCover} radius={radius.full} />
+          <div style={{ width: measure.playerTitle, flexShrink: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
+            <Txt size="body" weight="medium" truncate>
+              {title}
+            </Txt>
+            <Txt tone="tertiary" size="micro" truncate>
+              {artist}
+              {silent ? " · silent output" : ""}
+            </Txt>
+          </div>
         </div>
-      </div>
 
-      <div
-        style={{
-          flexGrow: 1,
-          minWidth: 0,
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          gap: space[2],
-        }}
-      >
-        <IconButton
-          name="skipBack"
-          label="Back 10 seconds"
-          onClick={() => snap.path && player.seek(Math.max(0, snap.positionSecs - 10))}
-        />
-        <IconButton
-          name={snap.playing ? "pause" : "play"}
-          label={snap.playing ? "Pause" : "Play"}
-          size="lg"
-          tone="accent"
-          disabled={!snap.path}
-          onClick={() => togglePlayback()}
-        />
-        <IconButton
-          name="skipForward"
-          label="Forward 10 seconds"
-          onClick={() => snap.path && player.seek(Math.min(duration, snap.positionSecs + 10))}
-        />
+        <div
+          style={{
+            flexShrink: 0,
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: space[2],
+          }}
+        >
+          <IconButton
+            name="skipBack"
+            label="Back 10 seconds"
+            onClick={() => snap.path && player.seek(Math.max(0, snap.positionSecs - 10))}
+          />
+          <IconButton
+            name={snap.playing ? "pause" : "play"}
+            label={snap.playing ? "Pause" : "Play"}
+            size="lg"
+            tone="accent"
+            disabled={!snap.path}
+            onClick={() => togglePlayback()}
+          />
+          <IconButton
+            name="skipForward"
+            label="Forward 10 seconds"
+            onClick={() => snap.path && player.seek(Math.min(duration, snap.positionSecs + 10))}
+          />
+        </div>
+
         <WaveformScrubber
           bars={bars}
           progress={progress}
@@ -157,22 +168,19 @@ export function PlayerBar({
           onSeek={(ratio) => duration > 0 && player.seek(ratio * duration)}
           onScrubDrag={onScrubDrag}
         />
-      </div>
 
-      <div
-        style={{
-          width: 220,
-          flexShrink: 0,
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "flex-end",
-          gap: space[2],
-        }}
-      >
-        <Icon name="volume" color={color.tertiary} size={16} />
-        <VolumeScrub value={snap.volume} onSeek={(ratio) => player.setVolume(ratio)} />
-        <QualityBadge label={quality} />
+        <div
+          style={{
+            flexShrink: 0,
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: space[2],
+          }}
+        >
+          <Icon name="volume" color={color.tertiary} size={VOLUME_ICON} />
+          <VolumeScrub value={snap.volume} onSeek={(ratio) => player.setVolume(ratio)} />
+        </div>
       </div>
     </div>
   )
@@ -259,7 +267,7 @@ function WaveformScrubber({
       <Txt
         tone={hover == null && preview == null ? "tertiary" : "accent"}
         size="micro"
-        style={{ width: 40, flexShrink: 0 }}
+        style={{ width: WAVEFORM_TIME_COL, flexShrink: 0 }}
       >
         {formatTime(shownSecs)}
       </Txt>
@@ -357,18 +365,17 @@ function WaveformScrubber({
           <div style={{ width: `${shown * 100}%`, height: 1, flexShrink: 0 }} />
           <div
             style={{
-              width: 2,
-              height: measure.waveform,
-              borderRadius: 1,
+              width: 1,
+              height: "100%",
               backgroundColor: color.white,
               flexShrink: 0,
             }}
           />
           <div
             style={{
-              width: 8,
-              height: 8,
-              marginLeft: -5,
+              width: 6,
+              height: 6,
+              marginLeft: -3,
               borderRadius: radius.full,
               backgroundColor: color.white,
               flexShrink: 0,
@@ -376,7 +383,7 @@ function WaveformScrubber({
           />
         </div>
       </div>
-      <Txt tone="tertiary" size="micro" style={{ width: 40, flexShrink: 0 }}>
+      <Txt tone="tertiary" size="micro" style={{ width: WAVEFORM_TIME_COL, flexShrink: 0 }}>
         {formatTime(duration)}
       </Txt>
     </div>
@@ -394,7 +401,7 @@ function VolumeScrub({
     <div
       testId="volume-scrubber"
       style={{
-        width: 72,
+        width: VOLUME_WIDTH,
         height: measure.iconSm,
         display: "flex",
         flexDirection: "row",

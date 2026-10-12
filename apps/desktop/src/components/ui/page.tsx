@@ -20,7 +20,8 @@ export function Page({
         paddingBottom: space[8],
         display: "flex",
         flexDirection: "column",
-        gap: space[4],
+        gap: space[5],
+        width: "100%",
         maxWidth,
       }}
     >

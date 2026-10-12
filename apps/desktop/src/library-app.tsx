@@ -19,11 +19,11 @@ import { Button } from "./components/ui/button.tsx"
 import { CoverArt } from "./components/ui/cover-art.tsx"
 import { EmptyState } from "./components/ui/empty-state.tsx"
 import { SearchField, TextField } from "./components/ui/field.tsx"
-import { Icon } from "./components/ui/icon.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
 import { Page } from "./components/ui/page.tsx"
-import { SortChip } from "./components/ui/sort-chip.tsx"
 import { QualityBadge } from "./components/ui/quality-badge.tsx"
+import { SectionCard } from "./components/ui/section-card.tsx"
+import { SortMenu } from "./components/ui/sort-menu.tsx"
 import { covers } from "./cover-cache.ts"
 import { SidebarRow } from "./components/ui/sidebar-row.tsx"
 import { Toggle } from "./components/ui/toggle.tsx"
@@ -37,15 +37,6 @@ import { loadAppSettings, MuseSession, openSession, saveAppSettings } from "./ru
 import { color, measure, radius, SIDEBAR_WIDTH, space, stroke, TITLEBAR_CLEARANCE } from "./theme.ts"
 
 type View = Room | "settings"
-
-const SORTS: { id: TrackSort; label: string }[] = [
-  { id: "artist", label: "Artist" },
-  { id: "title", label: "Title" },
-  { id: "duration", label: "Time" },
-  { id: "format", label: "Format" },
-  { id: "sampleRate", label: "Rate" },
-  { id: "source", label: "Source" },
-]
 
 const VIEWS: { id: View; label: string; icon: "inbox" | "collection" | "dj" | "cold" | "settings" }[] = [
   { id: "inbox", label: "Inbox", icon: "inbox" },
@@ -92,6 +83,7 @@ export function MuseApp() {
   const [nowPlaying, setNowPlaying] = useState<string | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [inspectorOpen, setInspectorOpen] = useState(true)
+  const [sortOpen, setSortOpen] = useState(false)
   const [trashAsk, setTrashAsk] = useState<PendingTrash | null>(null)
   const scrubMove = useRef<((x: number) => void) | null>(null)
   const scrubEnd = useRef<(() => void) | null>(null)
@@ -263,6 +255,7 @@ export function MuseApp() {
           player.seek(Math.min(duration, snap.positionSecs + 5))
         } else if (key === "escape") {
           setTrashAsk(null)
+          setSortOpen(false)
         }
       }}
       style={{
@@ -307,6 +300,7 @@ export function MuseApp() {
             onClick={() => {
               setView(entry.id)
               setListStart(0)
+              setSortOpen(false)
             }}
           />
         ))}
@@ -368,11 +362,25 @@ export function MuseApp() {
                   flexShrink: 0,
                 }}
               >
-                <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2] }}>
+                <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[3] }}>
+                  <InspectorToggle open={inspectorOpen} onToggle={() => setInspector(!inspectorOpen)} />
                   <Txt size="heading" weight="semibold" style={{ flexGrow: 1 }}>
                     {VIEWS.find((entry) => entry.id === view)?.label}
                   </Txt>
-                  <InspectorToggle open={inspectorOpen} onToggle={() => setInspector(!inspectorOpen)} />
+                  <SortMenu
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    open={sortOpen}
+                    onOpenChange={setSortOpen}
+                    onSortBy={(value) => {
+                      setSortBy(value)
+                      setListStart(0)
+                    }}
+                    onSortDir={(value) => {
+                      setSortDir(value)
+                      setListStart(0)
+                    }}
+                  />
                 </div>
                 <div style={{ display: "flex", flexDirection: "row", gap: space[2], alignItems: "center" }}>
                   <SearchField
@@ -446,36 +454,32 @@ export function MuseApp() {
                   Files dropped in Finder show up here. Identify to resolve keepers. Download receipts are not
                   identity.
                 </Txt>
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "row",
-                    gap: space[2],
-                    alignItems: "center",
-                    height: measure.controlSm,
-                    minHeight: measure.controlSm,
-                    maxHeight: measure.controlSm,
-                    flexShrink: 0,
-                    overflow: "hidden",
-                  }}
-                >
-                  {SORTS.map((entry) => (
-                    <SortChip
-                      key={entry.id}
-                      label={entry.label}
-                      active={sortBy === entry.id}
-                      dir={sortDir}
-                      onClick={() => {
-                        if (sortBy === entry.id) setSortDir((dir) => (dir === "asc" ? "desc" : "asc"))
-                        else {
-                          setSortBy(entry.id)
-                          setSortDir("asc")
-                        }
-                        setListStart(0)
-                      }}
-                    />
-                  ))}
-                </div>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  height: measure.controlSm,
+                  minHeight: measure.controlSm,
+                  maxHeight: measure.controlSm,
+                  paddingLeft: space[3],
+                  paddingRight: space[4],
+                  flexShrink: 0,
+                  borderWidth: stroke.hairline,
+                  borderColor: color.border,
+                }}
+              >
+                <div style={{ width: measure.thumb, flexShrink: 0 }} />
+                <Txt tone="tertiary" size="micro" style={{ flexGrow: 1, paddingLeft: space[3] }}>
+                  Name
+                </Txt>
+                <Txt tone="tertiary" size="micro" style={{ width: measure.durationCol, flexShrink: 0 }}>
+                  Time
+                </Txt>
+                <Txt tone="tertiary" size="micro" style={{ width: measure.badgeCol, flexShrink: 0 }}>
+                  Format
+                </Txt>
               </div>
 
               {tracks.length === 0 ? (
@@ -498,7 +502,10 @@ export function MuseApp() {
                       active={track.path === selectedPath}
                       playing={track.path === nowPlaying && isPlaying}
                       coverSrc={coverFor(track.path)}
-                      onClick={() => setSelectedPath(track.path)}
+                      onClick={() => {
+                        setSortOpen(false)
+                        setSelectedPath(track.path)
+                      }}
                       onPlay={() => track.playable && togglePlayback(track.path)}
                     />
                   ))}
@@ -508,7 +515,6 @@ export function MuseApp() {
 
             <Inspector
               open={inspectorOpen}
-              onToggle={() => setInspector(!inspectorOpen)}
               selected={selected}
               tags={tags}
               setTags={setTags}
@@ -643,18 +649,12 @@ function TrackRow({
         alignItems: "center",
         overflow: "hidden",
         flexShrink: 0,
-        backgroundColor: active ? color.rowSelected : index % 2 === 1 ? color.stripe : "transparent",
+        backgroundColor: active ? color.rowSelected : "transparent",
+        borderWidth: stroke.hairline,
+        borderColor: color.divider,
         hover: { backgroundColor: active ? color.rowSelected : color.overlay },
       }}
     >
-      <div
-        style={{
-          width: 2,
-          height: measure.row,
-          backgroundColor: active ? color.accent : "transparent",
-          flexShrink: 0,
-        }}
-      />
       <div
         onClick={(event) => {
           onClick()
@@ -718,38 +718,17 @@ function TrackRow({
 
 function InspectorToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   return (
-    <div
-      testId={open ? "Hide metadata" : "Show metadata"}
+    <IconButton
+      name="panel"
+      label={open ? "Hide metadata" : "Show metadata"}
+      tone={open ? "active" : "ghost"}
       onClick={onToggle}
-      style={{
-        height: measure.control,
-        minHeight: measure.control,
-        maxHeight: measure.control,
-        flexShrink: 0,
-        paddingLeft: space[3],
-        paddingRight: space[3],
-        borderRadius: radius.md,
-        backgroundColor: open ? color.overlayStrong : color.overlay,
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: space[2],
-        overflow: "hidden",
-        cursor: "default",
-        hover: { backgroundColor: color.overlayStrong },
-      }}
-    >
-      <Icon name="panel" color={open ? color.accent : color.secondary} size={16} />
-      <Txt tone={open ? "accent" : "secondary"} size="body" weight="semibold" style={{ whiteSpace: "nowrap" }}>
-        Metadata
-      </Txt>
-    </div>
+    />
   )
 }
 
 function Inspector({
   open,
-  onToggle,
   selected,
   tags,
   setTags,
@@ -771,7 +750,6 @@ function Inspector({
   onConfirmTrash,
 }: {
   open: boolean
-  onToggle: () => void
   selected: TrackRecord | null
   tags: typeof emptyTags
   setTags: (tags: typeof emptyTags) => void
@@ -806,29 +784,24 @@ function Inspector({
         borderWidth: stroke.hairline,
         borderColor: color.border,
         paddingTop: TITLEBAR_CLEARANCE,
-        paddingLeft: space[4],
-        paddingRight: space[4],
+        paddingLeft: space[3],
+        paddingRight: space[3],
+        paddingBottom: space[4],
         overflow: "scroll",
         display: "flex",
         flexDirection: "column",
         gap: space[3],
       }}
     >
-      <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2] }}>
-        <Txt size="title" weight="semibold" style={{ flexGrow: 1 }}>
-          Metadata
-        </Txt>
-        <IconButton name="panel" label="Hide metadata" tone="active" onClick={onToggle} />
-      </div>
       {!selected ? (
         <Txt tone="secondary" size="body">
           Select a track.
         </Txt>
       ) : (
         <>
-          <CoverArt src={coverSrc} size={measure.cover} radius={radius.lg} />
-          <div style={{ display: "flex", flexDirection: "column", gap: space[1] }}>
-            <Txt size="body" weight="semibold" truncate>
+          <div style={{ display: "flex", flexDirection: "column", gap: space[2], paddingTop: space[1] }}>
+            <CoverArt src={coverSrc} size={measure.cover} radius={radius.lg} />
+            <Txt size="title" weight="semibold" truncate>
               {trackTitle(selected)}
             </Txt>
             {trackArtistLine(selected) ? (
@@ -836,7 +809,7 @@ function Inspector({
                 {trackArtistLine(selected)}
               </Txt>
             ) : null}
-            <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2], paddingTop: space[1] }}>
+            <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2] }}>
               {source ? (
                 <Txt tone="tertiary" size="micro">
                   {source}
@@ -850,39 +823,47 @@ function Inspector({
               <QualityBadge label={quality} />
             </div>
           </div>
-          {(
-            [
-              ["title", "Title"],
-              ["artist", "Artist"],
-              ["albumArtist", "Album artist"],
-              ["album", "Album"],
-              ["date", "Date"],
-              ["trackNumber", "Track number"],
-              ["genres", "Genres"],
-              ["remixer", "Remixer"],
-              ["label", "Label"],
-            ] as const
-          ).map(([key, label]) => (
-            <TextField
-              key={key}
-              label={label}
-              value={tags[key]}
-              onChange={(value) => setTags({ ...tags, [key]: value })}
-            />
-          ))}
-          {schema.map((field) => (
-            <TextField
-              key={field.key}
-              label={field.label}
-              value={fields[field.key] ?? ""}
-              onChange={(value) => setFields({ ...fields, [field.key]: value })}
-            />
-          ))}
-          <TextField label="Cover file" value={coverPath} onChange={setCoverPath} placeholder="/path/to/art.jpg" />
-          <div style={{ display: "flex", flexDirection: "column", gap: space[2], flexShrink: 0 }}>
-            <Button disabled={busy} onClick={onSave}>
-              Save tags
-            </Button>
+          <SectionCard
+            compact
+            title="Tags"
+            description="Written back to the file. Identity stays in this vault."
+            actions={
+              <Button testId="save-tags" disabled={busy} onClick={onSave}>
+                Save tags
+              </Button>
+            }
+          >
+            {(
+              [
+                ["title", "Title"],
+                ["artist", "Artist"],
+                ["albumArtist", "Album artist"],
+                ["album", "Album"],
+                ["date", "Date"],
+                ["trackNumber", "Track number"],
+                ["genres", "Genres"],
+                ["remixer", "Remixer"],
+                ["label", "Label"],
+              ] as const
+            ).map(([key, label]) => (
+              <TextField
+                key={key}
+                label={label}
+                value={tags[key]}
+                onChange={(value) => setTags({ ...tags, [key]: value })}
+              />
+            ))}
+            {schema.map((field) => (
+              <TextField
+                key={field.key}
+                label={field.label}
+                value={fields[field.key] ?? ""}
+                onChange={(value) => setFields({ ...fields, [field.key]: value })}
+              />
+            ))}
+            <TextField label="Cover file" value={coverPath} onChange={setCoverPath} placeholder="/path/to/art.jpg" />
+          </SectionCard>
+          <SectionCard compact title="Playback" description="Play this file or move it to the next room.">
             <div style={{ display: "flex", flexDirection: "row", gap: space[2] }}>
               <Button grow disabled={!selected.playable} variant="outline" onClick={onPlay}>
                 {playing ? "Pause" : "Play"}
@@ -896,28 +877,32 @@ function Inspector({
             {selected.processed ? (
               <Toggle on={selected.room === "dj"} disabled={busy} label="DJ library" onChange={onDj} />
             ) : null}
-            {trashAsk?.path === selected.path ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: space[2] }}>
-                <Txt size="body" weight="semibold">
-                  Move to the Trash?
-                </Txt>
-                <Txt tone="secondary" size="caption">
-                  {selected.path.split("/").at(-1)} leaves the library and is not cold-stored. You can restore it from
-                  the Trash. Muse will not permanently delete it.
-                </Txt>
-                <Button variant="destructive" disabled={busy} onClick={onConfirmTrash}>
-                  Move to Trash
+          </SectionCard>
+          <SectionCard
+            compact
+            title="Remove"
+            description={
+              trashAsk?.path === selected.path
+                ? `${selected.path.split("/").at(-1)} leaves the library and is not cold-stored. You can restore it from the Trash. Muse will not permanently delete it.`
+                : "Mark the file unplayable and send it to the Trash."
+            }
+            actions={
+              trashAsk?.path === selected.path ? (
+                <>
+                  <Button variant="outline" disabled={busy} onClick={onCancelTrash}>
+                    Keep file
+                  </Button>
+                  <Button variant="destructive" disabled={busy} onClick={onConfirmTrash}>
+                    Move to Trash
+                  </Button>
+                </>
+              ) : (
+                <Button variant="destructive" disabled={busy} onClick={onAskTrash}>
+                  Mark unplayable…
                 </Button>
-                <Button variant="outline" disabled={busy} onClick={onCancelTrash}>
-                  Keep file
-                </Button>
-              </div>
-            ) : (
-              <Button variant="destructive" disabled={busy} onClick={onAskTrash}>
-                Mark unplayable…
-              </Button>
-            )}
-          </div>
+              )
+            }
+          />
           <Txt tone="muted" size="micro">
             {selected.identity.slice(0, 16)}
           </Txt>
@@ -943,34 +928,37 @@ function SetupPane({
       <Txt size="display" weight="bold">
         Choose a vault
       </Txt>
-      <Txt tone="secondary" size="bodyLg">
-        Muse is the editor and librarian. Files and folders stay yours: inbox, collection, and cold storage live in the
-        vault. The DJ library folder can be any path, including one outside the vault.
-      </Txt>
-      <TextField
-        label="Vault folder"
-        value={settings.vaultPath ?? ""}
-        placeholder="/Users/you/Music/Muse"
-        onChange={(vaultPath) => setSettings({ ...settings, vaultPath })}
-      />
-      <div style={{ display: "flex", flexDirection: "row", gap: space[2] }}>
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={async () => {
-            const path = await pickFolder("Choose Muse vault")
-            if (path) setSettings({ ...settings, vaultPath: path.replace(/\/$/, "") })
-          }}
-        >
-          Browse
-        </Button>
-        <Button
-          disabled={busy || !settings.vaultPath?.trim()}
-          onClick={() => settings.vaultPath && onOpen(settings.vaultPath.trim())}
-        >
-          Open vault
-        </Button>
-      </div>
+      <SectionCard
+        title="Vault"
+        description="Inbox, collection, and cold storage live here. The DJ library folder can sit anywhere."
+        actions={
+          <>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={async () => {
+                const path = await pickFolder("Choose Muse vault")
+                if (path) setSettings({ ...settings, vaultPath: path.replace(/\/$/, "") })
+              }}
+            >
+              Browse
+            </Button>
+            <Button
+              disabled={busy || !settings.vaultPath?.trim()}
+              onClick={() => settings.vaultPath && onOpen(settings.vaultPath.trim())}
+            >
+              Open vault
+            </Button>
+          </>
+        }
+      >
+        <TextField
+          label="Vault folder"
+          value={settings.vaultPath ?? ""}
+          placeholder="/Users/you/Music/Muse"
+          onChange={(vaultPath) => setSettings({ ...settings, vaultPath })}
+        />
+      </SectionCard>
     </Page>
   )
 }
@@ -1004,85 +992,86 @@ function SettingsPane({
       <Txt size="heading" weight="semibold">
         Settings
       </Txt>
-      <TextField
-        label="Vault"
-        value={draft.vaultPath ?? session.settings.vaultPath}
-        onChange={(vaultPath) => setDraft({ ...draft, vaultPath })}
-      />
-      <TextField
-        label="Collection path"
-        value={draft.collectionPath ?? session.settings.collectionPath}
-        onChange={(collectionPath) => setDraft({ ...draft, collectionPath })}
-      />
-      <div style={{ display: "flex", flexDirection: "row", gap: space[2] }}>
-        <Button
-          variant="outline"
-          onClick={async () => {
-            const path = await pickFolder("Choose collection folder")
-            if (path) setDraft({ ...draft, collectionPath: path.replace(/\/$/, "") })
-          }}
-        >
-          Browse collection
-        </Button>
-      </div>
-      <TextField
-        label="DJ library path"
-        value={draft.djLibraryPath ?? session.settings.djLibraryPath ?? ""}
-        placeholder="Any folder, inside or outside the vault"
-        onChange={(djLibraryPath) => setDraft({ ...draft, djLibraryPath })}
-      />
-      <div style={{ display: "flex", flexDirection: "row", gap: space[2] }}>
-        <Button
-          variant="outline"
-          onClick={async () => {
-            const path = await pickFolder("Choose DJ library folder")
-            if (path) setDraft({ ...draft, djLibraryPath: path.replace(/\/$/, "") })
-          }}
-        >
-          Browse DJ folder
-        </Button>
-      </div>
-      <Txt tone="secondary" size="caption">
-        The DJ library folder can sit anywhere, including outside the vault. Turning it on moves the audio file there;
-        turning it off moves the file back to the collection folder. Custom metadata stays in this vault under .muse/,
-        keyed by identity, not beside the audio.
-      </Txt>
-      <TextField
-        label="Filename pattern"
-        value={draft.filenamePattern ?? session.settings.filenamePattern}
-        onChange={(filenamePattern) => setDraft({ ...draft, filenamePattern })}
-      />
-      <Button onClick={() => onSavePaths(draft)}>Save paths</Button>
-      <Txt size="title" weight="semibold" style={{ paddingTop: space[3] }}>
-        Metadata system
-      </Txt>
-      <Txt tone="secondary" size="caption">
-        Empty by default. Fields live in the vault under .muse/, keyed by acoustic identity — not beside the wavs.
-      </Txt>
-      {schema.length === 0 ? (
-        <Txt tone="tertiary" size="body">
-          No custom fields yet.
-        </Txt>
-      ) : (
-        schema.map((field) => (
-          <div
-            key={field.key}
-            style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2] }}
+      <SectionCard
+        title="Folders"
+        description="The DJ library can sit anywhere. Custom metadata stays in this vault under .muse/, keyed by identity."
+        actions={
+          <Button onClick={() => onSavePaths(draft)}>Save paths</Button>
+        }
+      >
+        <TextField
+          label="Vault"
+          value={draft.vaultPath ?? session.settings.vaultPath}
+          onChange={(vaultPath) => setDraft({ ...draft, vaultPath })}
+        />
+        <TextField
+          label="Collection path"
+          value={draft.collectionPath ?? session.settings.collectionPath}
+          onChange={(collectionPath) => setDraft({ ...draft, collectionPath })}
+        />
+        <div style={{ display: "flex", flexDirection: "row", justifyContent: "flex-end" }}>
+          <Button
+            variant="outline"
+            onClick={async () => {
+              const path = await pickFolder("Choose collection folder")
+              if (path) setDraft({ ...draft, collectionPath: path.replace(/\/$/, "") })
+            }}
           >
-            <Txt size="body" style={{ flexGrow: 1 }}>
-              {field.label} ({field.key})
-            </Txt>
-            <Button variant="outline" onClick={() => onRemoveField(field.key)}>
-              Remove
-            </Button>
-          </div>
-        ))
-      )}
-      <TextField label="Field key" value={newFieldKey} onChange={setNewFieldKey} />
-      <TextField label="Field label" value={newFieldLabel} onChange={setNewFieldLabel} />
-      <Button variant="outline" onClick={onAddField}>
-        Add field
-      </Button>
+            Browse collection
+          </Button>
+        </div>
+        <TextField
+          label="DJ library path"
+          value={draft.djLibraryPath ?? session.settings.djLibraryPath ?? ""}
+          placeholder="Any folder, inside or outside the vault"
+          onChange={(djLibraryPath) => setDraft({ ...draft, djLibraryPath })}
+        />
+        <div style={{ display: "flex", flexDirection: "row", justifyContent: "flex-end" }}>
+          <Button
+            variant="outline"
+            onClick={async () => {
+              const path = await pickFolder("Choose DJ library folder")
+              if (path) setDraft({ ...draft, djLibraryPath: path.replace(/\/$/, "") })
+            }}
+          >
+            Browse DJ folder
+          </Button>
+        </div>
+        <TextField
+          label="Filename pattern"
+          value={draft.filenamePattern ?? session.settings.filenamePattern}
+          onChange={(filenamePattern) => setDraft({ ...draft, filenamePattern })}
+        />
+      </SectionCard>
+      <SectionCard
+        title="Metadata system"
+        description="Empty by default. Fields live in the vault under .muse/, keyed by acoustic identity — not beside the wavs."
+        actions={
+          <Button onClick={onAddField}>Add field</Button>
+        }
+      >
+        {schema.length === 0 ? (
+          <Txt tone="tertiary" size="body">
+            No custom fields yet.
+          </Txt>
+        ) : (
+          schema.map((field) => (
+            <div
+              key={field.key}
+              style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2] }}
+            >
+              <Txt size="body" style={{ flexGrow: 1 }}>
+                {field.label} ({field.key})
+              </Txt>
+              <Button variant="outline" onClick={() => onRemoveField(field.key)}>
+                Remove
+              </Button>
+            </div>
+          ))
+        )}
+        <TextField label="Field key" value={newFieldKey} onChange={setNewFieldKey} />
+        <TextField label="Field label" value={newFieldLabel} onChange={setNewFieldLabel} />
+      </SectionCard>
     </Page>
   )
 }

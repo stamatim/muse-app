@@ -9,9 +9,10 @@ const variants: Record<
   Variant,
   { backgroundColor: string; color: string; borderWidth: number; borderColor: string }
 > = {
+  /** Inverse of ElevenLabs' black primary — white on this dark canvas. */
   default: {
-    backgroundColor: color.accent,
-    color: color.onAccent,
+    backgroundColor: color.white,
+    color: color.inverse,
     borderWidth: 0,
     borderColor: "transparent",
   },

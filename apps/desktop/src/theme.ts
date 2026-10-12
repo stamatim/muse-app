@@ -114,12 +114,16 @@ export const measure = {
   inspectorRail: 48,
   play: 40,
   cover: 120,
-  waveform: 28,
+  waveform: 22,
   waveformHit: 44,
   durationCol: 48,
   badgeCol: 108,
   visualizer: 96,
-  player: 80,
+  /** Inner floating player pill. */
+  player: 64,
+  playerWrap: 8,
+  playerCover: 32,
+  playerTitle: 156,
   status: 28,
 } as const
 
