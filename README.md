@@ -86,6 +86,8 @@ bun run package:macos -- --help
 
 Open the `.dmg`, drag Muse to Applications. Point it at a vault. Drop files into `inbox`, or paste a yt-dlp URL if `yt-dlp` is bundled or on `PATH`.
 
+Ingest asks yt-dlp for `--write-thumbnail` and embeds JPEG/PNG artwork with Muse’s tag writer (no AtomicParsley). WebP thumbs stay beside the file unless `ffmpeg` is on `PATH` (or `MUSE_FFMPEG`) so they can be converted to JPEG and embedded. Missing ffmpeg is not a failed download — the status bar says so.
+
 ### Layout-only (any OS, tests)
 
 ```bash

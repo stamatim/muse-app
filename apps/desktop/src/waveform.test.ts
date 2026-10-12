@@ -4,10 +4,13 @@ import {
   WAVE_BARS,
   barHeight,
   downsampleLive,
+  geometryFromSamples,
   idleEnvelope,
   paintLivePeaks,
   pulseScale,
+  ratioAtX,
   seedEnvelope,
+  throttleMs,
 } from "./waveform.ts"
 
 describe("waveform scrubber", () => {
@@ -41,5 +44,18 @@ describe("waveform scrubber", () => {
     expect(pulseScale(false, 0)).toBeGreaterThan(0.8)
     expect(barHeight(0, 28)).toBe(3)
     expect(barHeight(1, 28)).toBe(28)
+  })
+
+  test("maps window x to a seek ratio from two samples", () => {
+    const geo = geometryFromSamples([
+      { x: 100, ratio: 0 },
+      { x: 300, ratio: 1 },
+    ])
+    expect(geo).toEqual({ left: 100, width: 200 })
+    expect(ratioAtX(100, geo!)).toBe(0)
+    expect(ratioAtX(200, geo!)).toBe(0.5)
+    expect(ratioAtX(400, geo!)).toBe(1)
+    expect(throttleMs(0, 80)).toBe(true)
+    expect(throttleMs(0, 40)).toBe(false)
   })
 })

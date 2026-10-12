@@ -101,18 +101,23 @@ export const motion = {
 }
 
 export const measure = {
-  controlSm: 28,
-  control: 32,
+  controlSm: 32,
+  control: 36,
+  iconSm: 32,
+  icon: 36,
   row: 48,
-  thumb: 32,
+  thumb: 36,
   sidebar: 232,
   inspector: 320,
-  inspectorRail: 36,
+  inspectorRail: 48,
   play: 40,
   cover: 120,
   waveform: 28,
+  waveformHit: 44,
+  durationCol: 48,
+  badgeCol: 108,
   visualizer: 96,
-  player: 76,
+  player: 80,
   status: 28,
 } as const
 

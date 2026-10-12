@@ -21,6 +21,6 @@ export const inboxRefreshNote = (report: IndexSyncReport): string | null => {
 /** Keep an Identify summary visible when a later inbox refresh finds no reason to replace it. */
 export const nextStatusAfterRefresh = (current: string, note: string | null): string => {
   if (!note) return current
-  if (current.startsWith("Identified ")) return current
+  if (current.startsWith("Identified ") || current.startsWith("Downloaded")) return current
   return note
 }

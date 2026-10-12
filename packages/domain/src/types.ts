@@ -115,6 +115,8 @@ export type AppSettings = {
   coldStoragePath?: string | null
   djLibraryPath?: string | null
   filenamePattern?: string | null
+  /** Remember the metadata inspector open/closed across launches. */
+  inspectorOpen?: boolean | null
 }
 
 export type ResolvedSettings = {

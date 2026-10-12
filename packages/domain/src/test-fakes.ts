@@ -102,6 +102,8 @@ export const FakeDownloaderLive = Layer.succeed(
       Effect.sync(() => {
         const path = join(inboxPath, `${basename(url)}.wav`)
         writeSineWav(path, { freq: 330 })
+        // Same-stem JPEG, as yt-dlp --write-thumbnail does for SoundCloud art.
+        writeFileSync(`${path.slice(0, -4)}.jpg`, Buffer.from([0xff, 0xd8, 0xff, 0xd9]))
         return { path, receipt: `test:${basename(url)}`, url }
       }),
   }),

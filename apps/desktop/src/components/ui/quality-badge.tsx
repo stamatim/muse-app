@@ -1,26 +1,29 @@
-import { color, radius, space, stroke } from "../../theme.ts"
+import { color, measure, radius, space, stroke } from "../../theme.ts"
 import { Txt } from "./txt.tsx"
 
 export function QualityBadge({ label }: { label: string }) {
-  if (!label) return null
   return (
     <div
       style={{
-        height: 18,
+        width: measure.badgeCol,
+        height: 20,
         paddingLeft: space[2],
         paddingRight: space[2],
         borderRadius: radius.sm,
-        backgroundColor: color.overlay,
-        borderWidth: stroke.hairline,
+        backgroundColor: label ? color.overlay : "transparent",
+        borderWidth: label ? stroke.hairline : 0,
         borderColor: color.border,
         display: "flex",
         alignItems: "center",
+        justifyContent: "flex-end",
         flexShrink: 0,
       }}
     >
-      <Txt tone="secondary" size="micro" weight="medium">
-        {label}
-      </Txt>
+      {label ? (
+        <Txt tone="secondary" size="micro" weight="medium" truncate>
+          {label}
+        </Txt>
+      ) : null}
     </div>
   )
 }

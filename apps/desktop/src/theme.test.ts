@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { ACCENT, C, color, mixRgb, radius, space, type, visColor } from "./theme.ts"
+import { ACCENT, C, color, measure, mixRgb, radius, space, type, visColor } from "./theme.ts"
 
 const HEX = /^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$/
 
@@ -52,6 +52,9 @@ describe("design tokens", () => {
     expect(type.size.heading).toBe(20)
     expect(radius.md).toBe(8)
     expect(radius.lg).toBe(12)
+    expect(measure.control).toBe(36)
+    expect(measure.controlSm).toBe(32)
+    expect(measure.icon).toBe(36)
   })
 
   test("mixRgb and visColor stay on the token hues", () => {

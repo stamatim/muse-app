@@ -333,9 +333,12 @@ describe("library spine", () => {
     const { settings, cache } = opened
     const result = await run(ingestUrl(settings, cache, "https://soundcloud.com/dusk/night-bus"))
     expect(result.kind === "identified" || result.kind === "demoted").toBe(true)
+    expect(result.coverEmbedded).toBe(true)
+    expect(result.coverNote).toBe("Cover art embedded")
     const track = cache.all()[0]
     expect(track?.receipt).toBe("test:night-bus")
     expect(track?.identity).not.toBe(track?.receipt)
+    expect(track?.hasCover).toBe(true)
   })
 
   test("sqlite cache rebuilds from the vault", async () => {
