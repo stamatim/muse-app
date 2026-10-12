@@ -85,6 +85,7 @@ Terms: **vault** is the user-picked library root. **Work** is a piece of audio i
 | FR-703 | A visualizer (spectrum / waveform, in the spirit of [cliamp](https://www.cliamp.stream/)) reacts to the playing audio. The seek bar can show decoded full-file peaks inside the solid track. | now | Accepted |
 | FR-704 | The player is single-track. It offers no A→B mix audition, second deck, or crossfade tooling. | now | Accepted |
 | FR-705 | The user can queue tracks (Play Next / Add to Queue), skip previous/next, shuffle, and repeat (off / all / one). One file plays at a time. The rest of the current list (sort/search) is the default remainder. | now | Accepted |
+| FR-706 | The player exposes playback speed from 0.5× to 2× in 0.25× steps, with a reset to 1×. The choice persists. Pitch follows the rate (the engine has no time-stretch). | now | Implemented |
 
 ## Export (FR-8xx)
 

@@ -14,12 +14,14 @@ import { IconButton } from "./components/ui/icon-button.tsx"
 import { SeekBar } from "./components/ui/seek-bar.tsx"
 import { Txt } from "./components/ui/txt.tsx"
 import { peaksForPath } from "./file-peaks.ts"
+import { clampSpeed, cycleSpeed, DEFAULT_SPEED, formatSpeed } from "./playback-speed.ts"
 import { repeatLabel, trackEnded, type RepeatMode } from "./play-queue.ts"
 import { player, requestFilePeaks, cancelFilePeaks, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
+import { innerSize, overlayEnter, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "./press-paint.ts"
 import { paintedTrackBounds, ratioFromPointer } from "./scrubber.ts"
 import { GAP, stackStyle } from "./layout.ts"
-import { overlayEnter, prefersReducedMotion } from "./press-paint.ts"
-import { color, measure, radius, stroke } from "./theme.ts"
+import { color, measure, radius, stroke, type } from "./theme.ts"
+import { usePress } from "./use-press.ts"
 import { HStack, VStack } from "./components/ui/stack.tsx"
 
 const VOL_STEPS = 10
@@ -47,6 +49,8 @@ export function PlayerBar({
   onPlayingPath,
   onTrackEnded,
   onScrubDrag,
+  speed,
+  onSpeedChange,
 }: {
   tracks: TrackRecord[]
   coverSrc?: string | null
@@ -68,6 +72,8 @@ export function PlayerBar({
   onPlayingPath?: (path: string | null, playing: boolean) => void
   onTrackEnded?: (path: string) => void
   onScrubDrag?: (handler: ((x: number) => void) | null, finish: (() => void) | null) => void
+  speed?: number
+  onSpeedChange?: (speed: number) => void
 }) {
   const [snap, setSnap] = useState<JsPlayerSnapshot>(() => player.snapshot())
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -101,6 +107,11 @@ export function PlayerBar({
   const spectrum = snap.visualizer.spectrum
   const filePeaks = peaksForPath(snap.path, snap.filePeaksPath, snap.filePeaks)
   const expandEnter = overlayEnter(prefersReducedMotion())
+  const tempo = clampSpeed(speed ?? snap.speed ?? DEFAULT_SPEED)
+
+  useEffect(() => {
+    player.setSpeed(tempo)
+  }, [tempo])
 
   return (
     <VStack
@@ -266,6 +277,13 @@ export function PlayerBar({
         <HStack gap="sm" style={{ flexShrink: 0 }}>
           <Icon name="volume" color={color.tertiary} size={VOLUME_ICON} />
           <VolumeScrub value={snap.volume} onSeek={(ratio) => player.setVolume(ratio)} />
+          <SpeedChip
+            speed={tempo}
+            onChange={(next) => {
+              player.setSpeed(next)
+              onSpeedChange?.(next)
+            }}
+          />
           <IconButton
             name="shuffle"
             label={shuffle ? "Shuffle on" : "Shuffle off"}
@@ -364,6 +382,93 @@ function VolumeScrub({
           />
         )
       })}
+    </div>
+  )
+}
+
+function SpeedChip({
+  speed,
+  onChange,
+}: {
+  speed: number
+  onChange: (speed: number) => void
+}) {
+  const [focused, setFocused] = useState(false)
+  const press = usePress()
+  const reduced = prefersReducedMotion()
+  const inset = pressInset(press.pressed, false, reduced)
+  const painted = innerSize(measure.controlSm, inset)
+  const off = speed === DEFAULT_SPEED
+  const apply = (next: number) => onChange(clampSpeed(next))
+  return (
+    <div
+      testId="playback-speed"
+      tabIndex={0}
+      onFocus={() => {
+        setFocused(true)
+        setChromeFocused(true)
+      }}
+      onBlur={() => {
+        setFocused(false)
+        setChromeFocused(false)
+      }}
+      onKeyDown={(event) => {
+        press.onKeyDown(event)
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (key === "enter") apply(cycleSpeed(speed))
+        if (key === "left") apply(cycleSpeed(speed, -1))
+        if (key === "right") apply(cycleSpeed(speed, 1))
+        if (key === "home") apply(DEFAULT_SPEED)
+      }}
+      onKeyUp={press.onKeyUp}
+      onMouseDown={press.onMouseDown}
+      onMouseUp={press.onMouseUp}
+      onMouseLeave={press.onMouseLeave}
+      onClick={(event) => apply(event.modifiers?.shift ? DEFAULT_SPEED : cycleSpeed(speed))}
+      style={{
+        height: measure.controlSm,
+        minHeight: measure.controlSm,
+        maxHeight: measure.controlSm,
+        minWidth: measure.control,
+        flexShrink: 0,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        cursor: "default",
+        ...focusBorder(focused),
+      }}
+    >
+      <Motion.div
+        initial={false}
+        animate={{
+          height: painted,
+          opacity: pressOpacity(press.pressed, false),
+        }}
+        transition={pressTransition(reduced)}
+        style={{
+          height: painted,
+          paddingLeft: GAP.md,
+          paddingRight: GAP.md,
+          borderRadius: radius.md,
+          backgroundColor: off ? "transparent" : color.overlayStrong,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          hover: { backgroundColor: color.overlay },
+        }}
+      >
+        <text
+          style={{
+            color: off ? color.tertiary : color.accent,
+            fontSize: type.size.caption,
+            fontFamily: type.mono,
+            fontWeight: type.weight.medium,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {formatSpeed(speed)}
+        </text>
+      </Motion.div>
     </div>
   )
 }
