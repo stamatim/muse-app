@@ -27,8 +27,10 @@ describe("app keys", () => {
     })
   })
 
-  test("inspector, escape, and select-all still work while typing", () => {
+  test("inspector, palette, escape, and select-all still work while typing", () => {
     expect(interpretKey("i", { cmd: true }, true)).toEqual({ type: "toggle-inspector" })
+    expect(interpretKey("k", { cmd: true }, true)).toEqual({ type: "command-palette" })
+    expect(interpretKey("k", { ctrl: true }, false)).toEqual({ type: "command-palette" })
     expect(interpretKey("escape", {}, true)).toEqual({ type: "dismiss" })
     expect(interpretKey("a", { ctrl: true }, false)).toEqual({ type: "select-all" })
     expect(interpretKey("a", { ctrl: true }, true)).toBeNull()

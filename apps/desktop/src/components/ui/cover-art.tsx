@@ -1,15 +1,21 @@
 import { color, radius } from "../../theme.ts"
 import { Icon } from "./icon.tsx"
+import { Skeleton } from "./skeleton.tsx"
 
 export function CoverArt({
   src,
   size,
   radius: corner = radius.sm,
+  loading,
 }: {
   src?: string | null
   size: number
   radius?: number
+  loading?: boolean
 }) {
+  if (loading && !src) {
+    return <Skeleton width={size} height={size} corner={corner} />
+  }
   if (src) {
     return (
       <img

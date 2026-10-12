@@ -17,6 +17,7 @@ export type AppKey =
   | { type: "move-edge"; edge: "start" | "end"; extend: boolean }
   | { type: "select-all" }
   | { type: "dismiss" }
+  | { type: "command-palette" }
 
 const normalizeKey = (key: string): string => key.toLowerCase()
 
@@ -32,6 +33,7 @@ export const interpretKey = (
   const chord = Boolean(mods?.cmd || mods?.ctrl)
 
   if (chord && (k === "i" || k === "\\" || k === "]")) return { type: "toggle-inspector" }
+  if (chord && k === "k") return { type: "command-palette" }
   if (k === "escape") return { type: "dismiss" }
   if (typing) return null
   if (k === "space" || k === " ") return { type: "play-pause" }
