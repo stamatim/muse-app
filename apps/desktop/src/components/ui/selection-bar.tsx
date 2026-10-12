@@ -1,6 +1,8 @@
+import { GAP } from "../../layout.ts"
 import { selectionSummary } from "../../track-actions.ts"
-import { color, measure, space, stroke } from "../../theme.ts"
+import { color, measure, stroke } from "../../theme.ts"
 import { Button } from "./button.tsx"
+import { HStack, Spacer } from "./stack.tsx"
 import { Txt } from "./txt.tsx"
 
 export function SelectionBar({
@@ -38,26 +40,24 @@ export function SelectionBar({
 }) {
   if (count < 2) return null
   return (
-    <div
+    <HStack
       testId="selection-bar"
+      gap="sm"
       style={{
         height: measure.control,
         minHeight: measure.control,
-        paddingLeft: space[4],
-        paddingRight: space[4],
+        paddingLeft: GAP.lg,
+        paddingRight: GAP.lg,
         borderWidth: stroke.hairline,
         borderColor: color.border,
         backgroundColor: color.raised,
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: space[2],
         flexShrink: 0,
       }}
     >
-      <Txt size="caption" weight="medium" style={{ flexGrow: 1 }}>
+      <Txt size="caption" weight="medium">
         {selectionSummary(count)}
       </Txt>
+      <Spacer />
       <Button size="sm" variant="outline" disabled={busy} onClick={onPlayNext}>
         Play next
       </Button>
@@ -93,6 +93,6 @@ export function SelectionBar({
       <Button size="sm" variant="ghost" disabled={busy} onClick={onClear}>
         Clear
       </Button>
-    </div>
+    </HStack>
   )
 }

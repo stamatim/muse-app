@@ -129,6 +129,7 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 | Near-miss review UI | **Done** | Persist pending pairs in `.muse/near-misses.yaml`. Inbox card: candidate pair, similarity, reason. Same work (keeper rules), Keep both, Dismiss. Reviewed pairs do not re-flag. |
 | AccessKit / real roles | **Plan only** | gpuix React still has no tree. Keep `label` / `tabIndex` / visible focus / status announce. Host work: expose AccessKit roles for button, menu, dialog, and status. Until then VoiceOver will not read Muse. |
 | Virtualize + rem zoom | **Deferred** | apple-design / GPUI Kit prefer rem. better-ui says keep project tokens. User asked to leave rem zoom deferred; px `space` / `measure` stay. |
+| Layout primitives | **Done** | `Container` / `Stack` / `Spacer` drive page, pane, section, compact, and chrome padding. Gap tokens `xs`–`2xl` map to the 4px `space` scale. See `docs/layout.md`. |
 | Play queue | **Done** | Pure `play-queue.ts` model. Play Next / Add to Queue in row `…`, right-click, bulk bar, and ⌘K. Previous/Next follow list order (sort/search). Shuffle + repeat (off/all/one) on the player. Queue lives in the expanded now-playing card: Now playing + Next up, move up/down, remove, Clear. Auto-advance on natural end (engine has no preload, so the next file loads immediately). Persist in `settings.json`. Missing/unplayable paths are pruned and skipped. |
 | Full-file waveform | **Done** | Engine extracts 256 peak buckets in the background, caches them under `~/Library/Caches/Muse/peaks` (path + mtime + size). The solid-bar scrubber stays: peaks paint inside the 10px track, played portion `#007BFF`, 2px playhead. Fallback is the current fill while loading or if decode fails. Expanded now-playing shows a taller read-only waveform. Row thumbnails deferred (virtual-list cost). |
 | Adopt GPUI Kit | **Deferred** | Skill: ask first. User left this deferred. |
@@ -178,6 +179,12 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 31. A damaged or tiny silent file keeps the solid bar (no empty scribble).
 32. Quit and replay the same file — peaks appear immediately from the disk cache. After touching the file (mtime/size) they recompute.
 33. List scrolling stays as it was. Row waveform thumbnails are not in this pass.
+
+### From the layout primitives pass
+34. Inbox / Collection / DJ / Cold headers sit on the same left spine as the column titles and rows (20px pane padding). Titlebar clearance is still there on macOS.
+35. Settings and Setup stay 640-wide with 32px page padding. Inspector uses compact 12px padding; section cards stay 20px.
+36. Empty rooms, the selection bar, toasts, the player pill, and ⌘K use the same `xs`–`2xl` gaps — nothing should look newly cramped or newly loose.
+37. Sort menu, segmented Settings tabs, and sidebar counts still align. No transform / scale was added.
 
 ---
 

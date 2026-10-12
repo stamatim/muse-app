@@ -1,4 +1,5 @@
-import { color, measure, radius, space, stroke } from "../../theme.ts"
+import { GAP } from "../../layout.ts"
+import { color, measure, radius, stroke } from "../../theme.ts"
 import { Txt } from "./txt.tsx"
 
 export function QualityBadge({ label }: { label: string }) {
@@ -7,8 +8,8 @@ export function QualityBadge({ label }: { label: string }) {
       style={{
         width: measure.badgeCol,
         height: 20,
-        paddingLeft: space[2],
-        paddingRight: space[2],
+        paddingLeft: GAP.sm,
+        paddingRight: GAP.sm,
         borderRadius: radius.sm,
         backgroundColor: label ? color.overlay : "transparent",
         borderWidth: label ? stroke.hairline : 0,

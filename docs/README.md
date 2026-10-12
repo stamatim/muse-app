@@ -5,6 +5,7 @@ Source-controlled requirements for Muse. When code and these docs disagree, fix 
 | Doc | What it holds |
 | --- | --- |
 | [ui-audit.md](./ui-audit.md) | Whole-app UI/UX audit: findings, skill conflicts, what this pass fixed, and macOS hand-checks |
+| [layout.md](./layout.md) | Shared layout primitives: Container, Stack, Spacer, and the 4px gap scale |
 | [eleven-ui-adoption.md](./eleven-ui-adoption.md) | ElevenLabs UI ports: what landed, what was skipped, gpuix mappings, macOS hand-checks |
 | [problem-and-goals.md](./problem-and-goals.md) | The problem, who Muse is for, release path, goals, and what is out of scope |
 | [requirements/functional.md](./requirements/functional.md) | `FR-xxx`: what Muse does, grouped by area and tagged by phase |
