@@ -1,5 +1,7 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 
+import { setChromeFocused } from "../../chrome-focus.ts"
+import { focusBorder } from "../../focus-style.ts"
 import { color, measure, motion, radius, space, stroke, type } from "../../theme.ts"
 
 type Variant = "default" | "destructive" | "outline" | "ghost"
@@ -62,9 +64,25 @@ export function Button({
 }) {
   const look = variants[variant]
   const box = sizes[size]
+  const [focused, setFocused] = useState(false)
+  const ring = focusBorder(focused, look.borderColor)
   return (
     <div
       testId={testId}
+      tabIndex={disabled ? undefined : 0}
+      onFocus={() => {
+        setFocused(true)
+        setChromeFocused(true)
+      }}
+      onBlur={() => {
+        setFocused(false)
+        setChromeFocused(false)
+      }}
+      onKeyDown={(event) => {
+        if (disabled) return
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (key === "enter") onClick?.()
+      }}
       onClick={disabled ? undefined : onClick}
       style={{
         display: "flex",
@@ -81,8 +99,8 @@ export function Button({
         paddingRight: box.paddingX,
         borderRadius: radius.md,
         backgroundColor: look.backgroundColor,
-        borderWidth: look.borderWidth,
-        borderColor: look.borderColor,
+        borderWidth: look.borderWidth || ring.borderWidth,
+        borderColor: ring.borderColor,
         overflow: "hidden",
         cursor: "default",
         opacity: disabled ? motion.disabledOpacity : 1,

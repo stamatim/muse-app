@@ -1,12 +1,17 @@
+import { useGpuix, type PublicInstance } from "@gpuix/react"
 import { useEffect, useRef, useState } from "react"
 import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
+import { SEEK_STEP_SECS } from "./app-keys.ts"
+import { setChromeFocused } from "./chrome-focus.ts"
 import { CoverArt } from "./components/ui/cover-art.tsx"
+import { focusBorder } from "./focus-style.ts"
 import { Icon } from "./components/ui/icon.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
 import { SeekBar } from "./components/ui/seek-bar.tsx"
 import { Txt } from "./components/ui/txt.tsx"
 import { player, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
+import { paintedTrackBounds, ratioFromPointer } from "./scrubber.ts"
 import { color, measure, radius, space, stroke } from "./theme.ts"
 
 const VOL_STEPS = 10
@@ -39,8 +44,9 @@ export function PlayerBar({
 
   const track = tracks.find((entry) => entry.path === snap.path) ?? null
   const title = track ? trackTitle(track) : snap.path?.split("/").at(-1) || "Nothing playing"
-  const artist = track ? trackArtistLine(track) || "Unknown artist" : snap.path ? "Unknown artist" : "Select a track, then play"
+  const artist = track ? trackArtistLine(track) || "Unknown artist" : snap.path ? "Unknown artist" : "Nothing playing"
   const duration = snap.durationSecs || track?.durationSecs || 0
+  const loaded = Boolean(snap.path)
   const progress = duration > 0 ? Math.min(1, snap.positionSecs / duration) : 0
   const silent = snap.outputHost === "silent"
 
@@ -107,20 +113,22 @@ export function PlayerBar({
           <IconButton
             name="skipBack"
             label="Back 10 seconds"
-            onClick={() => snap.path && player.seek(Math.max(0, snap.positionSecs - 10))}
+            disabled={!loaded}
+            onClick={() => player.seek(Math.max(0, snap.positionSecs - SEEK_STEP_SECS))}
           />
           <IconButton
             name={snap.playing ? "pause" : "play"}
             label={snap.playing ? "Pause" : "Play"}
             size="lg"
             tone="accent"
-            disabled={!snap.path}
+            disabled={!loaded}
             onClick={() => togglePlayback()}
           />
           <IconButton
             name="skipForward"
             label="Forward 10 seconds"
-            onClick={() => snap.path && player.seek(Math.min(duration, snap.positionSecs + 10))}
+            disabled={!loaded}
+            onClick={() => player.seek(Math.min(duration, snap.positionSecs + SEEK_STEP_SECS))}
           />
         </div>
 
@@ -157,9 +165,41 @@ function VolumeScrub({
   value: number
   onSeek: (ratio: number) => void
 }) {
+  const { renderer } = useGpuix()
+  const trackRef = useRef<PublicInstance>(null)
+  const [focused, setFocused] = useState(false)
+
+  const applyX = (x: number | undefined) => {
+    if (x == null) return
+    const bounds = paintedTrackBounds(
+      renderer as { getElementBounds?: (id: number) => number[] | null },
+      trackRef.current?.id,
+    )
+    if (!bounds) return
+    onSeek(ratioFromPointer(x, bounds))
+  }
+
   return (
     <div
+      ref={trackRef}
       testId="volume-scrubber"
+      tabIndex={0}
+      onFocus={() => {
+        setFocused(true)
+        setChromeFocused(true)
+      }}
+      onBlur={() => {
+        setFocused(false)
+        setChromeFocused(false)
+      }}
+      onKeyDown={(event) => {
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (key === "left") onSeek(Math.max(0, value - 0.1))
+        if (key === "right") onSeek(Math.min(1, value + 0.1))
+        if (key === "home") onSeek(0)
+        if (key === "end") onSeek(1)
+      }}
+      onMouseDown={(event) => applyX(event.x)}
       style={{
         width: VOLUME_WIDTH,
         height: measure.iconSm,
@@ -169,6 +209,8 @@ function VolumeScrub({
         gap: 1,
         cursor: "default",
         flexShrink: 0,
+        borderRadius: radius.sm,
+        ...focusBorder(focused),
       }}
     >
       {Array.from({ length: VOL_STEPS }, (_, i) => {
@@ -177,12 +219,12 @@ function VolumeScrub({
         return (
           <div
             key={i}
-            onMouseDown={() => onSeek(ratio)}
             style={{
               flexGrow: 1,
-              height: on ? 8 : 4,
+              height: on ? 12 : 8,
               borderRadius: 1,
               backgroundColor: on ? color.accent : color.overlayStrong,
+              pointerEvents: "none",
             }}
           />
         )

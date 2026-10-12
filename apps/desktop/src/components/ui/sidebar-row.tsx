@@ -1,5 +1,9 @@
+import { useState } from "react"
+
+import { setChromeFocused } from "../../chrome-focus.ts"
+import { focusBorder } from "../../focus-style.ts"
 import type { IconName } from "../../icons.ts"
-import { color, measure, radius, space, type } from "../../theme.ts"
+import { color, measure, radius, space } from "../../theme.ts"
 import { Icon } from "./icon.tsx"
 import { Txt } from "./txt.tsx"
 
@@ -16,8 +20,22 @@ export function SidebarRow({
   active?: boolean
   onClick?: () => void
 }) {
+  const [focused, setFocused] = useState(false)
   return (
     <div
+      tabIndex={0}
+      onFocus={() => {
+        setFocused(true)
+        setChromeFocused(true)
+      }}
+      onBlur={() => {
+        setFocused(false)
+        setChromeFocused(false)
+      }}
+      onKeyDown={(event) => {
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (key === "enter") onClick?.()
+      }}
       onClick={onClick}
       style={{
         display: "flex",
@@ -34,6 +52,7 @@ export function SidebarRow({
         overflow: "hidden",
         backgroundColor: active ? color.overlayStrong : "transparent",
         cursor: "default",
+        ...focusBorder(focused, "transparent"),
         hover: { backgroundColor: active ? color.overlayStrong : color.overlay },
         active: { backgroundColor: color.overlayStrong },
       }}
@@ -43,15 +62,9 @@ export function SidebarRow({
         {label}
       </Txt>
       {typeof count === "number" ? (
-        <text
-          style={{
-            color: color.tertiary,
-            fontSize: type.size.micro,
-            fontFamily: type.family,
-          }}
-        >
+        <Txt tone="tertiary" size="micro" mono>
           {String(count)}
-        </text>
+        </Txt>
       ) : null}
     </div>
   )

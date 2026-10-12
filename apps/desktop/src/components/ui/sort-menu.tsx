@@ -1,5 +1,8 @@
+import { useState } from "react"
 import type { TrackSort } from "@muse/domain"
 
+import { setChromeFocused } from "../../chrome-focus.ts"
+import { focusBorder } from "../../focus-style.ts"
 import { color, measure, radius, space, stroke } from "../../theme.ts"
 import { Icon } from "./icon.tsx"
 import { Txt } from "./txt.tsx"
@@ -38,8 +41,12 @@ export function SortMenu({
   onSortBy: (value: TrackSort) => void
   onSortDir: (value: "asc" | "desc") => void
 }) {
+  const [focused, setFocused] = useState(false)
   return (
     <div
+      onMouseDownOutside={() => {
+        if (open) onOpenChange(false)
+      }}
       style={{
         flexShrink: 0,
         position: "relative",
@@ -50,6 +57,20 @@ export function SortMenu({
     >
       <div
         testId="sort-menu"
+        tabIndex={0}
+        onFocus={() => {
+          setFocused(true)
+          setChromeFocused(true)
+        }}
+        onBlur={() => {
+          setFocused(false)
+          setChromeFocused(false)
+        }}
+        onKeyDown={(event) => {
+          const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+          if (key === "enter" || key === "space" || key === " ") onOpenChange(!open)
+          if (key === "escape") onOpenChange(false)
+        }}
         onClick={() => onOpenChange(!open)}
         style={{
           height: measure.controlSm,
@@ -66,6 +87,7 @@ export function SortMenu({
           gap: space[1],
           overflow: "hidden",
           cursor: "default",
+          ...focusBorder(focused || open),
           hover: { backgroundColor: color.overlay },
         }}
       >
