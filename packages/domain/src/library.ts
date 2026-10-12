@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { formatFromPath } from "./audio.ts"
 import { IndexCache } from "./cache.ts"
 import { DjLibraryPathMissing, NotProcessed, TrackNotFound, VaultNotChosen, WindowsUnsupported } from "./errors.ts"
-import { checkAbort, JobCancelled } from "./job-control.ts"
+import { checkAbort } from "./job-control.ts"
 import {
   decideNearMiss,
   readNearMisses,
