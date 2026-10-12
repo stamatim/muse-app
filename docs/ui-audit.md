@@ -134,6 +134,7 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 | Full-file waveform | **Done** | Engine extracts 256 peak buckets in the background, caches them under `~/Library/Caches/Muse/peaks` (path + mtime + size). The solid-bar scrubber stays: peaks paint inside the 10px track, played portion `#007BFF`, 2px playhead. Fallback is the current fill while loading or if decode fails. Expanded now-playing shows a taller read-only waveform. Row thumbnails deferred (virtual-list cost). |
 | Adopt GPUI Kit | **Deferred** | Skill: ask first. User left this deferred. |
 | Motion on inspector / sort | **OK** | better-ui: no animation on frequent chrome. Instant is correct. |
+| Press + overlay motion | **Done** | Emil press emulated (1px inset + opacity, 140ms ease-out) on `Button` / `IconButton`. Menus, sort panel, toasts, and now-playing fade in. Palette, rows, tabs, sidebar stay instant. See `docs/motion.md`. gpuix still has no `transform`. |
 
 ---
 
@@ -185,6 +186,13 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 35. Settings and Setup stay 640-wide with 32px page padding. Inspector uses compact 12px padding; section cards stay 20px.
 36. Empty rooms, the selection bar, toasts, the player pill, and ⌘K use the same `xs`–`2xl` gaps — nothing should look newly cramped or newly loose.
 37. Sort menu, segmented Settings tabs, and sidebar counts still align. No transform / scale was added.
+
+### From the press / motion pass
+38. Press a text button and an icon button — the painted surface shrinks about 1px and darkens, then releases on mouse up. Disabled buttons do not move.
+39. ⌘K, list selection, and sidebar clicks stay instant. Sort menu and row `…` menu fade in; they do not scale (gpuix cannot).
+40. Success toast fades in above the player. Older toasts stack with a gap, not a Sonner scale. Dismiss is instant.
+41. Expand now playing — the card fades in; the pill does not animate its height.
+42. `MUSE_REDUCED_MOTION=1` — press is opacity only; overlays appear without a fade.
 
 ---
 

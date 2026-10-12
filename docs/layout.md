@@ -48,7 +48,7 @@ Rows default `align="center"`. Columns default `align="stretch"`.
 
 1. Drive `gap` / padding from these primitives. Raw `space[n]` is fine for a one-off optical nudge (icon inset, 1px title stack).
 2. Keep chrome measures (`measure.row` 48, `measure.player` 64, `measure.control` 40) as fixed hits. Primitives do not replace those.
-3. Do not add `transform`. gpuix `StyleDesc` has none.
+3. Do not add `transform`. gpuix `StyleDesc` has none. Press and overlay motion live in [motion.md](./motion.md).
 4. High-frequency list rows stay instant. Spacing changes here are layout, not motion.
 
 ## Tests

@@ -3,7 +3,10 @@ import type { TrackSort } from "@muse/domain"
 
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
+import { motion as Motion } from "@gpuix/react"
+
 import { GAP, stackStyle } from "../../layout.ts"
+import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
 import { color, measure, radius, stroke } from "../../theme.ts"
 import { Icon } from "./icon.tsx"
 import { Txt } from "./txt.tsx"
@@ -43,6 +46,7 @@ export function SortMenu({
   onSortDir: (value: "asc" | "desc") => void
 }) {
   const [focused, setFocused] = useState(false)
+  const enter = overlayEnter(prefersReducedMotion())
   return (
     <div
       onMouseDownOutside={() => {
@@ -95,13 +99,20 @@ export function SortMenu({
         <Icon name="chevronDown" color={open ? color.text : color.tertiary} size={14} />
       </div>
       {open ? (
-        <div
-          testId="sort-menu-panel"
+        <Motion.div
+          initial={enter.initial}
+          animate={enter.animate}
+          transition={enter.transition}
           style={{
             position: "absolute",
             top: measure.controlSm + GAP.xs,
             right: 0,
             width: SORT_MENU_WIDTH,
+          }}
+        >
+        <div
+          testId="sort-menu-panel"
+          style={{
             paddingTop: GAP.xs,
             paddingBottom: GAP.xs,
             borderRadius: radius.md,
@@ -145,6 +156,7 @@ export function SortMenu({
             />
           ))}
         </div>
+        </Motion.div>
       ) : null}
     </div>
   )

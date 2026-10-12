@@ -1,4 +1,4 @@
-import { useGpuix, type PublicInstance } from "@gpuix/react"
+import { motion as Motion, useGpuix, type PublicInstance } from "@gpuix/react"
 import { useEffect, useRef, useState } from "react"
 import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
@@ -18,6 +18,7 @@ import { repeatLabel, trackEnded, type RepeatMode } from "./play-queue.ts"
 import { player, requestFilePeaks, cancelFilePeaks, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
 import { paintedTrackBounds, ratioFromPointer } from "./scrubber.ts"
 import { GAP, stackStyle } from "./layout.ts"
+import { overlayEnter, prefersReducedMotion } from "./press-paint.ts"
 import { color, measure, radius, stroke } from "./theme.ts"
 import { HStack, VStack } from "./components/ui/stack.tsx"
 
@@ -99,6 +100,7 @@ export function PlayerBar({
   const silent = snap.outputHost === "silent"
   const spectrum = snap.visualizer.spectrum
   const filePeaks = peaksForPath(snap.path, snap.filePeaksPath, snap.filePeaks)
+  const expandEnter = overlayEnter(prefersReducedMotion())
 
   return (
     <VStack
@@ -113,6 +115,12 @@ export function PlayerBar({
       }}
     >
       {expanded && (loaded || (upcoming?.length ?? 0) > 0) ? (
+        <Motion.div
+          initial={expandEnter.initial}
+          animate={expandEnter.animate}
+          transition={expandEnter.transition}
+          style={{ width: "100%" }}
+        >
         <div
           testId="now-playing"
           style={{
@@ -174,6 +182,7 @@ export function PlayerBar({
             onClear={() => onQueueClear?.()}
           />
         </div>
+        </Motion.div>
       ) : null}
 
       <HStack

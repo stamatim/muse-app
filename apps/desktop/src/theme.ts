@@ -96,6 +96,9 @@ export const stroke = {
 
 export const motion = {
   duration: 0.16,
+  pressDuration: 0.14,
+  enterDuration: 0.16,
+  exitDuration: 0.12,
   ease: "easeOut" as const,
   hoverOpacity: 0.88,
   activeOpacity: 0.76,

@@ -1,4 +1,7 @@
+import { motion as Motion } from "@gpuix/react"
+
 import { GAP, stackStyle } from "../../layout.ts"
+import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
 import { color, measure, radius, stroke } from "../../theme.ts"
 import { Txt } from "./txt.tsx"
 
@@ -18,7 +21,9 @@ export function ActionMenu({
   onPick: (id: string) => void
   onClose: () => void
 }) {
+  const enter = overlayEnter(prefersReducedMotion())
   return (
+    <Motion.div initial={enter.initial} animate={enter.animate} transition={enter.transition} style={{ width: measure.menu }}>
     <div
       testId="action-menu"
       onMouseDownOutside={onClose}
@@ -69,5 +74,6 @@ export function ActionMenu({
         </div>
       ))}
     </div>
+    </Motion.div>
   )
 }
