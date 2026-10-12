@@ -3,6 +3,7 @@ import { writeCover } from "@muse/identity"
 import {
   formatDuration,
   formatIdentifyStatus,
+  formatIngestStatus,
   formatQualityBadge,
   formatSource,
   trackArtistLine,
@@ -430,8 +431,9 @@ export function MuseApp() {
                       disabled={busy || !ingestUrl.trim()}
                       onClick={() =>
                         act("Downloading", async () => {
-                          await session.ingest(ingestUrl.trim())
+                          const result = await session.ingest(ingestUrl.trim())
                           setIngestUrl("")
+                          return formatIngestStatus(result)
                         })
                       }
                     >

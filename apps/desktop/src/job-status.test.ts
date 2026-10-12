@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { formatIdentifySummary } from "@muse/domain"
+import { COVER_NOTE_EMBEDDED, formatIdentifySummary, formatIngestStatus } from "@muse/domain"
 
 import { formatProgress, identifyStatus, inboxRefreshNote, nextStatusAfterRefresh } from "./job-status.ts"
 
@@ -42,9 +42,16 @@ describe("job status", () => {
     ).toBe("Inbox · 2 new · 1 changed")
   })
 
+  test("ingest status includes the cover note", () => {
+    expect(formatIngestStatus({ coverNote: COVER_NOTE_EMBEDDED })).toBe(`Downloaded · ${COVER_NOTE_EMBEDDED}`)
+  })
+
   test("identify result is not wiped by a later inbox refresh", () => {
     const identified = "Identified 3, 1 duplicates, 3 left"
     expect(nextStatusAfterRefresh(identified, "Inbox · 1 new")).toBe(identified)
+    expect(nextStatusAfterRefresh("Downloaded · Cover art embedded", "Inbox · 1 new")).toBe(
+      "Downloaded · Cover art embedded",
+    )
     expect(nextStatusAfterRefresh("Ready", "Inbox · 1 new")).toBe("Inbox · 1 new")
     expect(nextStatusAfterRefresh(identified, null)).toBe(identified)
   })

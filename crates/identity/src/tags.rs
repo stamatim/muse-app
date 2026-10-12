@@ -49,7 +49,7 @@ pub fn read_tags(path: &str) -> Result<AudioTags, IdentityError> {
         genres: nonempty(tag.genre().map(|s| s.to_string())),
         remixer: text(tag, ItemKey::Remixer),
         label: text(tag, ItemKey::Label).or_else(|| text(tag, ItemKey::Publisher)),
-        has_cover: tagged.tags().any(|entry| !entry.pictures().is_empty()),
+        has_cover: tagged.tags().iter().any(|entry| !entry.pictures().is_empty()),
     })
 }
 
@@ -86,7 +86,7 @@ pub fn read_cover(path: &str) -> Result<Option<CoverArt>, IdentityError> {
 }
 
 fn first_cover(tagged: &lofty::file::TaggedFile) -> Option<CoverArt> {
-    for tag in tagged.tags() {
+    for tag in tagged.tags().iter() {
         if let Some(picture) = tag.pictures().first() {
             return Some(CoverArt {
                 mime: mime_to_string(picture.mime_type()),
