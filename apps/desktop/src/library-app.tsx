@@ -15,6 +15,8 @@ import {
   type TrackSort,
 } from "@muse/domain"
 
+import { interpretKey, seekTarget } from "./app-keys.ts"
+import { useChromeFocused } from "./chrome-focus.ts"
 import { Button } from "./components/ui/button.tsx"
 import { CoverArt } from "./components/ui/cover-art.tsx"
 import { EmptyState } from "./components/ui/empty-state.tsx"
@@ -25,10 +27,34 @@ import { QualityBadge } from "./components/ui/quality-badge.tsx"
 import { SectionCard } from "./components/ui/section-card.tsx"
 import { SortMenu } from "./components/ui/sort-menu.tsx"
 import { covers } from "./cover-cache.ts"
+import {
+  draftDirty,
+  folderPickHint,
+  inboxRefreshFail,
+  inspectorShortcutLabel,
+  recoverStatus,
+  roomEmptyDetail,
+  roomEmptyTitle,
+  searchEmptyDetail,
+  searchEmptyTitle,
+} from "./empty-copy.ts"
 import { SidebarRow } from "./components/ui/sidebar-row.tsx"
 import { Toggle } from "./components/ui/toggle.tsx"
 import { Txt } from "./components/ui/txt.tsx"
 import { pickFolder } from "./folder-picker.ts"
+import {
+  clickModsFromEvent,
+  clickSelect,
+  emptySelection,
+  isSelected,
+  moveSelect,
+  moveToEdge,
+  pruneSelection,
+  revealIndex,
+  sameSelection,
+  selectAll,
+  type Selection,
+} from "./list-selection.ts"
 import { decideTrash, requestTrashConfirm, type PendingTrash } from "./trash-confirm.ts"
 import { PlayerBar } from "./player-bar.tsx"
 import { player, retargetPlayback, stopIfPlaying, togglePlayback } from "./player-runtime.ts"
@@ -65,7 +91,11 @@ export function MuseApp() {
   const [query, setQuery] = useState("")
   const [sortBy, setSortBy] = useState<TrackSort>("artist")
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc")
-  const [selectedPath, setSelectedPath] = useState<string | null>(null)
+  const [selection, setSelection] = useState<Selection>(emptySelection)
+  const selectedPath = selection.anchor
+  const [typing, setTyping] = useState(0)
+  const chromeFocused = useChromeFocused()
+  const markTyping = (focused: boolean) => setTyping((count) => Math.max(0, count + (focused ? 1 : -1)))
   const [tags, setTags] = useState(emptyTags)
   const [fields, setFields] = useState<Record<string, string>>({})
   const [schema, setSchema] = useState<SchemaField[]>([])
@@ -103,7 +133,7 @@ export function MuseApp() {
           setSchema((await opened.schema()).fields)
           setStatus(`Vault · ${opened.settings.vaultPath}`)
         } catch (cause) {
-          setError(cause instanceof Error ? cause.message : String(cause))
+          setError(recoverStatus(cause instanceof Error ? cause.message : String(cause)))
         }
       }
     })()
@@ -164,7 +194,10 @@ export function MuseApp() {
           setTick((value) => value + 1)
           setStatus((current) => nextStatusAfterRefresh(current, note))
         })
-        .catch(() => undefined)
+        .catch(() => {
+          if (cancelled) return
+          setStatus((current) => (current === inboxRefreshFail() ? current : inboxRefreshFail()))
+        })
     }, INBOX_REFRESH_MS)
     return () => {
       cancelled = true
@@ -188,7 +221,7 @@ export function MuseApp() {
       setTick((value) => value + 1)
       setStatus(typeof result === "string" && result.trim() ? result : "Ready")
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(recoverStatus(cause instanceof Error ? cause.message : String(cause)))
       setStatus("Ready")
     } finally {
       setRunningJob(null)
@@ -224,6 +257,14 @@ export function MuseApp() {
 
   const WINDOW = 60
   const end = Math.min(tracks.length, listStart + WINDOW)
+  const orderedPaths = useMemo(() => tracks.map((track) => track.path), [tracks])
+
+  useEffect(() => {
+    setSelection((current) => {
+      const next = pruneSelection(orderedPaths, current)
+      return sameSelection(current, next) ? current : next
+    })
+  }, [orderedPaths])
 
   useEffect(() => {
     const paths = tracks.slice(listStart, end).map((track) => track.path)
@@ -232,6 +273,14 @@ export function MuseApp() {
     covers.ensure(paths)
   }, [tracks, listStart, end, selectedPath, nowPlaying])
 
+  const applySelection = (next: Selection) => {
+    setSelection(next)
+    if (next.focus) {
+      const index = orderedPaths.indexOf(next.focus)
+      if (index >= 0) setListStart((start) => revealIndex(index, start, WINDOW))
+    }
+  }
+
   return (
     <div
       onMouseMove={(event) => {
@@ -239,24 +288,28 @@ export function MuseApp() {
       }}
       onMouseUp={() => scrubEnd.current?.()}
       onKeyDown={(event) => {
-        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-        const mods = event.modifiers
-        if ((mods?.cmd || mods?.ctrl) && (key === "i" || key === "\\" || key === "]")) {
-          setInspector(!inspectorOpen)
-          return
-        }
-        if (key === "space" || key === " ") {
-          togglePlayback(selected?.playable ? selected.path : nowPlaying)
-        } else if (key === "left") {
-          const snap = player.snapshot()
-          player.seek(Math.max(0, snap.positionSecs - 5))
-        } else if (key === "right") {
-          const snap = player.snapshot()
-          const duration = snap.durationSecs || 0
-          player.seek(Math.min(duration, snap.positionSecs + 5))
-        } else if (key === "escape") {
+        const command = interpretKey(event.key ?? event.keyChar ?? "", event.modifiers, {
+          typing: typing > 0,
+          chrome: chromeFocused,
+        })
+        if (!command) return
+        if (command.type === "toggle-inspector") setInspector(!inspectorOpen)
+        else if (command.type === "dismiss") {
           setTrashAsk(null)
           setSortOpen(false)
+        } else if (command.type === "play-pause") {
+          togglePlayback(selected?.playable ? selected.path : nowPlaying)
+        } else if (command.type === "play-selected") {
+          if (selected?.playable) togglePlayback(selected.path)
+        } else if (command.type === "seek") {
+          const snap = player.snapshot()
+          player.seek(seekTarget(snap.positionSecs, snap.durationSecs || 0, command.delta))
+        } else if (command.type === "move") {
+          applySelection(moveSelect(orderedPaths, selection, command.delta, command.extend))
+        } else if (command.type === "move-edge") {
+          applySelection(moveToEdge(orderedPaths, selection, command.edge, command.extend))
+        } else if (command.type === "select-all") {
+          applySelection(selectAll(orderedPaths, selection))
         }
       }}
       style={{
@@ -303,6 +356,7 @@ export function MuseApp() {
               setView(entry.id)
               setListStart(0)
               setSortOpen(false)
+              setQuery("")
             }}
           />
         ))}
@@ -316,6 +370,8 @@ export function MuseApp() {
             setSettings={setSettings}
             onOpen={openVault}
             busy={busy}
+            error={error}
+            onTyping={markTyping}
           />
         ) : view === "settings" ? (
           <SettingsPane
@@ -348,6 +404,8 @@ export function MuseApp() {
                 setSchema((await session.removeField(key)).fields)
               })
             }
+            busy={busy}
+            onTyping={markTyping}
           />
         ) : (
           <div style={{ flexGrow: 1, minHeight: 0, display: "flex", flexDirection: "row" }}>
@@ -384,10 +442,11 @@ export function MuseApp() {
                     }}
                   />
                 </div>
-                <div style={{ display: "flex", flexDirection: "row", gap: space[2], alignItems: "center" }}>
+                <div style={{ display: "flex", flexDirection: "row", gap: space[2], alignItems: "flex-end" }}>
                   <SearchField
                     value={query}
-                    placeholder="Search this room"
+                    placeholder="Title, artist, album"
+                    onFocusChange={markTyping}
                     onChange={(value) => {
                       setQuery(value)
                       setListStart(0)
@@ -436,6 +495,7 @@ export function MuseApp() {
                         value={ingestUrl}
                         placeholder="yt-dlp / SoundCloud URL"
                         onChange={setIngestUrl}
+                        onFocusChange={markTyping}
                       />
                     </div>
                     <Button
@@ -452,10 +512,23 @@ export function MuseApp() {
                     </Button>
                   </div>
                 ) : null}
-                <Txt tone="tertiary" size="caption">
-                  Files dropped in Finder show up here. Identify to resolve keepers. Download receipts are not
-                  identity.
-                </Txt>
+                {view === "inbox" ? (
+                  <Txt tone="tertiary" size="caption">
+                    Files dropped in Finder show up here. Identify to resolve keepers. A download is not identity.
+                  </Txt>
+                ) : view === "collection" ? (
+                  <Txt tone="tertiary" size="caption">
+                    Processed keepers. Search and sort stay in this room.
+                  </Txt>
+                ) : view === "dj" ? (
+                  <Txt tone="tertiary" size="caption">
+                    Tracks in the DJ folder. Toggle lives on a processed track.
+                  </Txt>
+                ) : (
+                  <Txt tone="tertiary" size="caption">
+                    Same-format losers. They stay on disk.
+                  </Txt>
+                )}
               </div>
               <div
                 style={{
@@ -480,12 +553,24 @@ export function MuseApp() {
                   Time
                 </Txt>
                 <Txt tone="tertiary" size="micro" style={{ width: measure.badgeCol, flexShrink: 0 }}>
-                  Format
+                  Quality
                 </Txt>
               </div>
 
               {tracks.length === 0 ? (
-                <EmptyState title="Nothing in this room." detail="Drop files into inbox, or ingest a URL." />
+                query.trim() ? (
+                  <EmptyState
+                    title={searchEmptyTitle(query)}
+                    detail={searchEmptyDetail()}
+                    action={
+                      <Button variant="outline" size="sm" onClick={() => setQuery("")}>
+                        Clear search
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <EmptyState title={roomEmptyTitle(view)} detail={roomEmptyDetail(view)} />
+                )
               ) : (
                 <virtual-list
                   itemCount={tracks.length}
@@ -501,12 +586,13 @@ export function MuseApp() {
                       key={track.path}
                       track={track}
                       index={listStart + offset}
-                      active={track.path === selectedPath}
+                      selected={isSelected(selection, track.path)}
+                      focused={track.path === selection.focus}
                       playing={track.path === nowPlaying && isPlaying}
                       coverSrc={coverFor(track.path)}
-                      onClick={() => {
+                      onSelect={(event) => {
                         setSortOpen(false)
-                        setSelectedPath(track.path)
+                        applySelection(clickSelect(orderedPaths, selection, track.path, clickModsFromEvent(event)))
                       }}
                       onPlay={() => track.playable && togglePlayback(track.path)}
                     />
@@ -523,6 +609,7 @@ export function MuseApp() {
               fields={fields}
               setFields={setFields}
               schema={schema}
+              onTyping={markTyping}
               coverSrc={coverFor(selectedPath)}
               coverPath={coverPath}
               setCoverPath={setCoverPath}
@@ -543,7 +630,7 @@ export function MuseApp() {
                     await session.rebuild()
                   }
                   retargetPlayback(selected.path, dest)
-                  setSelectedPath(dest)
+                  applySelection({ anchor: dest, focus: dest, paths: [dest] })
                 })
               }
               onProcessed={() =>
@@ -551,7 +638,7 @@ export function MuseApp() {
                 act("Marking processed", async () => {
                   const dest = await session.markProcessed(selected.path)
                   retargetPlayback(selected.path, dest)
-                  setSelectedPath(dest)
+                  applySelection({ anchor: dest, focus: dest, paths: [dest] })
                   setView("collection")
                 })
               }
@@ -560,7 +647,7 @@ export function MuseApp() {
                 act("Moving DJ library", async () => {
                   const dest = await session.setDjLibrary(selected.path, on)
                   retargetPlayback(selected.path, dest)
-                  setSelectedPath(dest)
+                  applySelection({ anchor: dest, focus: dest, paths: [dest] })
                 })
               }
               trashAsk={trashAsk}
@@ -577,7 +664,7 @@ export function MuseApp() {
                   const result = await session.deleteUnplayable(path, { confirmed: decision.confirmed })
                   if (!result.trashed) return
                   stopIfPlaying(path)
-                  setSelectedPath(null)
+                  applySelection(emptySelection())
                 })
               }}
             />
@@ -603,6 +690,7 @@ export function MuseApp() {
         <div
           style={{
             height: measure.status,
+            minHeight: measure.status,
             borderWidth: stroke.hairline,
             borderColor: color.border,
             paddingLeft: space[4],
@@ -610,11 +698,17 @@ export function MuseApp() {
             display: "flex",
             flexDirection: "row",
             alignItems: "center",
+            gap: space[2],
           }}
         >
-          <Txt tone={error ? "text" : "tertiary"} size="micro">
+          <Txt tone={error ? "text" : "tertiary"} size="micro" style={{ flexGrow: 1, minWidth: 0 }} truncate>
             {error ?? status}
           </Txt>
+          {error ? (
+            <Button size="sm" variant="ghost" onClick={() => setError(null)}>
+              Dismiss
+            </Button>
+          ) : null}
         </div>
       </div>
       {scrubbing ? (
@@ -641,23 +735,27 @@ export function MuseApp() {
 function TrackRow({
   track,
   index,
-  active,
+  selected,
+  focused,
   playing,
   coverSrc,
-  onClick,
+  onSelect,
   onPlay,
 }: {
   track: TrackRecord
   index: number
-  active: boolean
+  selected: boolean
+  focused: boolean
   playing: boolean
   coverSrc: string | null
-  onClick: () => void
+  onSelect: (event: { modifiers?: { shift?: boolean; cmd?: boolean; ctrl?: boolean }; clickCount?: number }) => void
   onPlay: () => void
 }) {
+  void index
   const title = trackTitle(track)
   const artist = trackArtistLine(track)
   const quality = formatQualityBadge(track)
+  const fill = focused ? color.overlayStrong : selected ? color.rowSelected : "transparent"
   return (
     <div
       style={{
@@ -669,16 +767,19 @@ function TrackRow({
         alignItems: "center",
         overflow: "hidden",
         flexShrink: 0,
-        backgroundColor: active ? color.rowSelected : "transparent",
+        backgroundColor: fill,
         borderWidth: stroke.hairline,
-        borderColor: color.divider,
-        hover: { backgroundColor: active ? color.rowSelected : color.overlay },
+        borderColor: focused ? color.accent : color.divider,
+        hover: { backgroundColor: selected || focused ? fill : color.overlay },
       }}
     >
       <div
         onClick={(event) => {
-          onClick()
+          onSelect(event)
           if ((event.clickCount ?? 1) >= 2 && track.playable) onPlay()
+        }}
+        onAuxClick={(event) => {
+          if (event.isRightClick) onSelect({ modifiers: undefined, clickCount: 1 })
         }}
         style={{
           flexGrow: 1,
@@ -721,13 +822,16 @@ function TrackRow({
           <Txt tone={playing ? "accent" : "text"} size="body" weight="medium" truncate>
             {title}
           </Txt>
-          {artist ? (
-            <Txt tone="tertiary" size="micro" truncate>
-              {artist}
-            </Txt>
-          ) : null}
+          {(() => {
+            const meta = [artist || null, track.playable ? null : "Unplayable"].filter(Boolean).join(" · ")
+            return meta ? (
+              <Txt tone="tertiary" size="micro" truncate>
+                {meta}
+              </Txt>
+            ) : null
+          })()}
         </div>
-        <Txt tone="tertiary" size="micro" style={{ width: measure.durationCol, flexShrink: 0 }}>
+        <Txt tone="tertiary" size="micro" mono style={{ width: measure.durationCol, flexShrink: 0 }}>
           {formatDuration(track.durationSecs)}
         </Txt>
         <QualityBadge label={quality} />
@@ -740,7 +844,7 @@ function InspectorToggle({ open, onToggle }: { open: boolean; onToggle: () => vo
   return (
     <IconButton
       name="panel"
-      label={open ? "Hide metadata" : "Show metadata"}
+      label={inspectorShortcutLabel(open)}
       tone={open ? "active" : "ghost"}
       onClick={onToggle}
     />
@@ -768,6 +872,7 @@ function Inspector({
   onAskTrash,
   onCancelTrash,
   onConfirmTrash,
+  onTyping,
 }: {
   open: boolean
   selected: TrackRecord | null
@@ -776,6 +881,7 @@ function Inspector({
   fields: Record<string, string>
   setFields: (fields: Record<string, string>) => void
   schema: SchemaField[]
+  onTyping: (focused: boolean) => void
   coverSrc: string | null
   coverPath: string
   setCoverPath: (value: string) => void
@@ -794,6 +900,24 @@ function Inspector({
 
   const source = selected ? formatSource(selected.source) : ""
   const quality = selected ? formatQualityBadge(selected) : ""
+  const tagsDirty = selected
+    ? draftDirty(
+        {
+          title: selected.title ?? "",
+          artist: selected.artist ?? "",
+          albumArtist: selected.albumArtist ?? "",
+          album: selected.album ?? "",
+          date: selected.date ?? "",
+          trackNumber: selected.trackNumber ?? "",
+          genres: selected.genres ?? "",
+          remixer: selected.remixer ?? "",
+          label: selected.label ?? "",
+        },
+        tags,
+      ) ||
+      draftDirty(selected.fields, fields) ||
+      Boolean(coverPath.trim())
+    : false
 
   return (
     <div
@@ -814,9 +938,7 @@ function Inspector({
       }}
     >
       {!selected ? (
-        <Txt tone="secondary" size="body">
-          Select a track.
-        </Txt>
+        <EmptyState title="No track selected" detail="Click a row, or use the arrows. Inspector follows the last click." />
       ) : (
         <>
           <div style={{ display: "flex", flexDirection: "column", gap: space[2], paddingTop: space[1] }}>
@@ -848,9 +970,16 @@ function Inspector({
             title="Tags"
             description="Written back to the file. Identity stays in this vault."
             actions={
-              <Button testId="save-tags" disabled={busy} onClick={onSave}>
-                Save tags
-              </Button>
+              <>
+                {tagsDirty ? (
+                  <Txt tone="tertiary" size="micro">
+                    Unsaved
+                  </Txt>
+                ) : null}
+                <Button testId="save-tags" disabled={busy} onClick={onSave}>
+                  Save tags
+                </Button>
+              </>
             }
           >
             {(
@@ -871,6 +1000,7 @@ function Inspector({
                 label={label}
                 value={tags[key]}
                 onChange={(value) => setTags({ ...tags, [key]: value })}
+                onFocusChange={onTyping}
               />
             ))}
             {schema.map((field) => (
@@ -879,9 +1009,16 @@ function Inspector({
                 label={field.label}
                 value={fields[field.key] ?? ""}
                 onChange={(value) => setFields({ ...fields, [field.key]: value })}
+                onFocusChange={onTyping}
               />
             ))}
-            <TextField label="Cover file" value={coverPath} onChange={setCoverPath} placeholder="/path/to/art.jpg" />
+            <TextField
+              label="Cover file"
+              value={coverPath}
+              onChange={setCoverPath}
+              placeholder="/path/to/art.jpg"
+              onFocusChange={onTyping}
+            />
           </SectionCard>
           <SectionCard compact title="Playback" description="Play this file or move it to the next room.">
             <div style={{ display: "flex", flexDirection: "row", gap: space[2] }}>
@@ -923,8 +1060,8 @@ function Inspector({
               )
             }
           />
-          <Txt tone="muted" size="micro">
-            {selected.identity.slice(0, 16)}
+          <Txt tone="secondary" size="micro" mono>
+            Identity · {selected.identity.slice(0, 16)}
           </Txt>
         </>
       )}
@@ -937,20 +1074,30 @@ function SetupPane({
   setSettings,
   onOpen,
   busy,
+  error,
+  onTyping,
 }: {
   settings: AppSettings
   setSettings: (settings: AppSettings) => void
   onOpen: (path: string) => Promise<void>
   busy: boolean
+  error: string | null
+  onTyping: (focused: boolean) => void
 }) {
+  const [pickHint, setPickHint] = useState<string | null>(null)
   return (
     <Page maxWidth={560}>
       <Txt size="display" weight="bold">
         Choose a vault
       </Txt>
+      {error ? (
+        <Txt tone="text" size="body">
+          {error}
+        </Txt>
+      ) : null}
       <SectionCard
         title="Vault"
-        description="Inbox, collection, and cold storage live here. The DJ library folder can sit anywhere."
+        description="Inbox, collection, and cold storage live here. The DJ library folder can sit anywhere. Browse, then Open vault."
         actions={
           <>
             <Button
@@ -958,7 +1105,10 @@ function SetupPane({
               disabled={busy}
               onClick={async () => {
                 const path = await pickFolder("Choose Muse vault")
-                if (path) setSettings({ ...settings, vaultPath: path.replace(/\/$/, "") })
+                if (path) {
+                  setPickHint(null)
+                  setSettings({ ...settings, vaultPath: path.replace(/\/$/, "") })
+                } else setPickHint(folderPickHint())
               }}
             >
               Browse
@@ -977,7 +1127,13 @@ function SetupPane({
           value={settings.vaultPath ?? ""}
           placeholder="/Users/you/Music/Muse"
           onChange={(vaultPath) => setSettings({ ...settings, vaultPath })}
+          onFocusChange={onTyping}
         />
+        {pickHint ? (
+          <Txt tone="tertiary" size="caption">
+            {pickHint}
+          </Txt>
+        ) : null}
       </SectionCard>
     </Page>
   )
@@ -994,6 +1150,8 @@ function SettingsPane({
   onSavePaths,
   onAddField,
   onRemoveField,
+  busy,
+  onTyping,
 }: {
   settings: AppSettings
   session: MuseSession
@@ -1005,8 +1163,19 @@ function SettingsPane({
   onSavePaths: (settings: AppSettings) => void
   onAddField: () => void
   onRemoveField: (key: string) => void
+  busy: boolean
+  onTyping: (focused: boolean) => void
 }) {
   const [draft, setDraft] = useState(settings)
+  const [pickHint, setPickHint] = useState<string | null>(null)
+  const [removeAsk, setRemoveAsk] = useState<string | null>(null)
+  const browse = async (prompt: string, apply: (path: string) => void) => {
+    const path = await pickFolder(prompt)
+    if (path) {
+      setPickHint(null)
+      apply(path.replace(/\/$/, ""))
+    } else setPickHint(folderPickHint())
+  }
   return (
     <Page>
       <Txt size="heading" weight="semibold">
@@ -1016,26 +1185,28 @@ function SettingsPane({
         title="Folders"
         description="The DJ library can sit anywhere. Custom metadata stays in this vault under .muse/, keyed by identity."
         actions={
-          <Button onClick={() => onSavePaths(draft)}>Save paths</Button>
+          <Button disabled={busy} onClick={() => onSavePaths(draft)}>
+            Save paths
+          </Button>
         }
       >
         <TextField
           label="Vault"
           value={draft.vaultPath ?? session.settings.vaultPath}
           onChange={(vaultPath) => setDraft({ ...draft, vaultPath })}
+          onFocusChange={onTyping}
         />
         <TextField
           label="Collection path"
           value={draft.collectionPath ?? session.settings.collectionPath}
           onChange={(collectionPath) => setDraft({ ...draft, collectionPath })}
+          onFocusChange={onTyping}
         />
         <div style={{ display: "flex", flexDirection: "row", justifyContent: "flex-end" }}>
           <Button
             variant="outline"
-            onClick={async () => {
-              const path = await pickFolder("Choose collection folder")
-              if (path) setDraft({ ...draft, collectionPath: path.replace(/\/$/, "") })
-            }}
+            disabled={busy}
+            onClick={() => browse("Choose collection folder", (collectionPath) => setDraft({ ...draft, collectionPath }))}
           >
             Browse collection
           </Button>
@@ -1045,14 +1216,13 @@ function SettingsPane({
           value={draft.djLibraryPath ?? session.settings.djLibraryPath ?? ""}
           placeholder="Any folder, inside or outside the vault"
           onChange={(djLibraryPath) => setDraft({ ...draft, djLibraryPath })}
+          onFocusChange={onTyping}
         />
         <div style={{ display: "flex", flexDirection: "row", justifyContent: "flex-end" }}>
           <Button
             variant="outline"
-            onClick={async () => {
-              const path = await pickFolder("Choose DJ library folder")
-              if (path) setDraft({ ...draft, djLibraryPath: path.replace(/\/$/, "") })
-            }}
+            disabled={busy}
+            onClick={() => browse("Choose DJ library folder", (djLibraryPath) => setDraft({ ...draft, djLibraryPath }))}
           >
             Browse DJ folder
           </Button>
@@ -1061,18 +1231,26 @@ function SettingsPane({
           label="Filename pattern"
           value={draft.filenamePattern ?? session.settings.filenamePattern}
           onChange={(filenamePattern) => setDraft({ ...draft, filenamePattern })}
+          onFocusChange={onTyping}
         />
+        {pickHint ? (
+          <Txt tone="tertiary" size="caption">
+            {pickHint}
+          </Txt>
+        ) : null}
       </SectionCard>
       <SectionCard
         title="Metadata system"
         description="Empty by default. Fields live in the vault under .muse/, keyed by acoustic identity — not beside the wavs."
         actions={
-          <Button onClick={onAddField}>Add field</Button>
+          <Button disabled={busy} onClick={onAddField}>
+            Add field
+          </Button>
         }
       >
         {schema.length === 0 ? (
           <Txt tone="tertiary" size="body">
-            No custom fields yet.
+            No custom fields yet. Add a key and label below, then Add field.
           </Txt>
         ) : (
           schema.map((field) => (
@@ -1083,14 +1261,33 @@ function SettingsPane({
               <Txt size="body" style={{ flexGrow: 1 }}>
                 {field.label} ({field.key})
               </Txt>
-              <Button variant="outline" onClick={() => onRemoveField(field.key)}>
-                Remove
-              </Button>
+              {removeAsk === field.key ? (
+                <>
+                  <Button variant="outline" size="sm" onClick={() => setRemoveAsk(null)}>
+                    Keep field
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => {
+                      setRemoveAsk(null)
+                      onRemoveField(field.key)
+                    }}
+                  >
+                    Remove field
+                  </Button>
+                </>
+              ) : (
+                <Button variant="outline" size="sm" onClick={() => setRemoveAsk(field.key)}>
+                  Remove…
+                </Button>
+              )}
             </div>
           ))
         )}
-        <TextField label="Field key" value={newFieldKey} onChange={setNewFieldKey} />
-        <TextField label="Field label" value={newFieldLabel} onChange={setNewFieldLabel} />
+        <TextField label="Field key" value={newFieldKey} onChange={setNewFieldKey} onFocusChange={onTyping} />
+        <TextField label="Field label" value={newFieldLabel} onChange={setNewFieldLabel} onFocusChange={onTyping} />
       </SectionCard>
     </Page>
   )

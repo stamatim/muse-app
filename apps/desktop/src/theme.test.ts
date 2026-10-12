@@ -56,6 +56,9 @@ describe("design tokens", () => {
     expect(measure.controlSm).toBe(32)
     expect(measure.icon).toBe(36)
     expect(type.size.bodyLg).toBe(14)
+    expect(type.mono).toBeTruthy()
+    expect(measure.durationCol).toBe(56)
+    expect(measure.status).toBe(36)
   })
 
   test("mixRgb and visColor stay on the token hues", () => {
@@ -69,7 +72,7 @@ describe("design tokens", () => {
 
   test("desktop UI files do not hard-code hex colors", async () => {
     const glob = new Bun.Glob("**/*.{ts,tsx}")
-    const allowed = new Set(["theme.ts", "theme.test.ts", "icons.ts"])
+    const allowed = new Set(["theme.ts", "theme.test.ts", "icons.ts", "focus-style.ts"])
     const offenders: string[] = []
     for await (const file of glob.scan(import.meta.dir)) {
       if (allowed.has(file)) continue

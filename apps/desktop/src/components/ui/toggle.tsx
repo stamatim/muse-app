@@ -1,3 +1,7 @@
+import { useState } from "react"
+
+import { setChromeFocused } from "../../chrome-focus.ts"
+import { focusBorder } from "../../focus-style.ts"
 import { color, motion, radius, space } from "../../theme.ts"
 import { Txt } from "./txt.tsx"
 
@@ -12,8 +16,24 @@ export function Toggle({
   disabled?: boolean
   onChange: (value: boolean) => void
 }) {
+  const [focused, setFocused] = useState(false)
   return (
     <div
+      tabIndex={disabled ? undefined : 0}
+      testId={label}
+      onFocus={() => {
+        setFocused(true)
+        setChromeFocused(true)
+      }}
+      onBlur={() => {
+        setFocused(false)
+        setChromeFocused(false)
+      }}
+      onKeyDown={(event) => {
+        if (disabled) return
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (key === "enter") onChange(!on)
+      }}
       onClick={disabled ? undefined : () => onChange(!on)}
       style={{
         display: "flex",
@@ -22,6 +42,8 @@ export function Toggle({
         gap: space[3],
         cursor: "default",
         opacity: disabled ? motion.disabledOpacity : 1,
+        borderRadius: radius.md,
+        ...focusBorder(focused),
       }}
     >
       <div

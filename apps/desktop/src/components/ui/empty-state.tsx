@@ -6,9 +6,11 @@ import { Txt } from "./txt.tsx"
 export function EmptyState({
   title,
   detail,
+  action,
 }: {
   title: string
   detail?: ReactNode
+  action?: ReactNode
 }) {
   return (
     <div
@@ -30,6 +32,7 @@ export function EmptyState({
           {detail}
         </Txt>
       ) : null}
+      {action ? <div style={{ paddingTop: space[2] }}>{action}</div> : null}
     </div>
   )
 }

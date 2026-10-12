@@ -13,6 +13,7 @@ export function Txt({
   size = "body",
   weight = "regular",
   truncate = false,
+  mono = false,
   style,
 }: {
   children: ReactNode
@@ -20,6 +21,8 @@ export function Txt({
   size?: TypeSize
   weight?: TypeWeight
   truncate?: boolean
+  /** Changing times and counts. */
+  mono?: boolean
   style?: StyleDesc
 }) {
   return (
@@ -27,7 +30,7 @@ export function Txt({
       style={{
         color: color[tone],
         fontSize: type.size[size],
-        fontFamily: type.family,
+        fontFamily: mono ? type.mono : type.family,
         fontWeight: type.weight[weight],
         ...(truncate
           ? { minWidth: 0, whiteSpace: "nowrap", textOverflow: "ellipsis" }

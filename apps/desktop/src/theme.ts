@@ -64,6 +64,8 @@ export const space = {
 
 export const type = {
   family: typeof process === "undefined" ? "IBM Plex Sans" : "Helvetica",
+  /** Times and counts. gpuix has no tabular-nums; a mono face keeps columns still. */
+  mono: typeof process === "undefined" ? "IBM Plex Mono" : "Menlo",
   size: {
     micro: 11,
     caption: 12,
@@ -118,7 +120,8 @@ export const measure = {
   waveformHit: 44,
   /** Visual height of the solid seek track. Hover does not change this. */
   seek: 10,
-  durationCol: 48,
+  durationCol: 56,
+  seekTime: 52,
   badgeCol: 108,
   visualizer: 96,
   /** Inner floating player pill. */
@@ -126,7 +129,7 @@ export const measure = {
   playerWrap: 8,
   playerCover: 32,
   playerTitle: 156,
-  status: 28,
+  status: 36,
 } as const
 
 export const FONT = type.family

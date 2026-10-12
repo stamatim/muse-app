@@ -1,6 +1,9 @@
 import { useGpuix, type PublicInstance } from "@gpuix/react"
 import { useEffect, useRef, useState } from "react"
 
+import { SEEK_STEP_SECS } from "../../app-keys.ts"
+import { setChromeFocused } from "../../chrome-focus.ts"
+import { focusBorder } from "../../focus-style.ts"
 import { formatTime } from "../../player-runtime.ts"
 import {
   beginDrag,
@@ -35,6 +38,7 @@ export function SeekBar({
   const dragRef = useRef<DragState>({ phase: "idle", ratio: null, lastSeekAt: 0 })
   const [hover, setHover] = useState<number | null>(null)
   const [drag, setDrag] = useState<number | null>(null)
+  const [focused, setFocused] = useState(false)
 
   const readBounds = () =>
     paintedTrackBounds(renderer as { getElementBounds?: (id: number) => number[] | null }, trackRef.current?.id)
@@ -74,13 +78,21 @@ export function SeekBar({
 
   return (
     <div
-      tabIndex={0}
+      tabIndex={disabled ? undefined : 0}
       testId="seek-scrubber"
+      onFocus={() => {
+        setFocused(true)
+        setChromeFocused(true)
+      }}
+      onBlur={() => {
+        setFocused(false)
+        setChromeFocused(false)
+      }}
       onKeyDown={(event) => {
         if (disabled || duration <= 0) return
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-        if (key === "left") onSeek(Math.max(0, (positionSecs - 5) / duration))
-        else if (key === "right") onSeek(Math.min(1, (positionSecs + 5) / duration))
+        if (key === "left") onSeek(Math.max(0, (positionSecs - SEEK_STEP_SECS) / duration))
+        else if (key === "right") onSeek(Math.min(1, (positionSecs + SEEK_STEP_SECS) / duration))
         else if (key === "home") onSeek(0)
         else if (key === "end") onSeek(1)
       }}
@@ -91,15 +103,17 @@ export function SeekBar({
         flexDirection: "row",
         alignItems: "center",
         gap: space[2],
+        borderRadius: radius.md,
+        ...focusBorder(focused),
       }}
     >
       <text
         style={{
-          width: 40,
+          width: measure.seekTime,
           flexShrink: 0,
           color: color.tertiary,
           fontSize: type.size.micro,
-          fontFamily: type.family,
+          fontFamily: type.mono,
         }}
       >
         {formatTime(drag != null ? shown * duration : positionSecs)}
@@ -158,7 +172,7 @@ export function SeekBar({
               style={{
                 color: color.text,
                 fontSize: type.size.micro,
-                fontFamily: type.family,
+                fontFamily: type.mono,
                 fontWeight: type.weight.medium,
               }}
             >
@@ -209,11 +223,11 @@ export function SeekBar({
       </div>
       <text
         style={{
-          width: 40,
+          width: measure.seekTime,
           flexShrink: 0,
           color: color.tertiary,
           fontSize: type.size.micro,
-          fontFamily: type.family,
+          fontFamily: type.mono,
         }}
       >
         {formatTime(duration)}

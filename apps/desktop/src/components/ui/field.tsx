@@ -73,13 +73,19 @@ export function TextField({
   value,
   placeholder,
   onChange,
+  onFocusChange,
 }: {
   label: string
   value: string
   placeholder?: string
   onChange: (value: string) => void
+  onFocusChange?: (focused: boolean) => void
 }) {
   const [focused, setFocused] = useState(false)
+  const set = (next: boolean) => {
+    setFocused(next)
+    onFocusChange?.(next)
+  }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: space[2] }}>
       <Txt tone="tertiary" size="micro" weight="semibold">
@@ -90,8 +96,8 @@ export function TextField({
           value={value}
           placeholder={placeholder}
           onChange={onChange}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={() => set(true)}
+          onBlur={() => set(false)}
         />
       </FieldShell>
     </div>
@@ -102,22 +108,31 @@ export function SearchField({
   value,
   placeholder,
   onChange,
+  onFocusChange,
 }: {
   value: string
   placeholder?: string
   onChange: (value: string) => void
+  onFocusChange?: (focused: boolean) => void
 }) {
   const [focused, setFocused] = useState(false)
+  const set = (next: boolean) => {
+    setFocused(next)
+    onFocusChange?.(next)
+  }
   return (
-    <div style={{ flexGrow: 1, minWidth: 0 }}>
+    <div style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: space[2] }}>
+      <Txt tone="tertiary" size="micro" weight="semibold">
+        Search
+      </Txt>
       <FieldShell focused={focused}>
         <Icon name="search" color={color.tertiary} />
         <FieldInput
           value={value}
           placeholder={placeholder}
           onChange={onChange}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={() => set(true)}
+          onBlur={() => set(false)}
         />
       </FieldShell>
     </div>
