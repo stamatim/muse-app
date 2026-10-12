@@ -9,9 +9,10 @@ describe("trash confirmation", () => {
     expect(decideTrash(pending, "cancel")).toEqual({
       confirmed: false,
       path: "/vault/inbox/broken.wav",
+      paths: ["/vault/inbox/broken.wav"],
     })
-    expect(decideTrash(null, "confirm")).toEqual({ confirmed: false, path: null })
-    expect(decideTrash(null, "cancel")).toEqual({ confirmed: false, path: null })
+    expect(decideTrash(null, "confirm")).toEqual({ confirmed: false, path: null, paths: [] })
+    expect(decideTrash(null, "cancel")).toEqual({ confirmed: false, path: null, paths: [] })
   })
 
   test("only an explicit confirm sends the file", () => {
@@ -19,6 +20,7 @@ describe("trash confirmation", () => {
     expect(decideTrash(pending, "confirm")).toEqual({
       confirmed: true,
       path: "/vault/inbox/broken.wav",
+      paths: ["/vault/inbox/broken.wav"],
     })
   })
 })

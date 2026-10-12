@@ -5,11 +5,13 @@ import {
   folderPickHint,
   inboxRefreshFail,
   inspectorShortcutLabel,
+  ingestUrlHint,
   recoverStatus,
   roomEmptyDetail,
   roomEmptyTitle,
   searchEmptyDetail,
   searchEmptyTitle,
+  statusAnnounce,
 } from "./empty-copy.ts"
 
 describe("empty and error copy", () => {
@@ -43,5 +45,12 @@ describe("empty and error copy", () => {
   test("draftDirty compares tag maps without caring about missing keys", () => {
     expect(draftDirty({ title: "A" }, { title: "A", artist: "" })).toBe(false)
     expect(draftDirty({ title: "A" }, { title: "B" })).toBe(true)
+  })
+
+  test("status announce prefers error, then toast, then job status", () => {
+    expect(statusAnnounce("Vault failed. Try again.", "Copied path", "Ready")).toContain("Vault")
+    expect(statusAnnounce(null, "Copied path", "Ready")).toBe("Copied path")
+    expect(statusAnnounce(null, null, "Ready")).toBe("Ready")
+    expect(ingestUrlHint()).toContain("http")
   })
 })
