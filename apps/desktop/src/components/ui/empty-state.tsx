@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 
-import { space } from "../../theme.ts"
+import { GAP } from "../../layout.ts"
+import { VStack } from "./stack.tsx"
 import { Txt } from "./txt.tsx"
 
 export function EmptyState({
@@ -13,15 +14,13 @@ export function EmptyState({
   action?: ReactNode
 }) {
   return (
-    <div
+    <VStack
+      gap="sm"
+      grow
       style={{
-        flexGrow: 1,
-        paddingLeft: space[5],
-        paddingRight: space[5],
-        paddingTop: space[10],
-        display: "flex",
-        flexDirection: "column",
-        gap: space[2],
+        paddingLeft: GAP.xl,
+        paddingRight: GAP.xl,
+        paddingTop: GAP.xl * 2,
       }}
     >
       <Txt tone="secondary" size="bodyLg">
@@ -32,7 +31,7 @@ export function EmptyState({
           {detail}
         </Txt>
       ) : null}
-      {action ? <div style={{ paddingTop: space[2] }}>{action}</div> : null}
-    </div>
+      {action ? <VStack gap="sm">{action}</VStack> : null}
+    </VStack>
   )
 }

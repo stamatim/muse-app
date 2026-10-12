@@ -16,7 +16,8 @@ import {
   tooltipLeft,
   type DragState,
 } from "../../scrubber.ts"
-import { color, measure, radius, space, stroke, type } from "../../theme.ts"
+import { GAP, stackStyle } from "../../layout.ts"
+import { color, measure, radius, stroke, type } from "../../theme.ts"
 
 const TOOLTIP_WIDTH = 52
 
@@ -103,10 +104,7 @@ export function SeekBar({
       style={{
         flexGrow: 1,
         minWidth: 0,
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: space[2],
+        ...stackStyle({ direction: "row", gap: "sm", align: "center" }),
         borderRadius: radius.md,
         ...focusBorder(focused),
       }}

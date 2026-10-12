@@ -1,4 +1,5 @@
-import { color, measure, radius, space, stroke, type } from "../../theme.ts"
+import { GAP, stackStyle } from "../../layout.ts"
+import { color, measure, radius, stroke, type } from "../../theme.ts"
 
 export function Segmented<T extends string>({
   value,
@@ -22,10 +23,7 @@ export function Segmented<T extends string>({
         paddingBottom: 3,
         borderRadius: radius.md,
         backgroundColor: color.overlay,
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: space[1],
+        ...stackStyle({ direction: "row", gap: "xs", align: "center" }),
         flexShrink: 0,
         alignSelf: "flex-start",
       }}
@@ -39,8 +37,8 @@ export function Segmented<T extends string>({
             onClick={() => onChange(option.id)}
             style={{
               height: measure.controlSm - 6,
-              paddingLeft: space[3],
-              paddingRight: space[3],
+              paddingLeft: GAP.md,
+              paddingRight: GAP.md,
               borderRadius: radius.sm,
               backgroundColor: active ? color.raised : "transparent",
               borderWidth: active ? stroke.hairline : 0,

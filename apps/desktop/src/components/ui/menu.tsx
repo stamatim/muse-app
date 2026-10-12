@@ -1,4 +1,5 @@
-import { color, measure, radius, space, stroke } from "../../theme.ts"
+import { GAP, stackStyle } from "../../layout.ts"
+import { color, measure, radius, stroke } from "../../theme.ts"
 import { Txt } from "./txt.tsx"
 
 export type MenuItem = {
@@ -22,15 +23,14 @@ export function ActionMenu({
       testId="action-menu"
       onMouseDownOutside={onClose}
       style={{
+        ...stackStyle({ direction: "column", gap: "none" }),
         width: measure.menu,
-        paddingTop: space[1],
-        paddingBottom: space[1],
+        paddingTop: GAP.xs,
+        paddingBottom: GAP.xs,
         borderRadius: radius.md,
         backgroundColor: color.raised,
         borderWidth: stroke.hairline,
         borderColor: color.borderStrong,
-        display: "flex",
-        flexDirection: "column",
       }}
     >
       {items.map((item) => (
@@ -52,14 +52,12 @@ export function ActionMenu({
             if (key === "escape") onClose()
           }}
           style={{
+            ...stackStyle({ direction: "row", gap: "sm", align: "center" }),
             height: measure.controlSm,
             minHeight: measure.controlSm,
             maxHeight: measure.controlSm,
-            paddingLeft: space[3],
-            paddingRight: space[3],
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
+            paddingLeft: GAP.md,
+            paddingRight: GAP.md,
             opacity: item.enabled === false ? 0.38 : 1,
             cursor: "default",
             hover: item.enabled === false ? undefined : { backgroundColor: color.overlay },

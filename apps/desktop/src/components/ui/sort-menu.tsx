@@ -3,7 +3,8 @@ import type { TrackSort } from "@muse/domain"
 
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
-import { color, measure, radius, space, stroke } from "../../theme.ts"
+import { GAP, stackStyle } from "../../layout.ts"
+import { color, measure, radius, stroke } from "../../theme.ts"
 import { Icon } from "./icon.tsx"
 import { Txt } from "./txt.tsx"
 
@@ -73,18 +74,15 @@ export function SortMenu({
         }}
         onClick={() => onOpenChange(!open)}
         style={{
+          ...stackStyle({ direction: "row", gap: "xs", align: "center" }),
           height: measure.controlSm,
           minHeight: measure.controlSm,
           maxHeight: measure.controlSm,
           flexShrink: 0,
-          paddingLeft: space[3],
-          paddingRight: space[2],
+          paddingLeft: GAP.md,
+          paddingRight: GAP.sm,
           borderRadius: radius.md,
           backgroundColor: open ? color.overlayStrong : "transparent",
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          gap: space[1],
           overflow: "hidden",
           cursor: "default",
           ...focusBorder(focused || open),
@@ -101,17 +99,16 @@ export function SortMenu({
           testId="sort-menu-panel"
           style={{
             position: "absolute",
-            top: measure.controlSm + space[1],
+            top: measure.controlSm + GAP.xs,
             right: 0,
             width: SORT_MENU_WIDTH,
-            paddingTop: space[1],
-            paddingBottom: space[1],
+            paddingTop: GAP.xs,
+            paddingBottom: GAP.xs,
             borderRadius: radius.md,
             backgroundColor: color.raised,
             borderWidth: stroke.hairline,
             borderColor: color.borderStrong,
-            display: "flex",
-            flexDirection: "column",
+            ...stackStyle({ direction: "column", gap: "none" }),
           }}
         >
           {SORT_KEYS.map((entry) => (
@@ -128,10 +125,10 @@ export function SortMenu({
           <div
             style={{
               height: stroke.hairline,
-              marginTop: space[1],
-              marginBottom: space[1],
-              marginLeft: space[3],
-              marginRight: space[3],
+              marginTop: GAP.xs,
+              marginBottom: GAP.xs,
+              marginLeft: GAP.md,
+              marginRight: GAP.md,
               backgroundColor: color.border,
               flexShrink: 0,
             }}
@@ -171,12 +168,9 @@ function SortMenuItem({
         minHeight: measure.controlSm,
         maxHeight: measure.controlSm,
         flexShrink: 0,
-        paddingLeft: space[3],
-        paddingRight: space[3],
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: space[2],
+        ...stackStyle({ direction: "row", gap: "sm", align: "center" }),
+        paddingLeft: GAP.md,
+        paddingRight: GAP.md,
         overflow: "hidden",
         cursor: "default",
         hover: { backgroundColor: color.overlay },

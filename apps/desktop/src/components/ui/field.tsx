@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react"
 
-import { color, measure, radius, space, stroke, type } from "../../theme.ts"
+import { GAP } from "../../layout.ts"
+import { color, measure, radius, stroke, type } from "../../theme.ts"
 import { Icon } from "./icon.tsx"
+import { HStack, VStack } from "./stack.tsx"
 import { Txt } from "./txt.tsx"
 
 function FieldShell({
@@ -12,27 +14,24 @@ function FieldShell({
   children: ReactNode
 }) {
   return (
-    <div
+    <HStack
+      gap="sm"
       style={{
         height: measure.control,
         minHeight: measure.control,
         maxHeight: measure.control,
         flexShrink: 0,
-        paddingLeft: space[3],
-        paddingRight: space[3],
+        paddingLeft: GAP.md,
+        paddingRight: GAP.md,
         borderRadius: radius.md,
         backgroundColor: color.raised,
         borderWidth: stroke.hairline,
         borderColor: focused ? color.accent : color.border,
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: space[2],
         overflow: "hidden",
       }}
     >
       {children}
-    </div>
+    </HStack>
   )
 }
 
@@ -87,7 +86,7 @@ export function TextField({
     onFocusChange?.(next)
   }
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: space[2] }}>
+    <VStack gap="sm">
       <Txt tone="tertiary" size="micro" weight="semibold">
         {label}
       </Txt>
@@ -100,7 +99,7 @@ export function TextField({
           onBlur={() => set(false)}
         />
       </FieldShell>
-    </div>
+    </VStack>
   )
 }
 
@@ -121,7 +120,7 @@ export function SearchField({
     onFocusChange?.(next)
   }
   return (
-    <div style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: space[2] }}>
+    <VStack gap="sm" grow>
       <Txt tone="tertiary" size="micro" weight="semibold">
         Search
       </Txt>
@@ -135,6 +134,6 @@ export function SearchField({
           onBlur={() => set(false)}
         />
       </FieldShell>
-    </div>
+    </VStack>
   )
 }

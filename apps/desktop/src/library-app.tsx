@@ -129,6 +129,9 @@ import { PlayerBar } from "./player-bar.tsx"
 import { player, retargetPlayback, stopIfPlaying, togglePlayback, tryPlayPath } from "./player-runtime.ts"
 import { formatProgress, inboxRefreshNote, INBOX_REFRESH_MS, nextStatusAfterRefresh } from "./job-status.ts"
 import { loadAppSettings, MuseSession, openSession, saveAppSettings } from "./runtime.ts"
+import { Container } from "./components/ui/container.tsx"
+import { HStack, VStack } from "./components/ui/stack.tsx"
+import { GAP, stackStyle } from "./layout.ts"
 import { color, measure, radius, space, stroke, TITLEBAR_CLEARANCE } from "./theme.ts"
 
 type View = Room | "settings"
@@ -905,28 +908,26 @@ export function MuseApp() {
       tabIndex={0}
       autoFocus
     >
-      <div
+      <VStack
+        gap="sm"
         style={{
           width: sidebarWidth,
           flexShrink: 0,
           height: "100%",
           backgroundColor: color.sidebar,
           paddingTop: TITLEBAR_CLEARANCE,
-          paddingLeft: space[3],
-          paddingRight: space[3],
-          display: "flex",
-          flexDirection: "column",
-          gap: space[2],
+          paddingLeft: GAP.md,
+          paddingRight: GAP.md,
         }}
       >
-        <div style={{ paddingLeft: space[2], paddingRight: space[2], paddingBottom: space[2] }}>
+        <VStack gap="xs" style={{ paddingLeft: GAP.sm, paddingRight: GAP.sm, paddingBottom: GAP.sm }}>
           <Txt size="title" weight="bold">
             Muse
           </Txt>
-          <Txt tone="tertiary" size="micro" style={{ paddingTop: space[1] }}>
+          <Txt tone="tertiary" size="micro">
             Workshop before the booth · ⌘K
           </Txt>
-        </div>
+        </VStack>
         {VIEWS.map((entry) => (
           <SidebarRow
             key={entry.id}
@@ -946,7 +947,7 @@ export function MuseApp() {
             }}
           />
         ))}
-      </div>
+      </VStack>
       <div style={{ width: stroke.hairline, height: "100%", backgroundColor: color.divider, flexShrink: 0 }} />
       <ResizeHandle label="Resize sidebar" onDragStart={(x) => beginResize("sidebar", x)} />
 
@@ -997,19 +998,8 @@ export function MuseApp() {
         ) : (
           <div style={{ flexGrow: 1, minHeight: 0, display: "flex", flexDirection: "row" }}>
             <div style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-              <div
-                style={{
-                  paddingTop: TITLEBAR_CLEARANCE,
-                  paddingLeft: space[5],
-                  paddingRight: space[5],
-                  paddingBottom: space[3],
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: space[3],
-                  flexShrink: 0,
-                }}
-              >
-                <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[3] }}>
+              <Container kind="pane" style={{ flexShrink: 0 }}>
+                <HStack gap="md">
                   <InspectorToggle open={inspectorOpen} onToggle={() => setInspector(!inspectorOpen)} />
                   <Txt size="heading" weight="semibold" style={{ flexGrow: 1 }}>
                     {VIEWS.find((entry) => entry.id === view)?.label}
@@ -1028,8 +1018,8 @@ export function MuseApp() {
                       setListStart(0)
                     }}
                   />
-                </div>
-                <div style={{ display: "flex", flexDirection: "row", gap: space[2], alignItems: "flex-end" }}>
+                </HStack>
+                <HStack gap="sm" align="end">
                   <SearchField
                     value={query}
                     placeholder="Title, artist, album"
@@ -1070,16 +1060,9 @@ export function MuseApp() {
                       Identify
                     </Button>
                   ) : null}
-                </div>
+                </HStack>
                 {view === "inbox" ? (
-                  <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "row",
-                      gap: space[2],
-                      alignItems: "flex-end",
-                    }}
-                  >
+                  <HStack gap="sm" align="end">
                     <div style={{ flexGrow: 1 }}>
                       <TextField
                         label="Ingest URL"
@@ -1111,7 +1094,7 @@ export function MuseApp() {
                     >
                       {actionLabel(downloadPhase)}
                     </Button>
-                  </div>
+                  </HStack>
                 ) : null}
                 {view === "inbox" && ingestUrl.trim() && !ingestUrlLooksValid(ingestUrl) ? (
                   <Txt tone="tertiary" size="caption">
@@ -1134,7 +1117,7 @@ export function MuseApp() {
                     Same-format losers. They stay on disk.
                   </Txt>
                 )}
-              </div>
+              </Container>
               {view === "inbox" && reviews.length > 0 ? (
                 <NearMissReview
                   items={reviews}
@@ -1157,23 +1140,21 @@ export function MuseApp() {
                   }
                 />
               ) : null}
-              <div
+              <HStack
+                gap="md"
                 style={{
-                  display: "flex",
-                  flexDirection: "row",
-                  alignItems: "center",
                   height: measure.controlSm,
                   minHeight: measure.controlSm,
                   maxHeight: measure.controlSm,
-                  paddingLeft: space[3],
-                  paddingRight: space[4],
+                  paddingLeft: GAP.md,
+                  paddingRight: GAP.lg,
                   flexShrink: 0,
                   borderWidth: stroke.hairline,
                   borderColor: color.border,
                 }}
               >
                 <div style={{ width: measure.thumb, flexShrink: 0 }} />
-                <Txt tone="tertiary" size="micro" style={{ flexGrow: 1, paddingLeft: space[3] }}>
+                <Txt tone="tertiary" size="micro" style={{ flexGrow: 1 }}>
                   Name
                 </Txt>
                 <Txt tone="tertiary" size="micro" style={{ width: measure.durationCol, flexShrink: 0 }}>
@@ -1182,7 +1163,7 @@ export function MuseApp() {
                 <Txt tone="tertiary" size="micro" style={{ width: measure.badgeCol, flexShrink: 0 }}>
                   Quality
                 </Txt>
-              </div>
+              </HStack>
               <SelectionBar
                 count={selection.paths.length}
                 busy={busy}
@@ -1367,18 +1348,15 @@ export function MuseApp() {
           />
         ) : null}
 
-        <div
+        <HStack
+          gap="sm"
           style={{
             height: measure.status,
             minHeight: measure.status,
             borderWidth: stroke.hairline,
             borderColor: color.border,
-            paddingLeft: space[4],
-            paddingRight: space[4],
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: space[2],
+            paddingLeft: GAP.lg,
+            paddingRight: GAP.lg,
           }}
         >
           <ShimmerText active={busy && !error} nowMs={clock} tone={error ? "text" : "tertiary"}>
@@ -1395,7 +1373,7 @@ export function MuseApp() {
               Dismiss
             </Button>
           ) : null}
-        </div>
+        </HStack>
       </div>
       <Toaster toasts={toasts} onChange={setToasts} onAction={(toast) => void undoToast(toast)} />
       {paletteOpen ? (
@@ -1521,12 +1499,9 @@ function TrackRow({
           flexGrow: 1,
           minWidth: 0,
           height: measure.row,
-          paddingLeft: space[3],
-          paddingRight: space[4],
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          gap: space[3],
+          paddingLeft: GAP.md,
+          paddingRight: GAP.lg,
+          ...stackStyle({ direction: "row", gap: "md", align: "center" }),
         }}
       >
         <div
@@ -1662,21 +1637,17 @@ function Inspector({
   const tagsDirty = inspectorDraftDirty(selected, tags, fields, coverPath)
 
   return (
-    <div
+    <Container
+      kind="compact"
+      titlebar
       style={{
         width,
         flexShrink: 0,
         height: "100%",
         borderWidth: stroke.hairline,
         borderColor: color.border,
-        paddingTop: TITLEBAR_CLEARANCE,
-        paddingLeft: space[3],
-        paddingRight: space[3],
-        paddingBottom: space[4],
+        paddingBottom: GAP.lg,
         overflow: "scroll",
-        display: "flex",
-        flexDirection: "column",
-        gap: space[3],
       }}
     >
       {!selected ? (
@@ -1703,7 +1674,7 @@ function Inspector({
               }
             />
           ) : null}
-          <div style={{ display: "flex", flexDirection: "column", gap: space[2], paddingTop: space[1] }}>
+          <VStack gap="sm" style={{ paddingTop: GAP.xs }}>
             <div
               testId="cover-drop"
               onClick={onBrowseCover}
@@ -1725,7 +1696,7 @@ function Inspector({
                 {trackArtistLine(selected)}
               </Txt>
             ) : null}
-            <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2] }}>
+            <HStack gap="sm">
               {source ? (
                 <Txt tone="tertiary" size="micro">
                   {source}
@@ -1737,8 +1708,8 @@ function Inspector({
                 </Txt>
               ) : null}
               <QualityBadge label={quality} />
-            </div>
-          </div>
+            </HStack>
+          </VStack>
           <SectionCard
             compact
             title="Tags"
@@ -1786,7 +1757,7 @@ function Inspector({
                 onFocusChange={onTyping}
               />
             ))}
-            <div style={{ display: "flex", flexDirection: "row", gap: space[2], alignItems: "flex-end" }}>
+            <HStack gap="sm" align="end">
               <div style={{ flexGrow: 1 }}>
                 <TextField
                   label="Cover file"
@@ -1799,7 +1770,7 @@ function Inspector({
               <Button variant="outline" disabled={busy} onClick={onBrowseCover}>
                 Browse
               </Button>
-            </div>
+            </HStack>
             {coverHint ? (
               <Txt tone="tertiary" size="caption">
                 {coverHint}
@@ -1811,7 +1782,7 @@ function Inspector({
             )}
           </SectionCard>
           <SectionCard compact title="Playback" description="Play this file or move it to the next room.">
-            <div style={{ display: "flex", flexDirection: "row", gap: space[2] }}>
+            <HStack gap="sm">
               <Button grow disabled={!selected.playable} variant="outline" onClick={onPlay}>
                 {playing ? "Pause" : "Play"}
               </Button>
@@ -1820,7 +1791,7 @@ function Inspector({
                   Mark processed
                 </Button>
               ) : null}
-            </div>
+            </HStack>
             {selected.processed ? (
               <Toggle on={selected.room === "dj"} disabled={busy} label="DJ library" onChange={onDj} />
             ) : null}
@@ -1857,7 +1828,7 @@ function Inspector({
           </Txt>
         </>
       )}
-    </div>
+    </Container>
   )
 }
 
@@ -2004,7 +1975,7 @@ function SettingsPane({
           onChange={(collectionPath) => setDraft({ ...draft, collectionPath })}
           onFocusChange={onTyping}
         />
-        <div style={{ display: "flex", flexDirection: "row", justifyContent: "flex-end" }}>
+        <HStack justify="end">
           <Button
             variant="outline"
             disabled={busy}
@@ -2012,7 +1983,7 @@ function SettingsPane({
           >
             Browse collection
           </Button>
-        </div>
+        </HStack>
         <TextField
           label="DJ library path"
           value={draft.djLibraryPath ?? session.settings.djLibraryPath ?? ""}
@@ -2020,7 +1991,7 @@ function SettingsPane({
           onChange={(djLibraryPath) => setDraft({ ...draft, djLibraryPath })}
           onFocusChange={onTyping}
         />
-        <div style={{ display: "flex", flexDirection: "row", justifyContent: "flex-end" }}>
+        <HStack justify="end">
           <Button
             variant="outline"
             disabled={busy}
@@ -2028,7 +1999,7 @@ function SettingsPane({
           >
             Browse DJ folder
           </Button>
-        </div>
+        </HStack>
         <TextField
           label="Filename pattern"
           value={draft.filenamePattern ?? session.settings.filenamePattern}
@@ -2059,7 +2030,7 @@ function SettingsPane({
           schema.map((field) => (
             <div
               key={field.key}
-              style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: space[2] }}
+              style={{ ...stackStyle({ direction: "row", gap: "sm", align: "center" }) }}
             >
               <Txt size="body" style={{ flexGrow: 1 }}>
                 {field.label} ({field.key})
@@ -2116,7 +2087,7 @@ function NearMissReview({
   const right = candidate ? trackTitle(candidate) : item.candidate.split("/").at(-1)
   const pct = Math.round(item.similarity * 100)
   return (
-    <div style={{ paddingLeft: space[5], paddingRight: space[5], paddingBottom: space[3], flexShrink: 0 }}>
+    <div style={{ paddingLeft: GAP.xl, paddingRight: GAP.xl, paddingBottom: GAP.md, flexShrink: 0 }}>
       <SectionCard
         compact
         title="Review possible match"

@@ -1,6 +1,8 @@
+import { GAP } from "../../layout.ts"
 import { dismissToast, pauseToasts, resumeToasts, type Toast } from "../../toast-queue.ts"
-import { color, measure, motion, radius, space, stroke } from "../../theme.ts"
+import { color, measure, motion, radius, stroke } from "../../theme.ts"
 import { IconButton } from "./icon-button.tsx"
+import { HStack, VStack } from "./stack.tsx"
 import { Txt } from "./txt.tsx"
 
 export function Toaster({
@@ -14,40 +16,36 @@ export function Toaster({
 }) {
   if (toasts.length === 0) return null
   return (
-    <div
+    <VStack
       testId="toaster"
+      gap="sm"
       onMouseEnter={() => onChange(pauseToasts(toasts))}
       onMouseLeave={() => onChange(resumeToasts(toasts))}
       style={{
         position: "absolute",
         right: measure.toastOffset,
-        bottom: measure.player + measure.playerWrap + measure.status + space[3],
+        bottom: measure.player + measure.playerWrap + measure.status + GAP.md,
         width: measure.toast,
-        display: "flex",
-        flexDirection: "column",
-        gap: space[2],
       }}
     >
       {toasts.map((toast) => (
-        <div
+        <HStack
           key={toast.id}
           testId={`toast-${toast.kind}`}
+          gap="sm"
+          align="start"
           style={{
-            paddingTop: space[3],
-            paddingBottom: space[3],
-            paddingLeft: space[3],
-            paddingRight: space[2],
+            paddingTop: GAP.md,
+            paddingBottom: GAP.md,
+            paddingLeft: GAP.md,
+            paddingRight: GAP.sm,
             borderRadius: radius.md,
             backgroundColor: color.raised,
             borderWidth: stroke.hairline,
             borderColor: toast.kind === "error" ? color.borderStrong : color.border,
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "flex-start",
-            gap: space[2],
           }}
         >
-          <div style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+          <VStack gap="none" grow style={{ gap: 2 }}>
             <Txt size="body" weight="medium" truncate>
               {toast.title}
             </Txt>
@@ -67,7 +65,7 @@ export function Toaster({
                 }}
                 style={{
                   alignSelf: "flex-start",
-                  paddingTop: space[1],
+                  paddingTop: GAP.xs,
                   cursor: "default",
                   hover: { opacity: motion.hoverOpacity },
                 }}
@@ -77,15 +75,15 @@ export function Toaster({
                 </Txt>
               </div>
             ) : null}
-          </div>
+          </VStack>
           <IconButton
             name="close"
             size="sm"
             label="Dismiss notification"
             onClick={() => onChange(dismissToast(toasts, toast.id))}
           />
-        </div>
+        </HStack>
       ))}
-    </div>
+    </VStack>
   )
 }
