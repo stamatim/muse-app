@@ -5,6 +5,8 @@ import {
   identifyInbox,
   identifyPath,
   ingestUrl,
+  readNearMisses,
+  resolveNearMiss,
   loadAppSettings,
   markProcessed,
   moveToCold,
@@ -31,6 +33,7 @@ import {
   type ResolvedSettings,
   type IndexProgress,
   type IndexSyncReport,
+  type NearMissDecision,
   type Room,
   type SchemaField,
   type TrackQuery,
@@ -81,12 +84,12 @@ export class MuseSession {
   }
 
   /** Explicit full rebuild: re-decode every file. */
-  async rebuild(onProgress?: (progress: IndexProgress) => void): Promise<TrackRecord[]> {
-    return run(rebuildIndex(this.settings, this.cache, onProgress))
+  async rebuild(onProgress?: (progress: IndexProgress) => void, signal?: AbortSignal): Promise<TrackRecord[]> {
+    return run(rebuildIndex(this.settings, this.cache, onProgress, signal))
   }
 
-  async identifyInbox(onProgress?: (progress: IndexProgress) => void) {
-    return run(identifyInbox(this.settings, this.cache, onProgress))
+  async identifyInbox(onProgress?: (progress: IndexProgress) => void, signal?: AbortSignal) {
+    return run(identifyInbox(this.settings, this.cache, onProgress, signal))
   }
 
   async identifyPath(path: string) {
@@ -121,8 +124,16 @@ export class MuseSession {
     return run(deleteUnplayable(this.settings, this.cache, path, confirmation))
   }
 
-  async ingest(url: string) {
-    return run(ingestUrl(this.settings, this.cache, url))
+  async ingest(url: string, signal?: AbortSignal) {
+    return run(ingestUrl(this.settings, this.cache, url, signal))
+  }
+
+  async nearMisses() {
+    return run(readNearMisses(this.settings))
+  }
+
+  async resolveNearMiss(path: string, candidate: string, decision: NearMissDecision) {
+    return run(resolveNearMiss(this.settings, this.cache, path, candidate, decision))
   }
 
   async addField(field: SchemaField) {

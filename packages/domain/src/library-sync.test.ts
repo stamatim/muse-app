@@ -16,9 +16,12 @@ import {
   openResolved,
   rebuildIndex,
   refreshInbox,
+  resolveNearMiss,
   saveMetadata,
   syncIndex,
 } from "./library.ts"
+import { pendingNearMisses, readNearMisses } from "./near-miss.ts"
+import { JobCancelled } from "./job-control.ts"
 import {
   probeCallCount,
   FakeDownloaderLive,
@@ -225,6 +228,27 @@ describe("incremental vault open", () => {
     const incoming = opened.cache.byPath(cousin) ?? opened.cache.all().find((track) => track.path !== first)
     expect(incoming).toBeTruthy()
     expect(incoming!.identity).not.toBe(left.identity)
+    await run(identifyInbox(opened.settings, opened.cache))
+    const afterIdentify = await run(readNearMisses(opened.settings))
+    expect(pendingNearMisses(afterIdentify).length).toBeGreaterThan(0)
+    const live = incoming!.path
+    await run(resolveNearMiss(opened.settings, opened.cache, live, first, "distinct"))
+    const decided = await run(readNearMisses(opened.settings))
+    expect(pendingNearMisses(decided)).toHaveLength(0)
+    const again = await run(identifyPath(opened.settings, opened.cache, live))
+    expect(again.kind).toBe("identified")
+  })
+
+  test("identifyInbox stops on abort and leaves a cancelled error", async () => {
+    const root = mkdtempSync(join(tmpdir(), "muse-sync-"))
+    const opened = await run(openResolved({ vaultPath: root }))
+    writeSineWav(join(root, "inbox", "one.wav"), { freq: 220 })
+    writeSineWav(join(root, "inbox", "two.wav"), { freq: 330 })
+    writeSineWav(join(root, "inbox", "three.wav"), { freq: 440 })
+    const controller = new AbortController()
+    controller.abort()
+    const failed = await run(identifyInbox(opened.settings, opened.cache, undefined, controller.signal).pipe(Effect.flip))
+    expect(failed).toBeInstanceOf(JobCancelled)
   })
 
   test("a failed rebuild leaves the previous index intact", async () => {

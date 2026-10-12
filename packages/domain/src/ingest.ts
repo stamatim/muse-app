@@ -3,6 +3,7 @@ import { existsSync, readFileSync, renameSync } from "node:fs"
 import { dirname, extname, join } from "node:path"
 
 import { IngestFailed, YtDlpMissing } from "./errors.ts"
+import { JobCancelled } from "./job-control.ts"
 
 export type DownloadResult = {
   path: string
@@ -19,7 +20,11 @@ export type CoverAttachResult = {
 export class Downloader extends Context.Tag("Downloader")<
   Downloader,
   {
-    downloadToInbox(url: string, inboxPath: string): Effect.Effect<DownloadResult, YtDlpMissing | IngestFailed>
+    downloadToInbox(
+      url: string,
+      inboxPath: string,
+      signal?: AbortSignal,
+    ): Effect.Effect<DownloadResult, YtDlpMissing | IngestFailed | JobCancelled>
   }
 >() {}
 
@@ -227,9 +232,10 @@ export const formatIngestStatus = (result: { coverNote?: string | null }): strin
 }
 
 export const YtDlpLive = Layer.succeed(Downloader, {
-  downloadToInbox: (url, inboxPath) =>
+  downloadToInbox: (url, inboxPath, signal) =>
     Effect.tryPromise({
       try: async () => {
+        if (signal?.aborted) throw new JobCancelled({ job: "Download" })
         const binary = findYtDlp()
         if (!binary) {
           throw new YtDlpMissing()
@@ -239,11 +245,23 @@ export const YtDlpLive = Layer.succeed(Downloader, {
           stdout: "pipe",
           stderr: "pipe",
         })
+        const onAbort = () => {
+          try {
+            proc.kill()
+          } catch {
+            // Already exited.
+          }
+        }
+        signal?.addEventListener("abort", onAbort, { once: true })
         const [stdout, stderr, code] = await Promise.all([
           new Response(proc.stdout).text(),
           new Response(proc.stderr).text(),
           proc.exited,
         ])
+        signal?.removeEventListener("abort", onAbort)
+        if (signal?.aborted) {
+          throw new JobCancelled({ job: "Download" })
+        }
         if (code !== 0) {
           throw new IngestFailed({ url, cause: stderr.trim() || `yt-dlp exited ${code}` })
         }
@@ -259,7 +277,9 @@ export const YtDlpLive = Layer.succeed(Downloader, {
         return { path, receipt, url }
       },
       catch: (cause) => {
-        if (cause instanceof YtDlpMissing || cause instanceof IngestFailed) return cause
+        if (cause instanceof YtDlpMissing || cause instanceof IngestFailed || cause instanceof JobCancelled) {
+          return cause
+        }
         return new IngestFailed({ url, cause: cause instanceof Error ? cause.message : String(cause) })
       },
     }),

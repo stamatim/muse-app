@@ -125,8 +125,8 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 | Cover file Browse | **Done** | Native image picker + path field + drop onto cover (uses picker as the single-pointer path). |
 | Toasts | **Done** | Stacked bottom-right. Success/info auto-dismiss (hover-pause). Error and Undo stay until dismissed. Escape dismisses the top toast. Status strip announces the newest toast. |
 | Inbox URL validation | **Done** | Download stays disabled until `http(s)://…`. |
-| Job cancel | **Open** | Next PR: AbortSignal through identify / rebuild / ingest. |
-| Near-miss review UI | **Open** | Next PR: persist pairs + confirm same / keep both / dismiss. |
+| Job cancel | **Done** | AbortSignal through Identify, Rebuild, and Download (kills yt-dlp). Cancel in the status strip. Aborted jobs toast `Identify cancelled · n/m` and do not swap a failed rebuild. |
+| Near-miss review UI | **Done** | Persist pending pairs in `.muse/near-misses.yaml`. Inbox card: candidate pair, similarity, reason. Same work (keeper rules), Keep both, Dismiss. Reviewed pairs do not re-flag. |
 | AccessKit / real roles | **Plan only** | gpuix React still has no tree. Keep `label` / `tabIndex` / visible focus / status announce. Host work: expose AccessKit roles for button, menu, dialog, and status. Until then VoiceOver will not read Muse. |
 | Virtualize + rem zoom | **Deferred** | apple-design / GPUI Kit prefer rem. better-ui says keep project tokens. User asked to leave rem zoom deferred; px `space` / `measure` stay. |
 | Full-file waveform | **Deferred** | Player is a solid bar. |
@@ -158,6 +158,8 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 16. Move to cold storage — toast Undo returns the file to the previous room.
 17. Success toasts fade; error and Undo stay; hover pauses; Escape dismisses the top toast.
 18. Ingest Download stays disabled until the URL is `http(s)://…`.
+19. Start Identify / Rebuild / Download — Cancel in the status strip; progress stays honest; toast says cancelled.
+20. Identify a 0.70–0.85 pair — review card: Same work / Keep both / Dismiss. Re-Identify does not nag a decided pair.
 
 ---
 

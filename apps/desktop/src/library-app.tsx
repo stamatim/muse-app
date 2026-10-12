@@ -5,10 +5,15 @@ import {
   formatIdentifyStatus,
   formatIngestStatus,
   formatQualityBadge,
+  formatCancelled,
   formatSource,
+  isJobCancelled,
+  pendingNearMisses,
   trackArtistLine,
   trackTitle,
   type AppSettings,
+  type NearMissDecision,
+  type NearMissRecord,
   type Room,
   type SchemaField,
   type TrackRecord,
@@ -148,6 +153,9 @@ export function MuseApp() {
   const afterDirty = useRef<(() => void) | null>(null)
   const undoRestore = useRef<{ original: string; trashed: string }[] | null>(null)
   const undoRelocate = useRef<{ path: string; room: Room }[] | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
+  const progressRef = useRef<{ done: number; total: number }>({ done: 0, total: 0 })
+  const [reviews, setReviews] = useState<NearMissRecord[]>([])
   const scrubMove = useRef<((x: number) => void) | null>(null)
   const scrubEnd = useRef<(() => void) | null>(null)
   const [scrubbing, setScrubbing] = useState(false)
@@ -233,6 +241,14 @@ export function MuseApp() {
   }, [selectedPath])
 
   useEffect(() => {
+    if (!session) {
+      setReviews([])
+      return
+    }
+    void session.nearMisses().then((items) => setReviews(pendingNearMisses(items)))
+  }, [session, tick])
+
+  useEffect(() => {
     if (!session) return
     let cancelled = false
     const id = setInterval(() => {
@@ -264,18 +280,29 @@ export function MuseApp() {
     cold: session?.count("cold") ?? 0,
   }
 
-  const act = async (label: string, run: () => Promise<string | void>) => {
+  const act = async (label: string, run: (signal: AbortSignal) => Promise<string | void>) => {
+    const controller = new AbortController()
+    abortRef.current = controller
+    progressRef.current = { done: 0, total: 0 }
     setRunningJob(label)
     setError(null)
     setStatus(label)
     try {
-      const result = await run()
+      const result = await run(controller.signal)
       setTick((value) => value + 1)
       setStatus(typeof result === "string" && result.trim() ? result : "Ready")
     } catch (cause) {
-      setError(recoverStatus(cause instanceof Error ? cause.message : String(cause)))
-      setStatus("Ready")
+      if (isJobCancelled(cause)) {
+        const note = formatCancelled(label.replace(/ing$/, ""), progressRef.current.done, progressRef.current.total)
+        notify({ kind: "info", title: note })
+        setStatus(note)
+        setTick((value) => value + 1)
+      } else {
+        setError(recoverStatus(cause instanceof Error ? cause.message : String(cause)))
+        setStatus("Ready")
+      }
     } finally {
+      abortRef.current = null
       setRunningJob(null)
     }
   }
@@ -723,8 +750,11 @@ export function MuseApp() {
                     variant="outline"
                     disabled={busy}
                     onClick={() =>
-                      act("Rebuilding index", async () => {
-                        await session.rebuild((progress) => setStatus(formatProgress("Rebuilding", progress)))
+                      act("Rebuilding index", async (signal) => {
+                        await session.rebuild((progress) => {
+                          progressRef.current = progress
+                          setStatus(formatProgress("Rebuilding", progress))
+                        }, signal)
                         return "Index rebuilt"
                       })
                     }
@@ -735,10 +765,11 @@ export function MuseApp() {
                     <Button
                       disabled={busy}
                       onClick={() =>
-                        act("Identifying inbox", async () => {
-                          const report = await session.identifyInbox((progress) =>
-                            setStatus(formatProgress("Identifying", progress)),
-                          )
+                        act("Identifying inbox", async (signal) => {
+                          const report = await session.identifyInbox((progress) => {
+                            progressRef.current = progress
+                            setStatus(formatProgress("Identifying", progress))
+                          }, signal)
                           return formatIdentifyStatus(report, session.tracks("inbox").length)
                         })
                       }
@@ -768,8 +799,8 @@ export function MuseApp() {
                     <Button
                       disabled={busy || !ingestUrlLooksValid(ingestUrl)}
                       onClick={() =>
-                        act("Downloading", async () => {
-                          const result = await session.ingest(ingestUrl.trim())
+                        act("Downloading", async (signal) => {
+                          const result = await session.ingest(ingestUrl.trim(), signal)
                           setIngestUrl("")
                           notify({ kind: "success", title: formatIngestStatus(result) })
                           return formatIngestStatus(result)
@@ -802,6 +833,28 @@ export function MuseApp() {
                   </Txt>
                 )}
               </div>
+              {view === "inbox" && reviews.length > 0 ? (
+                <NearMissReview
+                  items={reviews}
+                  lookup={(path) => session.cache.byPath(path) ?? null}
+                  busy={busy}
+                  onDecide={(item, decision) =>
+                    act("Updating review", async () => {
+                      await session.resolveNearMiss(item.path, item.candidate, decision)
+                      notify({
+                        kind: "success",
+                        title:
+                          decision === "same"
+                            ? "Marked as the same work"
+                            : decision === "distinct"
+                              ? "Kept both tracks"
+                              : "Review dismissed",
+                      })
+                      return "Reviewed"
+                    })
+                  }
+                />
+              ) : null}
               <div
                 style={{
                   display: "flex",
@@ -996,6 +1049,11 @@ export function MuseApp() {
           <Txt tone={error ? "text" : "tertiary"} size="micro" style={{ flexGrow: 1, minWidth: 0 }} truncate>
             {statusAnnounce(error, statusFromToasts(toasts), status)}
           </Txt>
+          {busy ? (
+            <Button size="sm" variant="ghost" onClick={() => abortRef.current?.abort()}>
+              Cancel
+            </Button>
+          ) : null}
           {error ? (
             <Button size="sm" variant="ghost" onClick={() => setError(null)}>
               Dismiss
@@ -1656,5 +1714,53 @@ function SettingsPane({
         <TextField label="Field label" value={newFieldLabel} onChange={setNewFieldLabel} onFocusChange={onTyping} />
       </SectionCard>
     </Page>
+  )
+}
+
+function NearMissReview({
+  items,
+  lookup,
+  busy,
+  onDecide,
+}: {
+  items: NearMissRecord[]
+  lookup: (path: string) => TrackRecord | null
+  busy: boolean
+  onDecide: (item: NearMissRecord, decision: NearMissDecision) => void
+}) {
+  const item = items[0]
+  if (!item) return null
+  const incoming = lookup(item.path)
+  const candidate = lookup(item.candidate)
+  const left = incoming ? trackTitle(incoming) : item.path.split("/").at(-1)
+  const right = candidate ? trackTitle(candidate) : item.candidate.split("/").at(-1)
+  const pct = Math.round(item.similarity * 100)
+  return (
+    <div style={{ paddingLeft: space[5], paddingRight: space[5], paddingBottom: space[3], flexShrink: 0 }}>
+      <SectionCard
+        compact
+        title="Review possible match"
+        description={`${left} and ${right} sound ${pct}% alike. ${item.reason} Same work runs keeper rules. Keep both leaves two identities. Dismiss hides this pair.`}
+        actions={
+          <>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => onDecide(item, "same")}>
+              Same work
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => onDecide(item, "distinct")}>
+              Keep both
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => onDecide(item, "dismiss")}>
+              Dismiss
+            </Button>
+          </>
+        }
+      >
+        {items.length > 1 ? (
+          <Txt tone="tertiary" size="caption">
+            {items.length} to review
+          </Txt>
+        ) : null}
+      </SectionCard>
+    </div>
   )
 }
