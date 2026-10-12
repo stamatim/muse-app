@@ -52,9 +52,10 @@ describe("design tokens", () => {
     expect(type.size.heading).toBe(20)
     expect(radius.md).toBe(8)
     expect(radius.lg).toBe(12)
-    expect(measure.control).toBe(36)
+    expect(measure.control).toBe(40)
     expect(measure.controlSm).toBe(32)
     expect(measure.icon).toBe(36)
+    expect(type.size.bodyLg).toBe(14)
   })
 
   test("mixRgb and visColor stay on the token hues", () => {

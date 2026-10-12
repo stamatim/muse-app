@@ -1,3 +1,5 @@
+import { measure, space, stroke } from "./theme.ts"
+
 /** Bars in the player scrubber. Dense enough to read, not a 128-wide hairline. */
 export const WAVE_BARS = 80
 
@@ -112,4 +114,68 @@ export const ratioAtX = (x: number, geometry: ScrubGeometry): number => {
 }
 
 export const throttleMs = (lastAt: number, now: number, gap = 80): boolean => now - lastAt >= gap
+
+export const DRAG_THRESHOLD_PX = 3
+export const SETTLE_EPS = 0.008
+
+export const WAVEFORM_TIME_COL = 40
+export const VOLUME_WIDTH = 72
+export const VOLUME_ICON = 16
+
+/**
+ * Floating player chrome. Window-x insets must match `PlayerBar`:
+ * sidebar + divider + wrap pad + inner pad + cover/title/transport/time.
+ */
+export const WAVEFORM_INSET_LEFT =
+  measure.sidebar +
+  stroke.hairline +
+  space[4] +
+  space[4] +
+  measure.playerCover +
+  space[3] +
+  measure.playerTitle +
+  space[4] +
+  measure.icon +
+  space[2] +
+  measure.play +
+  space[2] +
+  measure.icon +
+  space[4] +
+  WAVEFORM_TIME_COL +
+  space[2]
+
+export const WAVEFORM_INSET_RIGHT =
+  space[2] +
+  WAVEFORM_TIME_COL +
+  space[4] +
+  VOLUME_ICON +
+  space[2] +
+  VOLUME_WIDTH +
+  space[4] +
+  space[4]
+
+export const waveformGeometry = (windowWidth: number): ScrubGeometry => ({
+  left: WAVEFORM_INSET_LEFT,
+  width: Math.max(8, windowWidth - WAVEFORM_INSET_LEFT - WAVEFORM_INSET_RIGHT),
+})
+
+export type ScrubPhase = "idle" | "armed" | "dragging" | "settling"
+
+export const shouldBeginDrag = (startX: number, x: number): boolean =>
+  Math.abs(x - startX) >= DRAG_THRESHOLD_PX
+
+export const shouldSettle = (preview: number, progress: number): boolean =>
+  Math.abs(preview - progress) <= SETTLE_EPS
+
+export const displayRatio = (
+  preview: number | null,
+  hover: number | null,
+  progress: number,
+): number => preview ?? hover ?? progress
+
+/** One playhead only — never two adjacent bars both marked as the head. */
+export const playheadBar = (shown: number, barCount: number): number => {
+  if (barCount <= 1) return 0
+  return Math.round(Math.min(1, Math.max(0, shown)) * (barCount - 1))
+}
 

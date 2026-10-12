@@ -68,7 +68,7 @@ export const type = {
     micro: 11,
     caption: 12,
     body: 13,
-    bodyLg: 14,
+    bodyLg: 14, // standard control labels / buttons
     title: 16,
     heading: 20,
     display: 28,
@@ -101,8 +101,10 @@ export const motion = {
 }
 
 export const measure = {
+  /** Dense toolbar chips and compact icon hits. */
   controlSm: 32,
-  control: 36,
+  /** Standard text buttons and fields in sidebars and settings. */
+  control: 40,
   iconSm: 32,
   icon: 36,
   row: 48,
@@ -112,12 +114,16 @@ export const measure = {
   inspectorRail: 48,
   play: 40,
   cover: 120,
-  waveform: 28,
+  waveform: 22,
   waveformHit: 44,
   durationCol: 48,
   badgeCol: 108,
   visualizer: 96,
-  player: 80,
+  /** Inner floating player pill. */
+  player: 64,
+  playerWrap: 8,
+  playerCover: 32,
+  playerTitle: 156,
   status: 28,
 } as const
 

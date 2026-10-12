@@ -1,0 +1,72 @@
+import { describe, expect, test } from "bun:test"
+
+import { measure, radius, type } from "./theme.ts"
+
+describe("control layout contract", () => {
+  test("form controls are 40px / 14px; sort trigger stays 32px; cards are 12px", () => {
+    expect(measure.control).toBe(40)
+    expect(measure.controlSm).toBe(32)
+    expect(type.size.bodyLg).toBe(14)
+    expect(measure.waveformHit).toBe(44)
+    expect(measure.player).toBe(64)
+    expect(radius.lg).toBe(12)
+    expect(radius.md).toBe(8)
+  })
+
+  test("gpuix native layout measurement when the test renderer exists", async () => {
+    let testing: typeof import("@gpuix/react/testing")
+    try {
+      testing = await import("@gpuix/react/testing")
+    } catch {
+      return
+    }
+    if (!testing.hasNativeTestRenderer) return
+    const { createTestRoot } = testing
+    const { Button } = await import("./components/ui/button.tsx")
+    const { SortMenu } = await import("./components/ui/sort-menu.tsx")
+    const { SectionCard } = await import("./components/ui/section-card.tsx")
+    const root = createTestRoot({ width: 640, height: 360 })
+    root.render(
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 16 }}>
+        <SortMenu
+          sortBy="artist"
+          sortDir="asc"
+          open
+          onOpenChange={() => undefined}
+          onSortBy={() => undefined}
+          onSortDir={() => undefined}
+        />
+        <Button testId="save-tags">Save tags</Button>
+        <SectionCard testId="folders-card" title="Folders" description="Vault paths.">
+          <Button testId="save-paths">Save paths</Button>
+        </SectionCard>
+      </div>,
+    )
+    root.renderer.flush()
+    const trigger = root.renderer.findByTestId("sort-menu")
+    const artist = root.renderer.findByTestId("sort-Artist")
+    const title = root.renderer.findByTestId("sort-Title")
+    const save = root.renderer.findByTestId("save-tags")
+    const paths = root.renderer.findByTestId("save-paths")
+    expect(trigger && artist && title && save && paths).toBeTruthy()
+    if (trigger) {
+      const bounds = root.renderer.getElementBounds(trigger.id)
+      expect(bounds?.[3]).toBe(32)
+    }
+    if (artist && title) {
+      const a = root.renderer.getElementBounds(artist.id)
+      const b = root.renderer.getElementBounds(title.id)
+      expect(a?.[3]).toBe(b?.[3])
+      expect(a?.[3]).toBe(32)
+    }
+    if (save) {
+      const bounds = root.renderer.getElementBounds(save.id)
+      if (bounds) expect(bounds[3]).toBe(40)
+    }
+    if (paths) {
+      const bounds = root.renderer.getElementBounds(paths.id)
+      if (bounds) expect(bounds[3]).toBe(40)
+    }
+    root.unmount()
+  })
+})

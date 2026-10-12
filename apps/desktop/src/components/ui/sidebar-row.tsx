@@ -1,5 +1,5 @@
 import type { IconName } from "../../icons.ts"
-import { color, radius, space, type } from "../../theme.ts"
+import { color, measure, radius, space, type } from "../../theme.ts"
 import { Icon } from "./icon.tsx"
 import { Txt } from "./txt.tsx"
 
@@ -24,27 +24,22 @@ export function SidebarRow({
         flexDirection: "row",
         alignItems: "center",
         gap: space[2],
-        height: 36,
-        paddingLeft: space[2],
-        paddingRight: space[2],
+        height: measure.icon,
+        minHeight: measure.icon,
+        maxHeight: measure.icon,
+        flexShrink: 0,
+        paddingLeft: space[3],
+        paddingRight: space[3],
         borderRadius: radius.md,
+        overflow: "hidden",
         backgroundColor: active ? color.overlayStrong : "transparent",
-        cursor: "pointer",
+        cursor: "default",
         hover: { backgroundColor: active ? color.overlayStrong : color.overlay },
         active: { backgroundColor: color.overlayStrong },
       }}
     >
-      <div
-        style={{
-          width: 2,
-          height: 14,
-          borderRadius: radius.full,
-          backgroundColor: active ? color.accent : "transparent",
-          flexShrink: 0,
-        }}
-      />
-      <Icon name={icon} color={active ? color.accent : color.tertiary} />
-      <Txt tone={active ? "text" : "secondary"} size="body" style={{ flexGrow: 1 }}>
+      <Icon name={icon} color={active ? color.text : color.tertiary} />
+      <Txt tone={active ? "text" : "secondary"} size="body" truncate style={{ flexGrow: 1, whiteSpace: "nowrap" }}>
         {label}
       </Txt>
       {typeof count === "number" ? (

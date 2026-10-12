@@ -1,16 +1,24 @@
 import { describe, expect, test } from "bun:test"
 
+import { measure } from "./theme.ts"
 import {
   WAVE_BARS,
+  WAVEFORM_INSET_LEFT,
+  WAVEFORM_INSET_RIGHT,
   barHeight,
+  displayRatio,
   downsampleLive,
   geometryFromSamples,
   idleEnvelope,
   paintLivePeaks,
+  playheadBar,
   pulseScale,
   ratioAtX,
   seedEnvelope,
+  shouldBeginDrag,
+  shouldSettle,
   throttleMs,
+  waveformGeometry,
 } from "./waveform.ts"
 
 describe("waveform scrubber", () => {
@@ -57,5 +65,32 @@ describe("waveform scrubber", () => {
     expect(ratioAtX(400, geo!)).toBe(1)
     expect(throttleMs(0, 80)).toBe(true)
     expect(throttleMs(0, 40)).toBe(false)
+  })
+
+  test("maps window x across the full waveform from floating player chrome", () => {
+    expect(WAVEFORM_INSET_LEFT).toBe(673)
+    expect(WAVEFORM_INSET_RIGHT).toBe(192)
+    expect(WAVEFORM_INSET_LEFT).toBeGreaterThan(measure.sidebar)
+    expect(WAVEFORM_INSET_RIGHT).toBeGreaterThan(80)
+    const geo = waveformGeometry(1280)
+    expect(geo.left).toBe(WAVEFORM_INSET_LEFT)
+    expect(geo.width).toBe(1280 - WAVEFORM_INSET_LEFT - WAVEFORM_INSET_RIGHT)
+    expect(ratioAtX(WAVEFORM_INSET_LEFT, geo)).toBe(0)
+    expect(ratioAtX(WAVEFORM_INSET_LEFT + geo.width / 2, geo)).toBe(0.5)
+    expect(ratioAtX(WAVEFORM_INSET_LEFT + geo.width, geo)).toBe(1)
+    expect(ratioAtX(0, geo)).toBe(0)
+    expect(ratioAtX(2000, geo)).toBe(1)
+  })
+
+  test("drag state machine keeps preview until playback settles", () => {
+    expect(shouldBeginDrag(100, 101)).toBe(false)
+    expect(shouldBeginDrag(100, 104)).toBe(true)
+    expect(displayRatio(0.4, 0.1, 0.2)).toBe(0.4)
+    expect(displayRatio(null, 0.1, 0.2)).toBe(0.1)
+    expect(displayRatio(null, null, 0.2)).toBe(0.2)
+    expect(shouldSettle(0.5, 0.5)).toBe(true)
+    expect(shouldSettle(0.5, 0.49)).toBe(false)
+    expect(playheadBar(0.5, 80)).toBe(40)
+    expect(playheadBar(0.5, 80)).toBe(playheadBar(0.5 + 1 / 200, 80))
   })
 })
