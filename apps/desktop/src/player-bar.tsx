@@ -4,6 +4,8 @@ import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
 import { SEEK_STEP_SECS } from "./app-keys.ts"
 import { setChromeFocused } from "./chrome-focus.ts"
+import { BarVisualizer } from "./components/ui/bar-visualizer.tsx"
+import { Button } from "./components/ui/button.tsx"
 import { CoverArt } from "./components/ui/cover-art.tsx"
 import { focusBorder } from "./focus-style.ts"
 import { Icon } from "./components/ui/icon.tsx"
@@ -21,15 +23,24 @@ const VOLUME_ICON = 16
 export function PlayerBar({
   tracks,
   coverSrc,
+  coverLoading,
+  expanded,
+  onToggleExpand,
+  onReveal,
   onPlayingPath,
   onScrubDrag,
 }: {
   tracks: TrackRecord[]
   coverSrc?: string | null
+  coverLoading?: boolean
+  expanded?: boolean
+  onToggleExpand?: () => void
+  onReveal?: () => void
   onPlayingPath?: (path: string | null, playing: boolean) => void
   onScrubDrag?: (handler: ((x: number) => void) | null, finish: (() => void) | null) => void
 }) {
   const [snap, setSnap] = useState<JsPlayerSnapshot>(() => player.snapshot())
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const onPlayingPathRef = useRef(onPlayingPath)
   onPlayingPathRef.current = onPlayingPath
 
@@ -37,6 +48,7 @@ export function PlayerBar({
     const id = setInterval(() => {
       const next = player.snapshot()
       setSnap(next)
+      setNowMs(Date.now())
       onPlayingPathRef.current?.(next.path ?? null, next.playing)
     }, 33)
     return () => clearInterval(id)
@@ -49,6 +61,7 @@ export function PlayerBar({
   const loaded = Boolean(snap.path)
   const progress = duration > 0 ? Math.min(1, snap.positionSecs / duration) : 0
   const silent = snap.outputHost === "silent"
+  const spectrum = snap.visualizer.spectrum
 
   return (
     <div
@@ -59,8 +72,59 @@ export function PlayerBar({
         paddingTop: measure.playerWrap,
         paddingBottom: measure.playerWrap,
         backgroundColor: color.canvas,
+        display: "flex",
+        flexDirection: "column",
+        gap: space[2],
       }}
     >
+      {expanded && loaded ? (
+        <div
+          testId="now-playing"
+          style={{
+            minHeight: measure.nowPlaying,
+            paddingTop: space[4],
+            paddingBottom: space[4],
+            paddingLeft: space[4],
+            paddingRight: space[4],
+            borderRadius: radius.lg,
+            backgroundColor: color.raised,
+            borderWidth: stroke.hairline,
+            borderColor: color.border,
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: space[4],
+          }}
+        >
+          <CoverArt src={coverSrc} loading={coverLoading} size={measure.cover} radius={radius.md} />
+          <div style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: space[2] }}>
+            <Txt size="title" weight="semibold" truncate>
+              {title}
+            </Txt>
+            <Txt tone="tertiary" size="caption" truncate>
+              {artist}
+              {silent ? " · silent output" : ""}
+            </Txt>
+            <BarVisualizer
+              testId="now-playing-visualizer"
+              spectrum={spectrum}
+              playing={snap.playing}
+              loaded={loaded}
+              nowMs={nowMs}
+              width={measure.visualizer}
+              height={48}
+            />
+            {onReveal ? (
+              <div style={{ alignSelf: "flex-start" }}>
+                <Button size="sm" variant="outline" onClick={onReveal}>
+                  Reveal in Finder
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       <div
         style={{
           height: measure.player,
@@ -89,7 +153,9 @@ export function PlayerBar({
             minWidth: 0,
           }}
         >
-          <CoverArt src={coverSrc} size={measure.playerCover} radius={radius.full} />
+          <div testId="player-cover" onClick={loaded ? onToggleExpand : undefined} style={{ cursor: "default" }}>
+            <CoverArt src={coverSrc} loading={coverLoading} size={measure.playerCover} radius={radius.full} />
+          </div>
           <div style={{ width: measure.playerTitle, flexShrink: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
             <Txt size="body" weight="medium" truncate>
               {title}
@@ -100,6 +166,15 @@ export function PlayerBar({
             </Txt>
           </div>
         </div>
+
+        <BarVisualizer
+          spectrum={spectrum}
+          playing={snap.playing}
+          loaded={loaded}
+          nowMs={nowMs}
+          width={measure.visMini}
+          height={measure.visMiniH}
+        />
 
         <div
           style={{
@@ -152,6 +227,13 @@ export function PlayerBar({
         >
           <Icon name="volume" color={color.tertiary} size={VOLUME_ICON} />
           <VolumeScrub value={snap.volume} onSeek={(ratio) => player.setVolume(ratio)} />
+          <IconButton
+            name={expanded ? "chevronDown" : "chevronUp"}
+            label={expanded ? "Hide now playing" : "Show now playing"}
+            size="sm"
+            disabled={!loaded}
+            onClick={onToggleExpand}
+          />
         </div>
       </div>
     </div>

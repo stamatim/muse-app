@@ -60,6 +60,8 @@ describe("design tokens", () => {
     expect(measure.durationCol).toBe(56)
     expect(measure.status).toBe(36)
     expect(measure.toast).toBe(320)
+    expect(measure.palette).toBe(480)
+    expect(measure.visMini).toBe(56)
   })
 
   test("mixRgb and visColor stay on the token hues", () => {

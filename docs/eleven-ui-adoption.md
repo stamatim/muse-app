@@ -1,0 +1,70 @@
+# ElevenLabs UI adoption
+
+Ports of [ElevenLabs UI](https://ui.elevenlabs.io/docs) structure, proportions, and state — not the React/DOM source — into Muse’s gpuix desktop app.
+
+**Base.** PRs #17, #19, and #20 are on `main`. This work branches from current `main`.
+
+**Constraint.** ElevenLabs UI is shadcn + Radix + CSS + canvas + (for Orb) Three.js. Muse is gpuix React on gpui: no DOM, no CSS, no `transform` / `zIndex` / `font-variant-numeric`. Skills in `.agents/skills/` win when they conflict — especially `apple-design` (restraint, 1:1 drag), `better-ui` (no motion on high-frequency UI), and `build-gpui-apps` (tokens, visible state, no invented APIs).
+
+Sources read: `apps/www/registry/elevenlabs-ui/ui/` on [elevenlabs/ui](https://github.com/elevenlabs/ui) (`audio-player`, `scrub-bar`, `waveform`, `live-waveform`, `bar-visualizer`, `orb`, `matrix`, `shimmering-text`, `voice-button`, `speech-input`, `transcript-viewer`, `conversation-bar`, `mic-selector`, `voice-picker`, plus primitives `button`, `card`, `tabs`, `badge`, `tooltip`, `command`, `sidebar`, `resizable`, `skeleton`, `sonner`, `progress`, `slider`, `switch`, `scroll-area`, `separator`).
+
+## Adopted
+
+| Muse | ElevenLabs source | What was ported |
+| --- | --- | --- |
+| `command-palette.ts` + overlay | `command.tsx` | Cmd+K catalog: filter, groups, arrow/Enter/Escape. Jump to room, rebuild/identify/cancel, play, inspector, now playing, selected-track actions. |
+| `BarVisualizer` | `bar-visualizer.tsx` | Idle / pulse / wave / loading. Wave is the live `visualizer.spectrum` tap, downsampled to 12 bars. Loading is the outside-in pair bounce. Pulse is a slow idle breath. Accent only at high energy (`visColor`). |
+| Player pill composition | `audio-player.tsx` + `scrub-bar.tsx` | Play/pause, skip ±10s, time at both ends of the solid seek bar (already present), volume, small spectrum, expand. |
+| Expanded now-playing card | Audio-player “large” composition | Large cover, title/artist, bigger visualizer, Reveal in Finder. No queue — Muse has none. |
+| `action-state.ts` on Ingest Download | `voice-button.tsx` | `idle → processing → success \| error`, 1.5s feedback hold, labels Download / Downloading / Downloaded / Failed. No live mic waveform (gpuix has no canvas analyser). |
+| `ShimmerText` | `shimmering-text.tsx` | Opacity pulse on busy status (Identify, Rebuild, Download). gpuix cannot clip a CSS gradient, so this is a sine opacity, not a moving highlight. |
+| `Skeleton` on covers | `skeleton.tsx` | Placeholder while `CoverStore.peek` is still `undefined`. Missing art stays the disc glyph. |
+| `ProgressBar` in the status bar | `progress.tsx` | Determinate `done/total` fill when Rebuild/Identify report progress. |
+| `ResizeHandle` + persisted widths | `resizable.tsx` | Sidebar 180–360px, inspector 260–480px. Written to `AppSettings` on mouse-up, not per pixel. |
+| `Segmented` on Settings | `tabs.tsx` | Folders / Metadata, h-32 pill, raised active chip. |
+| Existing `SectionCard`, `QualityBadge`, `Button`, `Toaster`, `SeekBar` | `card`, `badge`, `button`, `sonner`, `slider` / `scrub-bar` | Already matching; left in place. |
+
+Behavior and data handling are unchanged: identify, ingest, relocate, trash, and playback APIs are the same. Palette commands call the same `act` / `performAction` paths as the buttons.
+
+## Skipped (and why)
+
+| Component | Reason |
+| --- | --- |
+| `orb.tsx` | Three.js / WebGL. gpuix cannot host it. The bar visualizer covers “now playing is alive.” |
+| `matrix.tsx` | LED-grid / VU toy. Too loud for a calm library. |
+| `waveform.tsx`, `live-waveform.tsx` | Canvas + microphone. The seek bar already replaced the old waveform scrubber (PR #17). Live spectrum feeds the bar visualizer instead. |
+| `conversation-bar`, `conversation`, `speech-input`, `transcript-viewer`, `mic-selector`, `voice-picker` | Voice-chat / transcription products. Muse is a music library. |
+| `AudioPlayerSpeed` | Native player has no playback-rate API. Adding one is a player-engine change, not UI. |
+| Play-button buffering spinner | Local files decode in `load()`; `JsPlayerSnapshot` has no buffering flag. |
+| Queue in now-playing | No queue object exists. Follow-up if a play-next list lands. |
+| `tooltip.tsx` as a system | Seek already has a hover time chip. A portal tooltip on every icon would fight `better-ui` (high-frequency motion/chrome). |
+| `sidebar.tsx` primitive | Muse already has a room list. We resized it rather than restyling it as a shadcn sidebar. |
+| `scroll-area`, `separator`, `switch` | Already covered by overflow lists, hairline dividers, and `Toggle`. |
+| CSS shimmer / canvas analyser in the Download button | gpuix cannot do either. The state machine is the useful part. |
+
+## Follow-ups
+
+- Playback rate, if the native engine grows `setRate`.
+- A real queue (up next) inside the expanded now-playing card.
+- Indeterminate progress when a job has no `total` yet.
+- Hover names on icon-only controls, if gpuix gets a cheap tooltip primitive.
+- Command-palette fuzzy ranking (token AND-match is enough for this catalog).
+
+## Verification
+
+**Tests (this PR).** Palette filtering / grouping / index wrap; action-state transitions and 1.5s hold; pane clamp + inverted inspector drag; visualizer mode + loading sequence + silent-wave pulse; shimmer opacity bounds; `progressRatio`; Cmd+K in `interpretKey`; existing job-status / theme / layout contracts.
+
+**Not a real gpuix window.** `bun test` and `cargo test --workspace` do not open the macOS app. The native test renderer in `layout-contract.test.tsx` only mounts if `@gpuix/react/testing` is present; it does not exercise the palette overlay, resize drag, or live spectrum.
+
+**macOS hand-check**
+
+1. ⌘K opens the palette; type `inbox` and Enter jumps to Inbox; Escape closes.
+2. Arrow to Identify / Rebuild (when those commands are enabled) and Enter runs the same job as the toolbar.
+3. Drag the sidebar and inspector edges; quit and relaunch — widths persist. Extreme drags clamp.
+4. Play a track: 12-bar visualizer in the pill moves with the music; pause breathes; empty player stays flat.
+5. Click the player cover or the chevron: now-playing card with large cover + visualizer; Reveal in Finder works; Escape closes it after the palette.
+6. Paste a valid URL and Download: label goes Downloading → Downloaded, then back to Download. A failed URL shows Failed, then resets. Cancel mid-download returns to Download.
+7. Rebuild / Identify: status text pulses; a thin accent bar tracks `done/total`; Cancel still works.
+8. Scroll a room before covers resolve: thumbs are quiet blocks, then art or the disc glyph. No flash of the wrong file.
+9. Settings → Folders / Metadata tabs switch the card, they do not change vault data until Save / Add field.
+10. Tokens stay monochrome + `#007BFF`. No leftover ElevenLabs primary, no second accent.

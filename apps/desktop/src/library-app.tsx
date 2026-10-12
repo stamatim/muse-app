@@ -20,18 +20,25 @@ import {
   type TrackSort,
 } from "@muse/domain"
 
+import { actionLabel, nextActionPhase, shouldClearFeedback, type ActionPhase } from "./action-state.ts"
 import { interpretKey, seekTarget } from "./app-keys.ts"
 import { useChromeFocused } from "./chrome-focus.ts"
+import { buildPaletteCommands } from "./command-palette.ts"
 import { Button } from "./components/ui/button.tsx"
+import { CommandPalette } from "./components/ui/command-palette.tsx"
 import { CoverArt } from "./components/ui/cover-art.tsx"
 import { EmptyState } from "./components/ui/empty-state.tsx"
 import { SearchField, TextField } from "./components/ui/field.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
 import { ActionMenu } from "./components/ui/menu.tsx"
 import { Page } from "./components/ui/page.tsx"
+import { ProgressBar } from "./components/ui/progress.tsx"
 import { QualityBadge } from "./components/ui/quality-badge.tsx"
+import { ResizeHandle } from "./components/ui/resize-handle.tsx"
 import { SectionCard } from "./components/ui/section-card.tsx"
+import { Segmented } from "./components/ui/segmented.tsx"
 import { SelectionBar } from "./components/ui/selection-bar.tsx"
+import { ShimmerText } from "./components/ui/shimmer-text.tsx"
 import { SortMenu } from "./components/ui/sort-menu.tsx"
 import { Toaster } from "./components/ui/toaster.tsx"
 import { covers } from "./cover-cache.ts"
@@ -87,11 +94,20 @@ import {
   type TrackActionId,
 } from "./track-actions.ts"
 import { decideTrash, requestTrashConfirm, requestTrashConfirmMany, type PendingTrash } from "./trash-confirm.ts"
+import {
+  applyResize,
+  INSPECTOR_MAX,
+  INSPECTOR_MIN,
+  resolveInspectorWidth,
+  resolveSidebarWidth,
+  SIDEBAR_MAX,
+  SIDEBAR_MIN,
+} from "./pane-resize.ts"
 import { PlayerBar } from "./player-bar.tsx"
 import { player, retargetPlayback, stopIfPlaying, togglePlayback } from "./player-runtime.ts"
 import { formatProgress, inboxRefreshNote, INBOX_REFRESH_MS, nextStatusAfterRefresh } from "./job-status.ts"
 import { loadAppSettings, MuseSession, openSession, saveAppSettings } from "./runtime.ts"
-import { color, measure, radius, SIDEBAR_WIDTH, space, stroke, TITLEBAR_CLEARANCE } from "./theme.ts"
+import { color, measure, radius, space, stroke, TITLEBAR_CLEARANCE } from "./theme.ts"
 
 type View = Room | "settings"
 
@@ -144,6 +160,13 @@ export function MuseApp() {
   const [nowPlaying, setNowPlaying] = useState<string | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [inspectorOpen, setInspectorOpen] = useState(true)
+  const [sidebarWidth, setSidebarWidth] = useState<number>(measure.sidebar)
+  const [inspectorWidth, setInspectorWidth] = useState<number>(measure.inspector)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [nowPlayingOpen, setNowPlayingOpen] = useState(false)
+  const [downloadPhase, setDownloadPhase] = useState<ActionPhase>("idle")
+  const [clock, setClock] = useState(0)
+  const [resizing, setResizing] = useState(false)
   const [sortOpen, setSortOpen] = useState(false)
   const [trashAsk, setTrashAsk] = useState<PendingTrash | null>(null)
   const [dirtyAsk, setDirtyAsk] = useState<PendingDirty | null>(null)
@@ -159,6 +182,13 @@ export function MuseApp() {
   const scrubMove = useRef<((x: number) => void) | null>(null)
   const scrubEnd = useRef<(() => void) | null>(null)
   const [scrubbing, setScrubbing] = useState(false)
+  const resizeDrag = useRef<{ kind: "sidebar" | "inspector"; startX: number; startW: number } | null>(null)
+  const sidebarWidthRef = useRef(sidebarWidth)
+  const inspectorWidthRef = useRef(inspectorWidth)
+  sidebarWidthRef.current = sidebarWidth
+  inspectorWidthRef.current = inspectorWidth
+  const settingsRef = useRef(settings)
+  settingsRef.current = settings
 
   useEffect(() => covers.subscribe(() => setCoverTick((value) => value + 1)), [])
 
@@ -168,10 +198,27 @@ export function MuseApp() {
   }, [])
 
   useEffect(() => {
+    if (!busy && downloadPhase === "idle") return
+    const id = setInterval(() => setClock(Date.now()), 80)
+    return () => clearInterval(id)
+  }, [busy, downloadPhase])
+
+  useEffect(() => {
+    if (downloadPhase !== "success" && downloadPhase !== "error") return
+    const started = Date.now()
+    const id = setInterval(() => {
+      if (shouldClearFeedback(downloadPhase, Date.now() - started)) setDownloadPhase("idle")
+    }, 200)
+    return () => clearInterval(id)
+  }, [downloadPhase])
+
+  useEffect(() => {
     void (async () => {
       const loaded = await loadAppSettings()
       setSettings(loaded)
       setInspectorOpen(loaded.inspectorOpen !== false)
+      setSidebarWidth(resolveSidebarWidth(loaded.sidebarWidth))
+      setInspectorWidth(resolveInspectorWidth(loaded.inspectorWidth))
       if (loaded.vaultPath) {
         try {
           const opened = await openSession(loaded)
@@ -361,9 +408,53 @@ export function MuseApp() {
     void persistSettings({ ...settings, inspectorOpen: open })
   }
 
+  const persistWidths = (nextSidebar: number, nextInspector: number) => {
+    void persistSettings({
+      ...settingsRef.current,
+      sidebarWidth: nextSidebar,
+      inspectorWidth: nextInspector,
+    })
+  }
+
+  const beginResize = (kind: "sidebar" | "inspector", x: number) => {
+    resizeDrag.current = {
+      kind,
+      startX: x,
+      startW: kind === "sidebar" ? sidebarWidthRef.current : inspectorWidthRef.current,
+    }
+    setResizing(true)
+  }
+
+  const moveResize = (x: number) => {
+    const drag = resizeDrag.current
+    if (!drag) return
+    const next = applyResize(
+      drag.startW,
+      x - drag.startX,
+      drag.kind === "sidebar" ? SIDEBAR_MIN : INSPECTOR_MIN,
+      drag.kind === "sidebar" ? SIDEBAR_MAX : INSPECTOR_MAX,
+      drag.kind === "inspector",
+    )
+    if (drag.kind === "sidebar") setSidebarWidth(next)
+    else setInspectorWidth(next)
+  }
+
+  const endResize = () => {
+    if (!resizeDrag.current) return
+    resizeDrag.current = null
+    setResizing(false)
+    persistWidths(sidebarWidthRef.current, inspectorWidthRef.current)
+  }
+
   const coverFor = (path: string | null | undefined) => {
     void coverTick
-    return path ? covers.peek(path) ?? null : null
+    const peek = path ? covers.peek(path) : undefined
+    return typeof peek === "string" ? peek : null
+  }
+
+  const coverPending = (path: string | null | undefined) => {
+    void coverTick
+    return Boolean(path) && covers.peek(path ?? "") === undefined
   }
 
   const openVault = async (path: string) => {
@@ -566,27 +657,111 @@ export function MuseApp() {
     }
   }
 
+  const runPalette = async (id: string) => {
+    const rooms = {
+      "go-inbox": "inbox",
+      "go-collection": "collection",
+      "go-dj": "dj",
+      "go-cold": "cold",
+      "go-settings": "settings",
+    } as const
+    if (id in rooms) {
+      const next = rooms[id as keyof typeof rooms]
+      const stays = next !== "settings" && selected?.room === next
+      guardThen(stays ? selectedPath : null, () => {
+        setView(next)
+        setListStart(0)
+        setSortOpen(false)
+        setQuery("")
+        setMenu(null)
+      })
+      return
+    }
+    if (id === "lib-rebuild" && session) {
+      await act("Rebuilding index", async (signal) => {
+        await session.rebuild((progress) => {
+          progressRef.current = progress
+          setStatus(formatProgress("Rebuilding", progress))
+        }, signal)
+        return "Index rebuilt"
+      })
+      return
+    }
+    if (id === "lib-identify" && session) {
+      await act("Identifying inbox", async (signal) => {
+        const report = await session.identifyInbox((progress) => {
+          progressRef.current = progress
+          setStatus(formatProgress("Identifying", progress))
+        }, signal)
+        return formatIdentifyStatus(report, session.tracks("inbox").length)
+      })
+      return
+    }
+    if (id === "lib-cancel") {
+      abortRef.current?.abort()
+      return
+    }
+    if (id === "play-toggle") {
+      togglePlayback(selected?.playable ? selected.path : nowPlaying)
+      return
+    }
+    if (id === "toggle-inspector") {
+      setInspector(!inspectorOpen)
+      return
+    }
+    if (id === "toggle-now-playing") {
+      setNowPlayingOpen((open) => !open)
+      return
+    }
+    const trackIds: Record<string, TrackActionId> = {
+      "track-play": "play",
+      "track-reveal": "reveal",
+      "track-copy": "copy-path",
+      "track-identify": "identify",
+      "track-process": "process",
+      "track-dj-on": "dj-on",
+      "track-dj-off": "dj-off",
+      "track-cold": "cold",
+      "track-trash": "trash",
+    }
+    const action = trackIds[id]
+    if (action) await performAction(action, selection.paths.length ? selection.paths : selectedPath ? [selectedPath] : [])
+  }
+
   return (
     <div
       onMouseMove={(event) => {
-        if (event.x != null) scrubMove.current?.(event.x)
+        if (event.x == null) return
+        if (resizeDrag.current) moveResize(event.x)
+        else scrubMove.current?.(event.x)
       }}
-      onMouseUp={() => scrubEnd.current?.()}
+      onMouseUp={() => {
+        if (resizeDrag.current) endResize()
+        else scrubEnd.current?.()
+      }}
       onKeyDown={(event) => {
         const command = interpretKey(event.key ?? event.keyChar ?? "", event.modifiers, {
           typing: typing > 0,
           chrome: chromeFocused,
         })
         if (!command) return
-        if (command.type === "toggle-inspector") setInspector(!inspectorOpen)
+        if (command.type === "command-palette") {
+          setMenu(null)
+          setSortOpen(false)
+          setPaletteOpen((open) => !open)
+        } else if (command.type === "toggle-inspector") setInspector(!inspectorOpen)
         else if (command.type === "dismiss") {
-          if (menu) setMenu(null)
+          if (paletteOpen) setPaletteOpen(false)
+          else if (nowPlayingOpen) setNowPlayingOpen(false)
+          else if (menu) setMenu(null)
           else if (dirtyAsk) {
             setDirtyAsk(null)
             afterDirty.current = null
           } else if (trashAsk) setTrashAsk(null)
           else if (toasts.length) setToasts((queue) => queue.slice(0, -1))
           else setSortOpen(false)
+        } else if (paletteOpen) {
+          return
         } else if (command.type === "play-pause") {
           togglePlayback(selected?.playable ? selected.path : nowPlaying)
         } else if (command.type === "play-selected") {
@@ -615,7 +790,7 @@ export function MuseApp() {
     >
       <div
         style={{
-          width: SIDEBAR_WIDTH,
+          width: sidebarWidth,
           flexShrink: 0,
           height: "100%",
           backgroundColor: color.sidebar,
@@ -632,7 +807,7 @@ export function MuseApp() {
             Muse
           </Txt>
           <Txt tone="tertiary" size="micro" style={{ paddingTop: space[1] }}>
-            Workshop before the booth
+            Workshop before the booth · ⌘K
           </Txt>
         </div>
         {VIEWS.map((entry) => (
@@ -656,6 +831,7 @@ export function MuseApp() {
         ))}
       </div>
       <div style={{ width: stroke.hairline, height: "100%", backgroundColor: color.divider, flexShrink: 0 }} />
+      <ResizeHandle label="Resize sidebar" onDragStart={(x) => beginResize("sidebar", x)} />
 
       <div style={{ flexGrow: 1, minWidth: 0, height: "100%", display: "flex", flexDirection: "column" }}>
         {!session ? (
@@ -797,17 +973,26 @@ export function MuseApp() {
                       />
                     </div>
                     <Button
-                      disabled={busy || !ingestUrlLooksValid(ingestUrl)}
-                      onClick={() =>
-                        act("Downloading", async (signal) => {
-                          const result = await session.ingest(ingestUrl.trim(), signal)
-                          setIngestUrl("")
-                          notify({ kind: "success", title: formatIngestStatus(result) })
-                          return formatIngestStatus(result)
+                      disabled={busy || downloadPhase === "processing" || !ingestUrlLooksValid(ingestUrl)}
+                      onClick={() => {
+                        setDownloadPhase(nextActionPhase(downloadPhase, "start"))
+                        void act("Downloading", async (signal) => {
+                          try {
+                            const result = await session.ingest(ingestUrl.trim(), signal)
+                            setIngestUrl("")
+                            setDownloadPhase(nextActionPhase("processing", "succeed"))
+                            notify({ kind: "success", title: formatIngestStatus(result) })
+                            return formatIngestStatus(result)
+                          } catch (cause) {
+                            setDownloadPhase(
+                              nextActionPhase("processing", isJobCancelled(cause) ? "cancel" : "fail"),
+                            )
+                            throw cause
+                          }
                         })
-                      }
+                      }}
                     >
-                      Download
+                      {actionLabel(downloadPhase)}
                     </Button>
                   </div>
                 ) : null}
@@ -930,6 +1115,7 @@ export function MuseApp() {
                       focused={track.path === selection.focus}
                       playing={track.path === nowPlaying && isPlaying}
                       coverSrc={coverFor(track.path)}
+                      coverLoading={coverPending(track.path)}
                       onSelect={(event) => {
                         setSortOpen(false)
                         applySelectionGuarded(
@@ -950,8 +1136,12 @@ export function MuseApp() {
               )}
             </div>
 
+            {inspectorOpen ? (
+              <ResizeHandle label="Resize inspector" onDragStart={(x) => beginResize("inspector", x)} />
+            ) : null}
             <Inspector
               open={inspectorOpen}
+              width={inspectorWidth}
               selected={selected}
               tags={tags}
               setTags={setTags}
@@ -960,6 +1150,7 @@ export function MuseApp() {
               schema={schema}
               onTyping={markTyping}
               coverSrc={coverFor(selectedPath)}
+              coverLoading={coverPending(selectedPath)}
               coverPath={coverPath}
               setCoverPath={setCoverPath}
               busy={busy}
@@ -1020,6 +1211,19 @@ export function MuseApp() {
           <PlayerBar
             tracks={allTracks}
             coverSrc={coverFor(nowPlaying)}
+            coverLoading={coverPending(nowPlaying)}
+            expanded={nowPlayingOpen}
+            onToggleExpand={() => setNowPlayingOpen((open) => !open)}
+            onReveal={() => {
+              if (!nowPlaying) return
+              void revealPath(nowPlaying).then((ok) =>
+                notify(
+                  ok
+                    ? { kind: "info", title: "Revealed in Finder" }
+                    : { kind: "error", title: "Couldn’t reveal file. Open the folder in Finder." },
+                ),
+              )
+            }}
             onPlayingPath={(path, playing) => {
               setNowPlaying(path)
               setIsPlaying(playing)
@@ -1046,9 +1250,10 @@ export function MuseApp() {
             gap: space[2],
           }}
         >
-          <Txt tone={error ? "text" : "tertiary"} size="micro" style={{ flexGrow: 1, minWidth: 0 }} truncate>
+          <ShimmerText active={busy && !error} nowMs={clock} tone={error ? "text" : "tertiary"}>
             {statusAnnounce(error, statusFromToasts(toasts), status)}
-          </Txt>
+          </ShimmerText>
+          {busy ? <ProgressBar done={progressRef.current.done} total={progressRef.current.total} /> : null}
           {busy ? (
             <Button size="sm" variant="ghost" onClick={() => abortRef.current?.abort()}>
               Cancel
@@ -1062,6 +1267,26 @@ export function MuseApp() {
         </div>
       </div>
       <Toaster toasts={toasts} onChange={setToasts} onAction={(toast) => void undoToast(toast)} />
+      {paletteOpen ? (
+        <CommandPalette
+          commands={buildPaletteCommands({
+            hasSession: Boolean(session),
+            busy,
+            inspectorOpen,
+            playing: isPlaying,
+            inboxCount: counts.inbox,
+            selectedCount: selection.paths.length,
+            selectedPlayable: Boolean(selected?.playable),
+            canProcess: selectedTracks.some((track) => track.playable && !track.processed && track.room === "inbox"),
+            canDjOn: selectedTracks.some((track) => track.processed && track.room !== "dj"),
+            canDjOff: selectedTracks.some((track) => track.room === "dj"),
+            canCold: selectedTracks.some((track) => track.room !== "cold"),
+          })}
+          onTyping={markTyping}
+          onClose={() => setPaletteOpen(false)}
+          onRun={(id) => void runPalette(id)}
+        />
+      ) : null}
       {menu ? (
         <div
           style={{
@@ -1078,7 +1303,7 @@ export function MuseApp() {
           />
         </div>
       ) : null}
-      {scrubbing ? (
+      {scrubbing || resizing ? (
         <div
           testId="seek-capture"
           style={{
@@ -1090,9 +1315,14 @@ export function MuseApp() {
             cursor: "default",
           }}
           onMouseMove={(event) => {
-            if (event.x != null) scrubMove.current?.(event.x)
+            if (event.x == null) return
+            if (resizeDrag.current) moveResize(event.x)
+            else scrubMove.current?.(event.x)
           }}
-          onMouseUp={() => scrubEnd.current?.()}
+          onMouseUp={() => {
+            if (resizeDrag.current) endResize()
+            else scrubEnd.current?.()
+          }}
         />
       ) : null}
     </div>
@@ -1106,6 +1336,7 @@ function TrackRow({
   focused,
   playing,
   coverSrc,
+  coverLoading,
   onSelect,
   onPlay,
   onMenu,
@@ -1116,6 +1347,7 @@ function TrackRow({
   focused: boolean
   playing: boolean
   coverSrc: string | null
+  coverLoading?: boolean
   onSelect: (event: { modifiers?: { shift?: boolean; cmd?: boolean; ctrl?: boolean }; clickCount?: number }) => void
   onPlay: () => void
   onMenu: (x: number, y: number) => void
@@ -1177,7 +1409,7 @@ function TrackRow({
             cursor: "default",
           }}
         >
-          <CoverArt src={coverSrc} size={measure.thumb} />
+          <CoverArt src={coverSrc} loading={coverLoading} size={measure.thumb} />
         </div>
         <div
           style={{
@@ -1230,6 +1462,7 @@ function InspectorToggle({ open, onToggle }: { open: boolean; onToggle: () => vo
 
 function Inspector({
   open,
+  width,
   selected,
   tags,
   setTags,
@@ -1237,6 +1470,7 @@ function Inspector({
   setFields,
   schema,
   coverSrc,
+  coverLoading,
   coverPath,
   setCoverPath,
   busy,
@@ -1259,6 +1493,7 @@ function Inspector({
   onDirtyStay,
 }: {
   open: boolean
+  width: number
   selected: TrackRecord | null
   tags: typeof emptyTags
   setTags: (tags: typeof emptyTags) => void
@@ -1267,6 +1502,7 @@ function Inspector({
   schema: SchemaField[]
   onTyping: (focused: boolean) => void
   coverSrc: string | null
+  coverLoading?: boolean
   coverPath: string
   setCoverPath: (value: string) => void
   coverHint: string | null
@@ -1296,7 +1532,7 @@ function Inspector({
   return (
     <div
       style={{
-        width: measure.inspector,
+        width,
         flexShrink: 0,
         height: "100%",
         borderWidth: stroke.hairline,
@@ -1347,7 +1583,7 @@ function Inspector({
                 if (path) onDropCover(path)
               }}
             >
-              <CoverArt src={coverPath.trim() || coverSrc} size={measure.cover} radius={radius.lg} />
+              <CoverArt src={coverPath.trim() || coverSrc} loading={!coverPath.trim() && coverLoading} size={measure.cover} radius={radius.lg} />
             </div>
             <Txt size="title" weight="semibold" truncate>
               {trackTitle(selected)}
@@ -1593,6 +1829,7 @@ function SettingsPane({
   const [draft, setDraft] = useState(settings)
   const [pickHint, setPickHint] = useState<string | null>(null)
   const [removeAsk, setRemoveAsk] = useState<string | null>(null)
+  const [tab, setTab] = useState<"folders" | "fields">("folders")
   const browse = async (prompt: string, apply: (path: string) => void) => {
     const path = await pickFolder(prompt)
     if (path) {
@@ -1605,6 +1842,15 @@ function SettingsPane({
       <Txt size="heading" weight="semibold">
         Settings
       </Txt>
+      <Segmented
+        value={tab}
+        options={[
+          { id: "folders", label: "Folders" },
+          { id: "fields", label: "Metadata" },
+        ]}
+        onChange={setTab}
+      />
+      {tab === "folders" ? (
       <SectionCard
         title="Folders"
         description="The DJ library can sit anywhere. Custom metadata stays in this vault under .muse/, keyed by identity."
@@ -1663,6 +1909,7 @@ function SettingsPane({
           </Txt>
         ) : null}
       </SectionCard>
+      ) : (
       <SectionCard
         title="Metadata system"
         description="Empty by default. Fields live in the vault under .muse/, keyed by acoustic identity — not beside the wavs."
@@ -1713,6 +1960,7 @@ function SettingsPane({
         <TextField label="Field key" value={newFieldKey} onChange={setNewFieldKey} onFocusChange={onTyping} />
         <TextField label="Field label" value={newFieldLabel} onChange={setNewFieldLabel} onFocusChange={onTyping} />
       </SectionCard>
+      )}
     </Page>
   )
 }
