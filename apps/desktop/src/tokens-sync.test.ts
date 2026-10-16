@@ -14,14 +14,14 @@ describe("design-system token sync", () => {
   test("theme.generated.ts matches tokens.json + hex.json", async () => {
     const tokens = (await Bun.file(join(ROOT, "design/ds-snapshot/tokens.json")).json()) as TokensJson
     const hexSnapshot = (await Bun.file(join(ROOT, "design/ds-snapshot/hex.json")).json()) as HexSnapshot
-    expect(dsCssVars.light.background).toBe(tokens.cssVars.light.background)
-    expect(dsCssVars.dark.primary).toBe(tokens.cssVars.dark.primary)
+    expect(`${dsCssVars.light.background}`).toBe(tokens.cssVars.light.background)
+    expect(`${dsCssVars.dark.primary}`).toBe(tokens.cssVars.dark.primary)
     expect(dsRadiusRem).toBe(0.625)
     expect(dsMotionMs.sidebarRevealOpen).toBe(150)
     expect(dsMotionMs.sidebarRevealClose).toBe(250)
     for (const name of dsTokenNames) {
-      expect(dsHex.light[name]).toBe(hexSnapshot.light[name])
-      expect(dsHex.dark[name]).toBe(hexSnapshot.dark[name])
+      expect(`${dsHex.light[name]}`).toBe(hexSnapshot.light[name])
+      expect(`${dsHex.dark[name]}`).toBe(hexSnapshot.dark[name])
     }
   })
 
