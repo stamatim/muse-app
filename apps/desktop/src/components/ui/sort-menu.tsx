@@ -1,13 +1,14 @@
 import { useState } from "react"
 import type { TrackSort } from "@muse/domain"
-
-import { setChromeFocused } from "../../chrome-focus.ts"
-import { focusBorder } from "../../focus-style.ts"
 import { motion as Motion } from "@gpuix/react"
 
+import { a11y, isActivateKey } from "../../a11y.ts"
+import { setChromeFocused } from "../../chrome-focus.ts"
+import { focusBorder } from "../../focus-style.ts"
 import { GAP, stackStyle } from "../../layout.ts"
 import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
 import { color, measure, radius, stroke } from "../../theme.ts"
+import { Divider } from "./divider.tsx"
 import { Icon } from "./icon.tsx"
 import { Txt } from "./txt.tsx"
 
@@ -61,6 +62,7 @@ export function SortMenu({
       }}
     >
       <div
+        {...a11y({ role: "button", "aria-label": "Sort", "aria-expanded": open })}
         testId="sort-menu"
         tabIndex={0}
         onFocus={() => {
@@ -73,7 +75,7 @@ export function SortMenu({
         }}
         onKeyDown={(event) => {
           const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-          if (key === "enter" || key === "space" || key === " ") onOpenChange(!open)
+          if (isActivateKey(key)) onOpenChange(!open)
           if (key === "escape") onOpenChange(false)
         }}
         onClick={() => onOpenChange(!open)}
@@ -86,17 +88,17 @@ export function SortMenu({
           paddingLeft: GAP.md,
           paddingRight: GAP.sm,
           borderRadius: radius.md,
-          backgroundColor: open ? color.overlayStrong : "transparent",
+          backgroundColor: open ? color.secondary : "transparent",
           overflow: "hidden",
           cursor: "default",
           ...focusBorder(focused || open),
-          hover: { backgroundColor: color.overlay },
+          hover: { backgroundColor: color.accent },
         }}
       >
-        <Txt tone={open ? "text" : "tertiary"} size="caption" weight="medium" style={{ whiteSpace: "nowrap" }}>
+        <Txt tone={open ? "foreground" : "muted"} size="caption" weight="medium" style={{ whiteSpace: "nowrap" }}>
           Sort
         </Txt>
-        <Icon name="chevronDown" color={open ? color.text : color.tertiary} size={14} />
+        <Icon name="chevronDown" color={open ? color.foreground : color.mutedForeground} size={14} />
       </div>
       {open ? (
         <Motion.div
@@ -110,52 +112,45 @@ export function SortMenu({
             width: SORT_MENU_WIDTH,
           }}
         >
-        <div
-          testId="sort-menu-panel"
-          style={{
-            paddingTop: GAP.xs,
-            paddingBottom: GAP.xs,
-            borderRadius: radius.md,
-            backgroundColor: color.raised,
-            borderWidth: stroke.hairline,
-            borderColor: color.borderStrong,
-            ...stackStyle({ direction: "column", gap: "none" }),
-          }}
-        >
-          {SORT_KEYS.map((entry) => (
-            <SortMenuItem
-              key={entry.id}
-              label={entry.label}
-              checked={sortBy === entry.id}
-              onClick={() => {
-                onSortBy(entry.id)
-                onOpenChange(false)
-              }}
-            />
-          ))}
           <div
+            {...a11y({ role: "menu", "aria-label": "Sort" })}
+            testId="sort-menu-panel"
             style={{
-              height: stroke.hairline,
-              marginTop: GAP.xs,
-              marginBottom: GAP.xs,
-              marginLeft: GAP.md,
-              marginRight: GAP.md,
-              backgroundColor: color.border,
-              flexShrink: 0,
+              paddingTop: GAP.xs,
+              paddingBottom: GAP.xs,
+              borderRadius: radius.lg,
+              backgroundColor: color.popover,
+              borderWidth: stroke.hairline,
+              borderColor: color.border,
+              ...stackStyle({ direction: "column", gap: "none" }),
             }}
-          />
-          {DIRS.map((entry) => (
-            <SortMenuItem
-              key={entry.id}
-              label={entry.label}
-              checked={sortDir === entry.id}
-              onClick={() => {
-                onSortDir(entry.id)
-                onOpenChange(false)
-              }}
-            />
-          ))}
-        </div>
+          >
+            {SORT_KEYS.map((entry) => (
+              <SortMenuItem
+                key={entry.id}
+                label={entry.label}
+                checked={sortBy === entry.id}
+                onClick={() => {
+                  onSortBy(entry.id)
+                  onOpenChange(false)
+                }}
+              />
+            ))}
+            <div style={{ paddingLeft: GAP.md, paddingRight: GAP.md, paddingTop: GAP.xs, paddingBottom: GAP.xs }}>
+              <Divider />
+            </div>
+            {DIRS.map((entry) => (
+              <SortMenuItem
+                key={entry.id}
+                label={entry.label}
+                checked={sortDir === entry.id}
+                onClick={() => {
+                  onSortDir(entry.id)
+                  onOpenChange(false)
+                }}
+              />
+            ))}
+          </div>
         </Motion.div>
       ) : null}
     </div>
@@ -173,6 +168,7 @@ function SortMenuItem({
 }) {
   return (
     <div
+      {...a11y({ role: "menuitemradio", "aria-label": label, "aria-selected": checked })}
       testId={`sort-${label}`}
       onClick={onClick}
       style={{
@@ -185,11 +181,11 @@ function SortMenuItem({
         paddingRight: GAP.md,
         overflow: "hidden",
         cursor: "default",
-        hover: { backgroundColor: color.overlay },
+        hover: { backgroundColor: color.accent },
       }}
     >
       <Txt
-        tone="text"
+        tone="foreground"
         size="body"
         weight={checked ? "medium" : "regular"}
         truncate
@@ -207,7 +203,7 @@ function SortMenuItem({
           justifyContent: "center",
         }}
       >
-        {checked ? <Icon name="check" color={color.text} size={14} /> : null}
+        {checked ? <Icon name="check" color={color.foreground} size={14} /> : null}
       </div>
     </div>
   )

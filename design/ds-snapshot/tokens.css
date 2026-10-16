@@ -1,0 +1,157 @@
+/* Stamati design-system tokens (CSS variables).
+   Source of truth for light/dark foundations. cssVars on the tokens
+   registry item are generated from this file by scripts/sync-token-css-vars.mjs.
+   Values are placeholders until the Paper theme lands.
+
+   Neutrals share one OKLCH hue (264, cool) end to end. Chroma stays low
+   (0.004–0.014) so surfaces and edges feel like one family, not a gray
+   next to a tinted gray. Dark is a widened scale, not the light ramp
+   reversed. Border and control tokens are solid (no alpha) so contrast
+   can be measured against the surface they actually sit on.
+
+   Border roles:
+   --border-subtle  decorative (cards, sidebar, separators) — no 3:1 duty
+   --border         default structure (header, outline Button/Tag/Badge)
+   --border-strong  hover/active on those labeled interactive edges
+   --input          control-edge, ≥3:1 — sole boundary of Input / slider
+                    edit / switch track fill. Outline buttons and tags
+                    keep a text label, so they sit on --border / --border-strong.
+   --separator      content divider; same value as --border-subtle today
+   --ring           solid focus color, ≥3:1 on --background and --primary
+   --sidebar-border aliases the subtle role as a solid value
+
+   --tag-* tones replace ui-lab text-haptics-* and the hardcoded grays
+   so consumers only need this file:
+   success=haptics-green, warning=haptics-orange, error=haptics-red,
+   light=neutral, medium=#3e3e3e, heavy=#171717, soft=haptics-purple,
+   rigid=haptics-indigo, selection=haptics-teal, nudge=haptics-blue,
+   buzz=haptics-amber (hue 80, 25° from warning at 55; surface opacity 15%). */
+
+:root {
+  --radius: 0.625rem;
+  --background: oklch(0.995 0.004 264);
+  --foreground: oklch(0.145 0.012 264);
+  --card: oklch(0.995 0.004 264);
+  --card-foreground: oklch(0.145 0.012 264);
+  --popover: oklch(0.995 0.004 264);
+  --popover-foreground: oklch(0.145 0.012 264);
+  --primary: oklch(0.205 0.012 264);
+  --primary-foreground: oklch(0.985 0.006 264);
+  --secondary: oklch(0.97 0.008 264);
+  --secondary-foreground: oklch(0.205 0.012 264);
+  --muted: oklch(0.97 0.008 264);
+  --muted-foreground: oklch(0.48 0.012 264);
+  --accent: oklch(0.97 0.008 264);
+  --accent-foreground: oklch(0.205 0.012 264);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border-subtle: oklch(0.88 0.01 264);
+  --border: oklch(0.8 0.012 264);
+  --border-strong: oklch(0.72 0.012 264);
+  --separator: oklch(0.88 0.01 264);
+  --input: oklch(0.62 0.012 264);
+  --ring: oklch(0.55 0.012 264);
+  --chart-1: oklch(0.87 0.008 264);
+  --chart-2: oklch(0.556 0.012 264);
+  --chart-3: oklch(0.439 0.012 264);
+  --chart-4: oklch(0.371 0.012 264);
+  --chart-5: oklch(0.269 0.012 264);
+  --sidebar: oklch(0.985 0.006 264);
+  --sidebar-foreground: oklch(0.145 0.012 264);
+  --sidebar-primary: oklch(0.205 0.012 264);
+  --sidebar-primary-foreground: oklch(0.985 0.006 264);
+  --sidebar-accent: oklch(0.97 0.008 264);
+  --sidebar-accent-foreground: oklch(0.205 0.012 264);
+  --sidebar-border: oklch(0.88 0.01 264);
+  --sidebar-ring: oklch(0.55 0.012 264);
+  --tag-success: oklch(0.52 0.17 145);
+  --tag-warning: oklch(0.55 0.17 55);
+  --tag-error: oklch(0.55 0.22 25);
+  --tag-light: oklch(0.48 0.012 264);
+  --tag-medium: #3e3e3e;
+  --tag-heavy: #171717;
+  --tag-soft: oklch(0.5 0.2 305);
+  --tag-rigid: oklch(0.45 0.18 275);
+  --tag-selection: oklch(0.52 0.12 185);
+  --tag-nudge: oklch(0.5 0.19 250);
+  --tag-buzz: oklch(0.52 0.16 80);
+  --invert: oklch(0.145 0.012 264);
+  --invert-foreground: oklch(0.985 0.006 264);
+  --invert-muted-foreground: oklch(0.72 0.012 264);
+  --sidebar-reveal-open-delay: 150ms;
+  --sidebar-reveal-close-delay: 250ms;
+}
+
+.dark,
+[data-theme="dark"] {
+  --background: oklch(0.16 0.012 264);
+  --foreground: oklch(0.985 0.006 264);
+  --card: oklch(0.205 0.014 264);
+  --card-foreground: oklch(0.985 0.006 264);
+  --popover: oklch(0.205 0.014 264);
+  --popover-foreground: oklch(0.985 0.006 264);
+  --primary: oklch(0.9 0.01 264);
+  --primary-foreground: oklch(0.16 0.012 264);
+  --secondary: oklch(0.269 0.014 264);
+  --secondary-foreground: oklch(0.985 0.006 264);
+  --muted: oklch(0.269 0.014 264);
+  --muted-foreground: oklch(0.72 0.012 264);
+  --accent: oklch(0.269 0.014 264);
+  --accent-foreground: oklch(0.985 0.006 264);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border-subtle: oklch(0.28 0.014 264);
+  --border: oklch(0.36 0.014 264);
+  --border-strong: oklch(0.44 0.014 264);
+  --separator: oklch(0.28 0.014 264);
+  --input: oklch(0.52 0.014 264);
+  --ring: oklch(0.556 0.012 264);
+  --chart-1: oklch(0.87 0.008 264);
+  --chart-2: oklch(0.556 0.012 264);
+  --chart-3: oklch(0.439 0.012 264);
+  --chart-4: oklch(0.371 0.012 264);
+  --chart-5: oklch(0.269 0.014 264);
+  --sidebar: oklch(0.205 0.014 264);
+  --sidebar-foreground: oklch(0.985 0.006 264);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0.006 264);
+  --sidebar-accent: oklch(0.269 0.014 264);
+  --sidebar-accent-foreground: oklch(0.985 0.006 264);
+  --sidebar-border: oklch(0.28 0.014 264);
+  --sidebar-ring: oklch(0.556 0.012 264);
+  --tag-success: oklch(0.78 0.16 145);
+  --tag-warning: oklch(0.78 0.16 55);
+  --tag-error: oklch(0.74 0.18 25);
+  --tag-light: oklch(0.62 0.012 264);
+  --tag-medium: oklch(0.75 0.01 264);
+  --tag-heavy: oklch(0.92 0.008 264);
+  --tag-soft: oklch(0.76 0.14 305);
+  --tag-rigid: oklch(0.72 0.14 275);
+  --tag-selection: oklch(0.78 0.1 185);
+  --tag-nudge: oklch(0.75 0.14 250);
+  --tag-buzz: oklch(0.78 0.16 80);
+  --invert: oklch(0.985 0.006 264);
+  --invert-foreground: oklch(0.16 0.012 264);
+  --invert-muted-foreground: oklch(0.48 0.012 264);
+  --sidebar-reveal-open-delay: 150ms;
+  --sidebar-reveal-close-delay: 250ms;
+}
+
+@theme inline {
+  --color-tag-success: var(--tag-success);
+  --color-tag-warning: var(--tag-warning);
+  --color-tag-error: var(--tag-error);
+  --color-tag-light: var(--tag-light);
+  --color-tag-medium: var(--tag-medium);
+  --color-tag-heavy: var(--tag-heavy);
+  --color-tag-soft: var(--tag-soft);
+  --color-tag-rigid: var(--tag-rigid);
+  --color-tag-selection: var(--tag-selection);
+  --color-tag-nudge: var(--tag-nudge);
+  --color-tag-buzz: var(--tag-buzz);
+  --color-invert: var(--invert);
+  --color-invert-foreground: var(--invert-foreground);
+  --color-invert-muted-foreground: var(--invert-muted-foreground);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-separator: var(--separator);
+}
+

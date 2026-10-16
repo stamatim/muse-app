@@ -1,4 +1,5 @@
-import { color, measure } from "../../theme.ts"
+import { a11y } from "../../a11y.ts"
+import { color, fill, measure } from "../../theme.ts"
 
 export function ResizeHandle({
   label,
@@ -9,6 +10,7 @@ export function ResizeHandle({
 }) {
   return (
     <div
+      {...a11y({ role: "separator", "aria-label": label })}
       testId={label}
       onMouseDown={(event) => {
         if (event.x == null) return
@@ -20,7 +22,7 @@ export function ResizeHandle({
         flexShrink: 0,
         cursor: "default",
         backgroundColor: "transparent",
-        hover: { backgroundColor: color.accentMuted },
+        hover: { backgroundColor: fill.selection },
       }}
     />
   )

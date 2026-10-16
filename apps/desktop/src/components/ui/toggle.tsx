@@ -1,5 +1,6 @@
 import { useState } from "react"
 
+import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { stackStyle } from "../../layout.ts"
@@ -20,6 +21,7 @@ export function Toggle({
   const [focused, setFocused] = useState(false)
   return (
     <div
+      {...a11y({ role: "switch", "aria-label": label })}
       tabIndex={disabled ? undefined : 0}
       testId={label}
       onFocus={() => {
@@ -32,8 +34,7 @@ export function Toggle({
       }}
       onKeyDown={(event) => {
         if (disabled) return
-        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-        if (key === "enter") onChange(!on)
+        if (isActivateKey(event.key ?? event.keyChar ?? "")) onChange(!on)
       }}
       onClick={disabled ? undefined : () => onChange(!on)}
       style={{
@@ -46,12 +47,12 @@ export function Toggle({
     >
       <div
         style={{
-          width: 36,
-          height: 20,
+          width: 32,
+          height: 18,
           borderRadius: radius.full,
           paddingLeft: 2,
           paddingRight: 2,
-          backgroundColor: on ? color.accent : color.overlayStrong,
+          backgroundColor: on ? color.primary : color.input,
           display: "flex",
           flexDirection: "row",
           alignItems: "center",
@@ -60,10 +61,10 @@ export function Toggle({
       >
         <div
           style={{
-            width: 16,
-            height: 16,
+            width: 14,
+            height: 14,
             borderRadius: radius.full,
-            backgroundColor: on ? color.onAccent : color.text,
+            backgroundColor: on ? color.primaryForeground : color.foreground,
           }}
         />
       </div>

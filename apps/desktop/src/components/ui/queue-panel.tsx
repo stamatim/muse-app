@@ -1,8 +1,9 @@
 import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
 import { GAP } from "../../layout.ts"
-import { color, measure, radius, stroke } from "../../theme.ts"
+import { color, measure, radius } from "../../theme.ts"
 import { Button } from "./button.tsx"
+import { Divider } from "./divider.tsx"
 import { IconButton } from "./icon-button.tsx"
 import { HStack, Spacer, VStack } from "./stack.tsx"
 import { Txt } from "./txt.tsx"
@@ -25,7 +26,7 @@ export function QueuePanel({
   onClear: () => void
 }) {
   return (
-    <VStack testId="queue-panel" gap="sm" style={{ width: "100%", flexShrink: 0 }}>
+    <VStack testId="queue-panel" gap="sm" role="list" label="Queue" style={{ width: "100%", flexShrink: 0 }}>
       <HStack gap="sm">
         <Txt size="caption" weight="semibold">
           Now playing
@@ -40,8 +41,8 @@ export function QueuePanel({
       <Txt size="body" weight="medium" truncate>
         {now ? trackTitle(now) : "Nothing playing"}
       </Txt>
-      {now ? (
-        <Txt tone="tertiary" size="micro" truncate>
+        {now ? (
+        <Txt tone="muted" size="micro" truncate>
           {trackArtistLine(now) || "Unknown artist"}
         </Txt>
       ) : null}
@@ -50,7 +51,7 @@ export function QueuePanel({
         Next up
       </Txt>
       {upcoming.length === 0 ? (
-        <Txt tone="tertiary" size="caption">
+        <Txt tone="muted" size="caption">
           The rest of this list plays after the current track. Play Next and Add to Queue land here.
         </Txt>
       ) : (
@@ -62,6 +63,7 @@ export function QueuePanel({
             return (
               <HStack
                 key={`${path}-${index}`}
+                role="listitem"
                 testId={`queue-item-${index}`}
                 gap="xs"
                 style={{
@@ -70,7 +72,7 @@ export function QueuePanel({
                   paddingLeft: GAP.sm,
                   paddingRight: GAP.xs,
                   borderRadius: radius.md,
-                  hover: { backgroundColor: color.overlay },
+                  hover: { backgroundColor: color.accent },
                 }}
               >
                 <div style={{ flexGrow: 1, minWidth: 0 }} onClick={() => onPlayIndex?.(index)}>
@@ -79,7 +81,7 @@ export function QueuePanel({
                       {title}
                     </Txt>
                     {artist ? (
-                      <Txt tone="tertiary" size="micro" truncate>
+                      <Txt tone="muted" size="micro" truncate>
                         {artist}
                       </Txt>
                     ) : null}
@@ -105,7 +107,7 @@ export function QueuePanel({
           })}
         </VStack>
       )}
-      <div style={{ height: stroke.hairline, backgroundColor: color.border, flexShrink: 0 }} />
+      <Divider />
     </VStack>
   )
 }

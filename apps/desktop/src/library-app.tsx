@@ -64,6 +64,9 @@ import {
 } from "./empty-copy.ts"
 import { coverMime, coverPickHint, isCoverFile, pickCoverFile } from "./file-picker.ts"
 import { copyText, revealPath } from "./host-actions.ts"
+import { a11y, trackRowLabel } from "./a11y.ts"
+import { Divider } from "./components/ui/divider.tsx"
+import { ListRow } from "./components/ui/list-row.tsx"
 import { SidebarRow } from "./components/ui/sidebar-row.tsx"
 import { Toggle } from "./components/ui/toggle.tsx"
 import { Txt } from "./components/ui/txt.tsx"
@@ -132,7 +135,7 @@ import { loadAppSettings, MuseSession, openSession, saveAppSettings } from "./ru
 import { Container } from "./components/ui/container.tsx"
 import { HStack, VStack } from "./components/ui/stack.tsx"
 import { GAP, stackStyle } from "./layout.ts"
-import { color, measure, radius, space, stroke, TITLEBAR_CLEARANCE } from "./theme.ts"
+import { color, fill, measure, radius, stroke, TITLEBAR_CLEARANCE } from "./theme.ts"
 
 type View = Room | "settings"
 
@@ -902,8 +905,8 @@ export function MuseApp() {
         flexDirection: "row",
         height: "100%",
         position: "relative",
-        backgroundColor: color.canvas,
-        selectionColor: color.accentMuted,
+        backgroundColor: color.background,
+        selectionColor: fill.selection,
       }}
       tabIndex={0}
       autoFocus
@@ -920,11 +923,11 @@ export function MuseApp() {
           paddingRight: GAP.md,
         }}
       >
-        <VStack gap="xs" style={{ paddingLeft: GAP.sm, paddingRight: GAP.sm, paddingBottom: GAP.sm }}>
+        <VStack gap="xs" role="navigation" label="Library" style={{ paddingLeft: GAP.sm, paddingRight: GAP.sm, paddingBottom: GAP.sm }}>
           <Txt size="title" weight="bold">
             Muse
           </Txt>
-          <Txt tone="tertiary" size="micro">
+          <Txt tone="muted" size="micro">
             Workshop before the booth · ⌘K
           </Txt>
         </VStack>
@@ -948,7 +951,7 @@ export function MuseApp() {
           />
         ))}
       </VStack>
-      <div style={{ width: stroke.hairline, height: "100%", backgroundColor: color.divider, flexShrink: 0 }} />
+      <Divider orientation="vertical" />
       <ResizeHandle label="Resize sidebar" onDragStart={(x) => beginResize("sidebar", x)} />
 
       <div style={{ flexGrow: 1, minWidth: 0, height: "100%", display: "flex", flexDirection: "column" }}>
@@ -1097,23 +1100,23 @@ export function MuseApp() {
                   </HStack>
                 ) : null}
                 {view === "inbox" && ingestUrl.trim() && !ingestUrlLooksValid(ingestUrl) ? (
-                  <Txt tone="tertiary" size="caption">
+                  <Txt tone="muted" size="caption">
                     {ingestUrlHint()}
                   </Txt>
                 ) : view === "inbox" ? (
-                  <Txt tone="tertiary" size="caption">
+                  <Txt tone="muted" size="caption">
                     Files dropped in Finder show up here. Identify to resolve keepers. A download is not identity.
                   </Txt>
                 ) : view === "collection" ? (
-                  <Txt tone="tertiary" size="caption">
+                  <Txt tone="muted" size="caption">
                     Processed keepers. Search and sort stay in this room.
                   </Txt>
                 ) : view === "dj" ? (
-                  <Txt tone="tertiary" size="caption">
+                  <Txt tone="muted" size="caption">
                     Tracks in the DJ folder. Toggle lives on a processed track.
                   </Txt>
                 ) : (
-                  <Txt tone="tertiary" size="caption">
+                  <Txt tone="muted" size="caption">
                     Same-format losers. They stay on disk.
                   </Txt>
                 )}
@@ -1150,17 +1153,17 @@ export function MuseApp() {
                   paddingRight: GAP.lg,
                   flexShrink: 0,
                   borderWidth: stroke.hairline,
-                  borderColor: color.border,
+                  borderColor: color.borderSubtle,
                 }}
               >
                 <div style={{ width: measure.thumb, flexShrink: 0 }} />
-                <Txt tone="tertiary" size="micro" style={{ flexGrow: 1 }}>
+                <Txt tone="muted" size="micro" style={{ flexGrow: 1 }}>
                   Name
                 </Txt>
-                <Txt tone="tertiary" size="micro" style={{ width: measure.durationCol, flexShrink: 0 }}>
+                <Txt tone="muted" size="micro" style={{ width: measure.durationCol, flexShrink: 0 }}>
                   Time
                 </Txt>
-                <Txt tone="tertiary" size="micro" style={{ width: measure.badgeCol, flexShrink: 0 }}>
+                <Txt tone="muted" size="micro" style={{ width: measure.badgeCol, flexShrink: 0 }}>
                   Quality
                 </Txt>
               </HStack>
@@ -1198,6 +1201,7 @@ export function MuseApp() {
                 )
               ) : (
                 <virtual-list
+                  {...a11y({ role: "listbox", "aria-label": "Tracks" })}
                   itemCount={tracks.length}
                   windowStart={listStart}
                   estimatedItemHeight={measure.row}
@@ -1350,16 +1354,18 @@ export function MuseApp() {
 
         <HStack
           gap="sm"
+          role="status"
+          label="Status"
           style={{
             height: measure.status,
             minHeight: measure.status,
             borderWidth: stroke.hairline,
-            borderColor: color.border,
+            borderColor: color.borderSubtle,
             paddingLeft: GAP.lg,
             paddingRight: GAP.lg,
           }}
         >
-          <ShimmerText active={busy && !error} nowMs={clock} tone={error ? "text" : "tertiary"}>
+          <ShimmerText active={busy && !error} nowMs={clock} tone={error ? "foreground" : "muted"}>
             {statusAnnounce(error, statusFromToasts(toasts), status)}
           </ShimmerText>
           {busy ? <ProgressBar done={progressRef.current.done} total={progressRef.current.total} /> : null}
@@ -1466,35 +1472,23 @@ function TrackRow({
   const title = trackTitle(track)
   const artist = trackArtistLine(track)
   const quality = formatQualityBadge(track)
-  const fill = focused ? color.overlayStrong : selected ? color.rowSelected : "transparent"
   return (
-    <div
-      style={{
-        width: "100%",
-        alignSelf: "stretch",
-        height: measure.row,
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        overflow: "hidden",
-        flexShrink: 0,
-        backgroundColor: fill,
-        borderWidth: stroke.hairline,
-        borderColor: focused ? color.accent : color.divider,
-        hover: { backgroundColor: selected || focused ? fill : color.overlay },
+    <ListRow
+      selected={selected}
+      focused={focused}
+      label={trackRowLabel(title, artist, formatDuration(track.durationSecs), track.playable)}
+      onClick={(event) => {
+        onSelect(event)
+        if ((event.clickCount ?? 1) >= 2 && track.playable) onPlay()
+      }}
+      onAuxClick={(event) => {
+        if (event.isRightClick) {
+          onSelect({ modifiers: undefined, clickCount: 1 })
+          onMenu(event.x ?? 0, event.y ?? 0)
+        }
       }}
     >
       <div
-        onClick={(event) => {
-          onSelect(event)
-          if ((event.clickCount ?? 1) >= 2 && track.playable) onPlay()
-        }}
-        onAuxClick={(event) => {
-          if (event.isRightClick) {
-            onSelect({ modifiers: undefined, clickCount: 1 })
-            onMenu(event.x ?? 0, event.y ?? 0)
-          }
-        }}
         style={{
           flexGrow: 1,
           minWidth: 0,
@@ -1530,19 +1524,19 @@ function TrackRow({
             gap: 1,
           }}
         >
-          <Txt tone={playing ? "accent" : "text"} size="body" weight="medium" truncate>
+          <Txt tone={playing ? "primary" : "foreground"} size="body" weight="medium" truncate>
             {title}
           </Txt>
           {(() => {
             const meta = [artist || null, track.playable ? null : "Unplayable"].filter(Boolean).join(" · ")
             return meta ? (
-              <Txt tone="tertiary" size="micro" truncate>
+              <Txt tone="muted" size="micro" truncate>
                 {meta}
               </Txt>
             ) : null
           })()}
         </div>
-        <Txt tone="tertiary" size="micro" mono style={{ width: measure.durationCol, flexShrink: 0 }}>
+        <Txt tone="muted" size="micro" mono style={{ width: measure.durationCol, flexShrink: 0 }}>
           {formatDuration(track.durationSecs)}
         </Txt>
         <QualityBadge label={quality} />
@@ -1552,7 +1546,7 @@ function TrackRow({
       ) : (
         <div style={{ width: measure.iconSm, height: measure.iconSm, flexShrink: 0 }} />
       )}
-    </div>
+    </ListRow>
   )
 }
 
@@ -1645,7 +1639,7 @@ function Inspector({
         flexShrink: 0,
         height: "100%",
         borderWidth: stroke.hairline,
-        borderColor: color.border,
+        borderColor: color.sidebarBorder,
         paddingBottom: GAP.lg,
         overflow: "scroll",
       }}
@@ -1692,18 +1686,18 @@ function Inspector({
               {trackTitle(selected)}
             </Txt>
             {trackArtistLine(selected) ? (
-              <Txt tone="tertiary" size="caption" truncate>
+              <Txt tone="muted" size="caption" truncate>
                 {trackArtistLine(selected)}
               </Txt>
             ) : null}
             <HStack gap="sm">
               {source ? (
-                <Txt tone="tertiary" size="micro">
+                <Txt tone="muted" size="micro">
                   {source}
                 </Txt>
               ) : null}
               {selected.format ? (
-                <Txt tone="tertiary" size="micro">
+                <Txt tone="muted" size="micro">
                   {selected.format.toUpperCase()}
                 </Txt>
               ) : null}
@@ -1717,7 +1711,7 @@ function Inspector({
             actions={
               <>
                 {tagsDirty ? (
-                  <Txt tone="tertiary" size="micro">
+                  <Txt tone="muted" size="micro">
                     Unsaved
                   </Txt>
                 ) : null}
@@ -1772,11 +1766,11 @@ function Inspector({
               </Button>
             </HStack>
             {coverHint ? (
-              <Txt tone="tertiary" size="caption">
+              <Txt tone="muted" size="caption">
                 {coverHint}
               </Txt>
             ) : (
-              <Txt tone="tertiary" size="caption">
+              <Txt tone="muted" size="caption">
                 Browse or type a path. Drop an image onto the cover.
               </Txt>
             )}
@@ -1893,7 +1887,7 @@ function SetupPane({
           onFocusChange={onTyping}
         />
         {pickHint ? (
-          <Txt tone="tertiary" size="caption">
+          <Txt tone="muted" size="caption">
             {pickHint}
           </Txt>
         ) : null}
@@ -2007,7 +2001,7 @@ function SettingsPane({
           onFocusChange={onTyping}
         />
         {pickHint ? (
-          <Txt tone="tertiary" size="caption">
+          <Txt tone="muted" size="caption">
             {pickHint}
           </Txt>
         ) : null}
@@ -2023,7 +2017,7 @@ function SettingsPane({
         }
       >
         {schema.length === 0 ? (
-          <Txt tone="tertiary" size="body">
+          <Txt tone="muted" size="body">
             No custom fields yet. Add a key and label below, then Add field.
           </Txt>
         ) : (
@@ -2107,7 +2101,7 @@ function NearMissReview({
         }
       >
         {items.length > 1 ? (
-          <Txt tone="tertiary" size="caption">
+          <Txt tone="muted" size="caption">
             {items.length} to review
           </Txt>
         ) : null}

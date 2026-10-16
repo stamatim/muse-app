@@ -2,6 +2,7 @@ import { motion as Motion, useGpuix, type PublicInstance } from "@gpuix/react"
 import { useEffect, useRef, useState } from "react"
 import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
+import { a11y, nowPlayingAnnounce, volumeValueText } from "./a11y.ts"
 import { setChromeFocused } from "./chrome-focus.ts"
 import { BarVisualizer } from "./components/ui/bar-visualizer.tsx"
 import { Button } from "./components/ui/button.tsx"
@@ -111,7 +112,7 @@ export function PlayerBar({
         paddingRight: GAP.lg,
         paddingTop: measure.playerWrap,
         paddingBottom: measure.playerWrap,
-        backgroundColor: color.canvas,
+        backgroundColor: color.background,
       }}
     >
       {expanded && (loaded || (upcoming?.length ?? 0) > 0) ? (
@@ -130,9 +131,9 @@ export function PlayerBar({
             paddingLeft: GAP.lg,
             paddingRight: GAP.lg,
             borderRadius: radius.lg,
-            backgroundColor: color.raised,
+            backgroundColor: color.card,
             borderWidth: stroke.hairline,
-            borderColor: color.border,
+            borderColor: color.borderSubtle,
             ...stackStyle({ direction: "column", gap: "lg" }),
           }}
         >
@@ -142,7 +143,7 @@ export function PlayerBar({
               <Txt size="title" weight="semibold" truncate>
                 {title}
               </Txt>
-              <Txt tone="tertiary" size="caption" truncate>
+              <Txt tone="muted" size="caption" truncate>
                 {artist}
                 {silent ? " · silent output" : ""}
               </Txt>
@@ -187,6 +188,8 @@ export function PlayerBar({
 
       <HStack
         gap="lg"
+        role="toolbar"
+        label="Player"
         style={{
           height: measure.player,
           minHeight: measure.player,
@@ -194,9 +197,9 @@ export function PlayerBar({
           paddingLeft: GAP.lg,
           paddingRight: GAP.lg,
           borderRadius: radius.full,
-          backgroundColor: color.raised,
+          backgroundColor: color.card,
           borderWidth: stroke.hairline,
-          borderColor: color.borderStrong,
+          borderColor: color.border,
         }}
       >
         <div
@@ -210,11 +213,17 @@ export function PlayerBar({
           <div testId="player-cover" onClick={loaded ? onToggleExpand : undefined} style={{ cursor: "default" }}>
             <CoverArt src={coverSrc} loading={coverLoading} size={measure.playerCover} radius={radius.full} />
           </div>
-          <div style={{ width: measure.playerTitle, flexShrink: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
+          <div
+            {...a11y({
+              role: "status",
+              "aria-label": nowPlayingAnnounce(title, artist, snap.playing, loaded),
+            })}
+            style={{ width: measure.playerTitle, flexShrink: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}
+          >
             <Txt size="body" weight="medium" truncate>
               {title}
             </Txt>
-            <Txt tone="tertiary" size="micro" truncate>
+            <Txt tone="muted" size="micro" truncate>
               {artist}
               {silent ? " · silent output" : ""}
             </Txt>
@@ -241,7 +250,7 @@ export function PlayerBar({
             name={snap.playing ? "pause" : "play"}
             label={snap.playing ? "Pause" : "Play"}
             size="lg"
-            tone="accent"
+            tone="primary"
             disabled={!loaded}
             onClick={() => togglePlayback()}
           />
@@ -264,7 +273,7 @@ export function PlayerBar({
         />
 
         <HStack gap="sm" style={{ flexShrink: 0 }}>
-          <Icon name="volume" color={color.tertiary} size={VOLUME_ICON} />
+          <Icon name="volume" color={color.mutedForeground} size={VOLUME_ICON} />
           <VolumeScrub value={snap.volume} onSeek={(ratio) => player.setVolume(ratio)} />
           <IconButton
             name="shuffle"
@@ -316,6 +325,7 @@ function VolumeScrub({
 
   return (
     <div
+      {...a11y({ role: "slider", "aria-label": "Volume", "aria-valuetext": volumeValueText(value) })}
       ref={trackRef}
       testId="volume-scrubber"
       tabIndex={0}
@@ -358,7 +368,7 @@ function VolumeScrub({
               flexGrow: 1,
               height: on ? 12 : 8,
               borderRadius: 1,
-              backgroundColor: on ? color.accent : color.overlayStrong,
+              backgroundColor: on ? color.primary : color.secondary,
               pointerEvents: "none",
             }}
           />
