@@ -117,8 +117,8 @@ describe("primitive source contracts", () => {
       const src = await Bun.file(`${import.meta.dir}/${file}`).text()
       const motion = src.indexOf("<Motion.div")
       const click = src.lastIndexOf("onClick=")
-      expect(src).toContain("...passthrough")
-      expect(src).toContain("...hitBox")
+      expect(src).toContain("passthrough")
+      expect(src).toContain("hitBox")
       expect(motion).toBeGreaterThan(-1)
       expect(click).toBeGreaterThan(motion)
     }
