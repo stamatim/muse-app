@@ -5,7 +5,7 @@ export function ShimmerText({
   children,
   active,
   nowMs,
-  tone = "tertiary",
+  tone = "muted",
   size = "micro",
 }: {
   children: string

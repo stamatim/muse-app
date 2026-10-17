@@ -3,6 +3,7 @@ import { motion as Motion } from "@gpuix/react"
 import { GAP } from "../../layout.ts"
 import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
 import { dismissToast, pauseToasts, resumeToasts, type Toast } from "../../toast-queue.ts"
+import { a11y, isActivateKey } from "../../a11y.ts"
 import { color, measure, motion, radius, stroke } from "../../theme.ts"
 import { IconButton } from "./icon-button.tsx"
 import { HStack, VStack } from "./stack.tsx"
@@ -50,9 +51,9 @@ export function Toaster({
             paddingLeft: GAP.md,
             paddingRight: GAP.sm,
             borderRadius: radius.md,
-            backgroundColor: color.raised,
+            backgroundColor: color.popover,
             borderWidth: stroke.hairline,
-            borderColor: toast.kind === "error" ? color.borderStrong : color.border,
+            borderColor: toast.kind === "error" ? color.destructive : color.border,
           }}
         >
           <VStack gap="none" grow style={{ gap: 2 }}>
@@ -60,18 +61,18 @@ export function Toaster({
               {toast.title}
             </Txt>
             {toast.detail ? (
-              <Txt tone="tertiary" size="caption" truncate>
+              <Txt tone="muted" size="caption" truncate>
                 {toast.detail}
               </Txt>
             ) : null}
             {toast.action ? (
               <div
+                {...a11y({ role: "button", "aria-label": toast.action.label })}
                 testId={`toast-action-${toast.action.id}`}
                 tabIndex={0}
                 onClick={() => onAction(toast)}
                 onKeyDown={(event) => {
-                  const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-                  if (key === "enter") onAction(toast)
+                  if (isActivateKey(event.key ?? event.keyChar ?? "")) onAction(toast)
                 }}
                 style={{
                   alignSelf: "flex-start",
@@ -80,7 +81,7 @@ export function Toaster({
                   hover: { opacity: motion.hoverOpacity },
                 }}
               >
-                <Txt tone="accent" size="caption" weight="medium">
+                <Txt tone="primary" size="caption" weight="medium">
                   {toast.action.label}
                 </Txt>
               </div>

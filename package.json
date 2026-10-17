@@ -10,6 +10,8 @@
     "test": "bun run native:build && cargo test --workspace && bun test",
     "test:js": "bun test",
     "typecheck": "bun run --filter @muse/domain typecheck && bun run --filter muse-desktop typecheck",
+    "ds:sync-tokens": "bun scripts/sync-ds-tokens.ts",
+    "ds:refresh-snapshot": "bun scripts/refresh-ds-snapshot.ts",
     "package:macos": "bun scripts/package-macos.ts"
   },
   "engines": {

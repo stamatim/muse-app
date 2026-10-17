@@ -171,10 +171,10 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 24. Shuffle and Repeat (off → all → one) on the player pill. Repeat one replays the current file. Repeat all wraps the list that was playing.
 25. Let a track finish — the next file loads immediately (no gapless preload; the engine is still one file at a time).
 26. Quit and relaunch — queue, shuffle, and repeat persist. A missing or unplayable queued file is skipped, not selected.
-27. Tokens stay monochrome + `#007BFF`. Shuffle/repeat use the accent tone only when on.
+27. Tokens follow the Stamati design system. Shuffle/repeat use `IconButton` `active` (secondary fill) when on; play uses `primary`.
 
 ### From the full-file waveform pass
-28. Play a track — the solid 10px bar stays; a dim peak shape fills in after a beat. Played portion is `#007BFF`. The 2px playhead and click/drag seek are unchanged.
+28. Play a track — the solid 10px bar stays; a dim peak shape fills in after a beat. Played portion is `--primary`. The 2px playhead and click/drag seek are unchanged.
 29. Expand now playing — a taller read-only waveform appears above the queue. It is not a second scrubber.
 30. Seek while peaks are still loading — the current solid fill is there; peaks replace it when ready, without a jump in the playhead.
 31. A damaged or tiny silent file keeps the solid bar (no empty scribble).

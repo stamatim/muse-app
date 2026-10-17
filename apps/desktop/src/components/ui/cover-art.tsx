@@ -36,14 +36,14 @@ export function CoverArt({
         width: size,
         height: size,
         borderRadius: corner,
-        backgroundColor: color.raised,
+        backgroundColor: color.card,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         flexShrink: 0,
       }}
     >
-      <Icon name="disc" color={color.muted} size={Math.max(12, Math.round(size * 0.38))} />
+      <Icon name="disc" color={color.mutedForeground} size={Math.max(12, Math.round(size * 0.38))} />
     </div>
   )
 }

@@ -1,70 +1,91 @@
 import { motion as Motion } from "@gpuix/react"
 import { useState, type ReactNode } from "react"
 
+import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { GAP } from "../../layout.ts"
 import { innerSize, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "../../press-paint.ts"
-import { color, measure, radius, stroke, type } from "../../theme.ts"
+import { color, fill, measure, radius, stroke, type } from "../../theme.ts"
 import { usePress } from "../../use-press.ts"
 
-type Variant = "default" | "destructive" | "outline" | "ghost"
-type Size = "sm" | "md"
+type Variant = "default" | "secondary" | "destructive" | "outline" | "ghost" | "link"
+type Size = "xs" | "sm" | "default" | "md" | "lg"
 
 const variants: Record<
   Variant,
-  { backgroundColor: string; color: string; borderWidth: number; borderColor: string }
+  { backgroundColor: string; color: string; borderWidth: number; borderColor: string; hover: string }
 > = {
-  /** Inverse of ElevenLabs' black primary — white on this dark canvas. */
   default: {
-    backgroundColor: color.white,
-    color: color.inverse,
+    backgroundColor: color.primary,
+    color: color.primaryForeground,
     borderWidth: 0,
     borderColor: "transparent",
+    hover: fill.primaryHover,
+  },
+  secondary: {
+    backgroundColor: color.secondary,
+    color: color.secondaryForeground,
+    borderWidth: 0,
+    borderColor: "transparent",
+    hover: fill.secondaryHover,
   },
   outline: {
-    backgroundColor: color.overlay,
-    color: color.text,
+    backgroundColor: fill.input,
+    color: color.foreground,
     borderWidth: stroke.hairline,
     borderColor: color.border,
+    hover: fill.inputHover,
   },
   ghost: {
     backgroundColor: "transparent",
-    color: color.secondary,
+    color: color.mutedForeground,
     borderWidth: 0,
     borderColor: "transparent",
+    hover: color.muted,
   },
-  /** Quiet destructive — never a white fill pill. */
   destructive: {
+    backgroundColor: fill.destructive,
+    color: color.destructive,
+    borderWidth: 0,
+    borderColor: "transparent",
+    hover: fill.destructiveHover,
+  },
+  link: {
     backgroundColor: "transparent",
-    color: color.text,
-    borderWidth: stroke.hairline,
-    borderColor: color.borderStrong,
+    color: color.primary,
+    borderWidth: 0,
+    borderColor: "transparent",
+    hover: color.accent,
   },
 }
 
-const sizes: Record<Size, { height: number; paddingX: number; fontSize: number }> = {
-  sm: { height: measure.controlSm, paddingX: GAP.md, fontSize: type.size.caption },
-  md: { height: measure.control, paddingX: GAP.md, fontSize: type.size.bodyLg },
+const sizes: Record<Size, { height: number; paddingX: number; fontSize: number; radius: number }> = {
+  xs: { height: 24, paddingX: GAP.sm, fontSize: type.size.caption, radius: Math.min(radius.md, 8) },
+  sm: { height: measure.controlSm, paddingX: 10, fontSize: type.size.caption, radius: Math.min(radius.md, 10) },
+  default: { height: measure.button, paddingX: 10, fontSize: type.size.body, radius: radius.md },
+  md: { height: measure.button, paddingX: 10, fontSize: type.size.body, radius: radius.md },
+  lg: { height: measure.control, paddingX: 10, fontSize: type.size.bodyLg, radius: radius.md },
 }
 
 export function Button({
   children,
   onClick,
   variant = "default",
-  size = "md",
+  size = "default",
   disabled,
   grow,
   testId,
+  label,
 }: {
   children: ReactNode
   onClick?: () => void
   variant?: Variant
   size?: Size
   disabled?: boolean
-  /** Sit in a row of equal actions. */
   grow?: boolean
   testId?: string
+  label?: string
 }) {
   const look = variants[variant]
   const box = sizes[size]
@@ -74,6 +95,7 @@ export function Button({
   const inset = pressInset(press.pressed, Boolean(disabled), reduced)
   return (
     <div
+      {...a11y({ role: "button", "aria-label": label })}
       testId={testId}
       tabIndex={disabled ? undefined : 0}
       onFocus={() => {
@@ -87,8 +109,7 @@ export function Button({
       onKeyDown={(event) => {
         if (disabled) return
         press.onKeyDown(event)
-        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-        if (key === "enter") onClick?.()
+        if (isActivateKey(event.key ?? event.keyChar ?? "")) onClick?.()
       }}
       onKeyUp={press.onKeyUp}
       onMouseDown={disabled ? undefined : press.onMouseDown}
@@ -125,16 +146,12 @@ export function Button({
           width: grow ? "100%" : undefined,
           paddingLeft: box.paddingX,
           paddingRight: box.paddingX,
-          borderRadius: radius.md,
+          borderRadius: box.radius,
           backgroundColor: look.backgroundColor,
           borderWidth: look.borderWidth,
           borderColor: look.borderColor,
           overflow: "hidden",
-          hover: disabled
-            ? undefined
-            : {
-                backgroundColor: variant === "ghost" || variant === "destructive" ? color.overlay : look.backgroundColor,
-              },
+          hover: disabled ? undefined : { backgroundColor: look.hover },
         }}
       >
         <text
@@ -142,7 +159,7 @@ export function Button({
             color: look.color,
             fontSize: box.fontSize,
             fontFamily: type.family,
-            fontWeight: type.weight.semibold,
+            fontWeight: type.weight.medium,
             whiteSpace: "nowrap",
             lineHeight: innerSize(box.height, inset),
           }}

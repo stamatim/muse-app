@@ -19,8 +19,9 @@ describe("control layout contract", () => {
     expect(measure.resize).toBe(6)
     expect(measure.visMini).toBe(56)
     expect(measure.nowPlaying).toBe(168)
-    expect(radius.lg).toBe(12)
+    expect(radius.lg).toBe(10)
     expect(radius.md).toBe(8)
+    expect(measure.button).toBe(36)
   })
 
   test("gpuix native layout measurement when the test renderer exists", async () => {
@@ -71,11 +72,11 @@ describe("control layout contract", () => {
     }
     if (save) {
       const bounds = root.renderer.getElementBounds(save.id)
-      if (bounds) expect(bounds[3]).toBe(40)
+      if (bounds) expect(bounds[3]).toBe(36)
     }
     if (paths) {
       const bounds = root.renderer.getElementBounds(paths.id)
-      if (bounds) expect(bounds[3]).toBe(40)
+      if (bounds) expect(bounds[3]).toBe(36)
     }
     root.unmount()
   })
