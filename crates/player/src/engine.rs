@@ -15,6 +15,7 @@ const RING_CAP: usize = 384_000;
 pub struct Shared {
     pub playing: AtomicBool,
     pub volume: AtomicU32,
+    pub speed: AtomicU32,
     pub position_frames: AtomicU64,
     pub duration_frames: AtomicU64,
     pub file_rate: AtomicU32,
@@ -48,6 +49,7 @@ pub struct Snapshot {
     pub output_sample_rate: u32,
     pub output_host: String,
     pub volume: f32,
+    pub speed: f32,
     pub visualizer: VisFrame,
     pub error: Option<String>,
 }
@@ -71,6 +73,7 @@ enum Cmd {
         reply: Sender<Result<(), PlayerError>>,
     },
     SetVolume(f32),
+    SetSpeed(f32),
     Consume {
         frames: usize,
         reply: Sender<()>,
@@ -89,6 +92,7 @@ impl Player {
         let shared = Arc::new(Shared {
             playing: AtomicBool::new(false),
             volume: AtomicU32::new(1.0f32.to_bits()),
+            speed: AtomicU32::new(1.0f32.to_bits()),
             position_frames: AtomicU64::new(0),
             duration_frames: AtomicU64::new(0),
             file_rate: AtomicU32::new(0),
@@ -163,6 +167,11 @@ impl Player {
         let _ = self.cmd.send(Cmd::SetVolume(volume.clamp(0.0, 1.0)));
     }
 
+    /// Linear resample. Pitch follows `speed`. There is no time-stretch.
+    pub fn set_speed(&self, speed: f32) {
+        let _ = self.cmd.send(Cmd::SetSpeed(speed.clamp(0.5, 2.0)));
+    }
+
     /// Deterministic consume for tests. Decodes and advances as if output ran.
     pub fn consume(&self, frames: usize) {
         let (reply, rx) = mpsc::channel();
@@ -204,6 +213,7 @@ impl Player {
             output_sample_rate: rate,
             output_host: self.shared.host.lock().unwrap().clone(),
             volume: f32::from_bits(self.shared.volume.load(Ordering::Relaxed)),
+            speed: playback_speed(&self.shared),
             visualizer: vis.frame(),
             error: self.shared.error.lock().unwrap().clone(),
         }
@@ -358,6 +368,12 @@ fn worker_main(cmd_rx: Receiver<Cmd>, shared: Arc<Shared>) {
                         .volume
                         .store(volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
                 }
+                Cmd::SetSpeed(speed) => {
+                    shared
+                        .speed
+                        .store(speed.clamp(0.5, 2.0).to_bits(), Ordering::Relaxed);
+                    drain_queue(&shared);
+                }
                 Cmd::Consume { frames, reply } => {
                     if let Some(dec) = decoder.as_mut() {
                         fill_queue(&shared, dec, frames);
@@ -451,7 +467,8 @@ fn fill_queue(shared: &Shared, decoder: &mut StreamingDecoder, min_frames: usize
             decoder.eof = true;
             break;
         }
-        let resampled = resample_interleaved(&frames, file_ch, file_rate, out_rate);
+        let from = source_rate(file_rate, playback_speed(shared));
+        let resampled = resample_interleaved(&frames, file_ch, from, out_rate);
         let mapped = map_channels(&resampled, file_ch, out_ch);
         shared.queue.lock().unwrap().extend(mapped.iter().copied());
         pushed += mapped.len();
@@ -468,9 +485,10 @@ fn consume_frames(shared: &Shared, frames: usize) {
     }
     buf.truncate(popped);
     let frames_got = popped / ch;
+    let advanced = (frames_got as f64 * playback_speed(shared) as f64).round() as u64;
     shared
         .position_frames
-        .fetch_add(frames_got as u64, Ordering::Relaxed);
+        .fetch_add(advanced, Ordering::Relaxed);
     {
         let mut tap = shared.tap.lock().unwrap();
         tap.extend_from_slice(&buf);
@@ -485,6 +503,14 @@ fn consume_frames(shared: &Shared, frames: usize) {
     if duration > 0 && position >= duration {
         shared.playing.store(false, Ordering::Relaxed);
     }
+}
+
+fn playback_speed(shared: &Shared) -> f32 {
+    f32::from_bits(shared.speed.load(Ordering::Relaxed)).clamp(0.5, 2.0)
+}
+
+fn source_rate(file_rate: u32, speed: f32) -> u32 {
+    ((file_rate as f64) * speed as f64).round().max(1.0) as u32
 }
 
 pub fn map_channels(input: &[f32], in_ch: usize, out_ch: usize) -> Vec<f32> {

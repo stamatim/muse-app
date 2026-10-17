@@ -194,6 +194,11 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 41. Expand now playing — the card fades in; the pill does not animate its height.
 42. `MUSE_REDUCED_MOTION=1` — press is opacity only; overlays appear without a fade.
 
+### From the playback-speed pass
+43. The player pill has a `1×` chip after volume. Click cycles 0.5–2; shift-click (or Home) returns to 1×. Non-1× uses the accent label, not a fill.
+44. At 2× the same file finishes in about half the wall-clock time and sounds higher. Pitch is not preserved (no time-stretch in the engine). See [playback.md](./playback.md).
+45. Quit and relaunch — the last speed is still selected.
+
 ---
 
 ## Contrast (declared tokens, not painted)

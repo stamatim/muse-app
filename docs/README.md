@@ -8,6 +8,7 @@ Source-controlled requirements for Muse. When code and these docs disagree, fix 
 | [design-language.md](./design-language.md) | Stamati design-system tokens and components mapped onto Muse / gpuix |
 | [layout.md](./layout.md) | Shared layout primitives: Container, Stack, Spacer, and the 4px gap scale |
 | [motion.md](./motion.md) | Press emulation, overlay fades, gpuix transform limits, and what we refuse to animate |
+| [playback.md](./playback.md) | Playback speed steps, persistence, and why pitch follows the rate |
 | [eleven-ui-adoption.md](./eleven-ui-adoption.md) | ElevenLabs UI ports: what landed, what was skipped, gpuix mappings, macOS hand-checks |
 | [problem-and-goals.md](./problem-and-goals.md) | The problem, who Muse is for, release path, goals, and what is out of scope |
 | [requirements/functional.md](./requirements/functional.md) | `FR-xxx`: what Muse does, grouped by area and tagged by phase |

@@ -31,6 +31,7 @@ pub struct JsPlayerSnapshot {
     pub output_sample_rate: u32,
     pub output_host: String,
     pub volume: f64,
+    pub speed: f64,
     pub visualizer: JsVisFrame,
     pub error: Option<String>,
     pub file_peaks: Option<Vec<f64>>,
@@ -89,6 +90,11 @@ impl NativePlayer {
     #[napi]
     pub fn set_volume(&self, volume: f64) {
         self.inner.set_volume(volume as f32);
+    }
+
+    #[napi]
+    pub fn set_speed(&self, speed: f64) {
+        self.inner.set_speed(speed as f32);
     }
 
     #[napi]
@@ -151,6 +157,7 @@ fn to_js_snapshot(snap: Snapshot, peaks: PeakView) -> JsPlayerSnapshot {
         output_sample_rate: snap.output_sample_rate,
         output_host: snap.output_host,
         volume: snap.volume as f64,
+        speed: snap.speed as f64,
         visualizer: to_js_vis(snap.visualizer),
         error: snap.error,
         file_peaks,

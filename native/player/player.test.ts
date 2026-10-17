@@ -62,6 +62,13 @@ describe("native player", () => {
     expect(player.snapshot().playing).toBe(true)
     player.pause()
     expect(player.snapshot().playing).toBe(false)
+    player.setSpeed(2)
+    player.seek(0)
+    player.consume(4410)
+    const doubled = player.snapshot()
+    expect(doubled.speed).toBeCloseTo(2, 5)
+    expect(doubled.positionSecs).toBeGreaterThan(0.15)
+    expect(doubled.positionSecs).toBeLessThan(0.28)
   })
 
   test("extracts full-file peaks in the background", async () => {

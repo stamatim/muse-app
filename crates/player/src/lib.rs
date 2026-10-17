@@ -83,6 +83,12 @@ mod tests {
         assert!(player.snapshot().playing);
         player.pause();
         assert!(!player.snapshot().playing);
+        player.set_speed(2.0);
+        player.seek(0.0).unwrap();
+        player.consume(4410);
+        let snap = player.snapshot();
+        assert!((snap.speed - 2.0).abs() < 0.01);
+        assert!((snap.position_secs - 0.2).abs() < 0.05);
         player.shutdown();
     }
 

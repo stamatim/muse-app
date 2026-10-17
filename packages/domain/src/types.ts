@@ -121,6 +121,8 @@ export type AppSettings = {
   sidebarWidth?: number | null
   /** Inspector width in px. Clamped on load. */
   inspectorWidth?: number | null
+  /** Playback tempo, 0.5–2. Pitch follows the rate (no time-stretch). */
+  playbackSpeed?: number | null
   /** Play queue. Pruned on load against the current library. */
   queue?: {
     current?: string | null

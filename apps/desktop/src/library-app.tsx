@@ -128,6 +128,7 @@ import {
   type PlayQueue,
   type QueueStep,
 } from "./play-queue.ts"
+import { clampSpeed } from "./playback-speed.ts"
 import { PlayerBar } from "./player-bar.tsx"
 import { player, retargetPlayback, stopIfPlaying, togglePlayback, tryPlayPath } from "./player-runtime.ts"
 import { formatProgress, inboxRefreshNote, INBOX_REFRESH_MS, nextStatusAfterRefresh } from "./job-status.ts"
@@ -260,6 +261,7 @@ export function MuseApp() {
       setSidebarWidth(resolveSidebarWidth(loaded.sidebarWidth))
       setInspectorWidth(resolveInspectorWidth(loaded.inspectorWidth))
       setQueue(restoreQueue(loaded.queue, () => true))
+      player.setSpeed(clampSpeed(loaded.playbackSpeed))
       setQueueReady(true)
       if (loaded.vaultPath) {
         try {
@@ -1349,6 +1351,8 @@ export function MuseApp() {
               scrubEnd.current = finish
               setScrubbing(Boolean(move))
             }}
+            speed={clampSpeed(settings.playbackSpeed)}
+            onSpeedChange={(next) => void persistSettings({ ...settings, playbackSpeed: next })}
           />
         ) : null}
 
