@@ -89,7 +89,30 @@ export function Chip({
   const interactive = Boolean(onClick) && !disabled
   return (
     <div
+      {...a11y({ role: interactive ? "button" : undefined, "aria-label": label })}
+      testId={testId}
+      tabIndex={interactive ? 0 : undefined}
+      onFocus={() => {
+        if (!interactive) return
+        setFocused(true)
+        setChromeFocused(true)
+      }}
+      onBlur={() => {
+        setFocused(false)
+        setChromeFocused(false)
+      }}
+      onKeyDown={(event) => {
+        if (!interactive) return
+        press.onKeyDown(event)
+        if (isActivateKey(event.key ?? event.keyChar ?? "")) onClick?.()
+      }}
+      onKeyUp={press.onKeyUp}
+      onMouseDown={interactive ? press.onMouseDown : undefined}
+      onMouseUp={press.onMouseUp}
+      onMouseLeave={press.onMouseLeave}
+      onClick={interactive ? onClick : undefined}
       style={{
+        ...(interactive ? hitBox : passthrough),
         height: box.height,
         minHeight: box.height,
         maxHeight: box.height,
@@ -97,40 +120,20 @@ export function Chip({
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        ...passthrough,
+        cursor: "default",
+        ...focusBorder(focused),
+        hover: disabled || !interactive ? undefined : { backgroundColor: look.hover },
       }}
     >
       <Motion.div
-        {...a11y({ role: interactive ? "button" : undefined, "aria-label": label })}
-        testId={testId}
-        tabIndex={interactive ? 0 : undefined}
         initial={false}
         animate={{
           height: innerSize(box.height, inset),
           opacity: pressOpacity(press.pressed, Boolean(disabled)),
         }}
         transition={pressTransition(reduced)}
-        onFocus={() => {
-          if (!interactive) return
-          setFocused(true)
-          setChromeFocused(true)
-        }}
-        onBlur={() => {
-          setFocused(false)
-          setChromeFocused(false)
-        }}
-        onKeyDown={(event) => {
-          if (!interactive) return
-          press.onKeyDown(event)
-          if (isActivateKey(event.key ?? event.keyChar ?? "")) onClick?.()
-        }}
-        onKeyUp={press.onKeyUp}
-        onMouseDown={interactive ? press.onMouseDown : undefined}
-        onMouseUp={press.onMouseUp}
-        onMouseLeave={press.onMouseLeave}
-        onClick={interactive ? onClick : undefined}
         style={{
-          ...(interactive ? hitBox : passthrough),
+          ...passthrough,
           paddingLeft: box.paddingX,
           paddingRight: box.paddingX,
           borderRadius: radius.full,
@@ -140,9 +143,6 @@ export function Chip({
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          cursor: "default",
-          ...focusBorder(focused),
-          hover: disabled || !interactive ? undefined : { backgroundColor: look.hover },
         }}
       >
         <text

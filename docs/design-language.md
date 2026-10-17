@@ -92,8 +92,8 @@ GPUI hitboxes are a flat painted list. Clicks **do not bubble**. A `div` gets a 
 
 Rules now:
 
-1. The node that paints (or `position: "relative"`) owns `onClick`.
-2. Decorative children (`Txt`, `Icon`, `CoverArt`, press-inset paint, quality chips) set `pointerEvents: "none"`. That does **not** inherit — every painted descendant needs it.
+1. The node that is positioned (`hitBox`) or paints a real fill owns `onClick`. Press-inset `motion.div`s only paint; they passthrough.
+2. Decorative children (`Txt`, `Icon`, `CoverArt`, press-inset paint, quality chips, tooltips) set `pointerEvents: "none"`. That does **not** inherit — every painted descendant needs it.
 3. Overlays (⌘K, menus, toasts, seek-capture) set `pointerEvents: "auto"` so they steal wheel from the list behind them.
 4. Idle rows/sidebar use a **solid** canvas/sidebar fill, never `"transparent"` (transparent quads punch through a blurred window and may still steal hits).
 

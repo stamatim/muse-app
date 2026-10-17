@@ -18,8 +18,8 @@ const flushReact = async () => {
 const clickTestId = (
   root: {
     renderer: {
-      findByTestId: (id: string) => { id: number } | null
-      getElementBounds: (id: number) => number[] | null
+      findByTestId: (id: string) => { id: number } | null | undefined
+      getElementBounds: (id: number) => number[] | { x: number; y: number; width: number; height: number } | null
       nativeSimulateMouseDown: (x: number, y: number) => void
       nativeSimulateMouseUp?: (x: number, y: number) => void
       dispatchNativeEvents: () => void
@@ -30,11 +30,14 @@ const clickTestId = (
   const node = root.renderer.findByTestId(testId)
   expect(node).toBeTruthy()
   if (!node) return
-  const box = root.renderer.getElementBounds(node.id)
-  expect(box && box[2] > 4 && box[3] > 4).toBe(true)
+  const raw = root.renderer.getElementBounds(node.id)
+  const box = Array.isArray(raw)
+    ? { x: raw[0] ?? 0, y: raw[1] ?? 0, width: raw[2] ?? 0, height: raw[3] ?? 0 }
+    : raw
+  expect(box && box.width > 4 && box.height > 4).toBe(true)
   if (!box) return
-  const x = box[0] + box[2] / 2
-  const y = box[1] + box[3] / 2
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
   root.renderer.nativeSimulateMouseDown(x, y)
   root.renderer.nativeSimulateMouseUp?.(x, y)
   root.renderer.dispatchNativeEvents()
@@ -112,15 +115,17 @@ describe("scroll containers stay bounded", () => {
 })
 
 describe("primitive source contracts", () => {
-  test("press-inset shells passthrough; the painted Motion.div owns onClick", async () => {
+  test("positioned outer owns onClick; press-inset Motion.div passthroughs", async () => {
     for (const file of ["button.tsx", "icon-button.tsx", "chip.tsx"]) {
       const src = await Bun.file(`${import.meta.dir}/${file}`).text()
+      const click = src.indexOf("onClick=")
       const motion = src.indexOf("<Motion.div")
-      const click = src.lastIndexOf("onClick=")
+      const pass = src.lastIndexOf("...passthrough")
       expect(src).toContain("passthrough")
       expect(src).toContain("hitBox")
-      expect(motion).toBeGreaterThan(-1)
-      expect(click).toBeGreaterThan(motion)
+      expect(click).toBeGreaterThan(-1)
+      expect(motion).toBeGreaterThan(click)
+      expect(pass).toBeGreaterThan(motion)
     }
   })
 

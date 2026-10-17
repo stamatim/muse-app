@@ -465,7 +465,31 @@ function SpeedChip({
   const apply = (next: number) => onChange(clampSpeed(next))
   return (
     <div
+      testId="playback-speed"
+      tabIndex={0}
+      onFocus={() => {
+        setFocused(true)
+        setChromeFocused(true)
+      }}
+      onBlur={() => {
+        setFocused(false)
+        setChromeFocused(false)
+      }}
+      onKeyDown={(event) => {
+        press.onKeyDown(event)
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (key === "enter") apply(cycleSpeed(speed))
+        if (key === "left") apply(cycleSpeed(speed, -1))
+        if (key === "right") apply(cycleSpeed(speed, 1))
+        if (key === "home") apply(DEFAULT_SPEED)
+      }}
+      onKeyUp={press.onKeyUp}
+      onMouseDown={press.onMouseDown}
+      onMouseUp={press.onMouseUp}
+      onMouseLeave={press.onMouseLeave}
+      onClick={(event) => apply(event.modifiers?.shift ? DEFAULT_SPEED : cycleSpeed(speed))}
       style={{
+        ...hitBox,
         height: measure.controlSm,
         minHeight: measure.controlSm,
         maxHeight: measure.controlSm,
@@ -474,41 +498,20 @@ function SpeedChip({
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        ...passthrough,
+        cursor: "default",
+        ...focusBorder(focused),
+        hover: { backgroundColor: color.accent },
       }}
     >
       <Motion.div
-        testId="playback-speed"
-        tabIndex={0}
         initial={false}
         animate={{
           height: painted,
           opacity: pressOpacity(press.pressed, false),
         }}
         transition={pressTransition(reduced)}
-        onFocus={() => {
-          setFocused(true)
-          setChromeFocused(true)
-        }}
-        onBlur={() => {
-          setFocused(false)
-          setChromeFocused(false)
-        }}
-        onKeyDown={(event) => {
-          press.onKeyDown(event)
-          const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-          if (key === "enter") apply(cycleSpeed(speed))
-          if (key === "left") apply(cycleSpeed(speed, -1))
-          if (key === "right") apply(cycleSpeed(speed, 1))
-          if (key === "home") apply(DEFAULT_SPEED)
-        }}
-        onKeyUp={press.onKeyUp}
-        onMouseDown={press.onMouseDown}
-        onMouseUp={press.onMouseUp}
-        onMouseLeave={press.onMouseLeave}
-        onClick={(event) => apply(event.modifiers?.shift ? DEFAULT_SPEED : cycleSpeed(speed))}
         style={{
-          ...hitBox,
+          ...passthrough,
           height: painted,
           paddingLeft: GAP.md,
           paddingRight: GAP.md,
@@ -517,9 +520,6 @@ function SpeedChip({
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          cursor: "default",
-          ...focusBorder(focused),
-          hover: { backgroundColor: color.accent },
         }}
       >
         <text
