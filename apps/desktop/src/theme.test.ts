@@ -68,6 +68,14 @@ describe("design-system tokens", () => {
     expect(measure.status).toBe(36)
   })
 
+  test("surface mixes keep hierarchy without a second hue", () => {
+    expect(fill.rowIdle).toBe(color.background)
+    expect(fill.raised).not.toBe(color.card)
+    expect(fill.raised).not.toBe(color.popover)
+    expect(fill.selection).not.toBe(color.accent)
+    expect(fill.secondaryHover).not.toBe(color.secondary)
+  })
+
   test("mixRgb, wash, and visColor stay on token hues", () => {
     expect(mixRgb("#000000", "#ffffff", 0)).toBe("#000000")
     expect(mixRgb("#000000", "#ffffff", 1)).toBe("#ffffff")

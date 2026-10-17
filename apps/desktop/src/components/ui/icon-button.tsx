@@ -4,6 +4,7 @@ import { useState } from "react"
 import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
+import { hitBox, passthrough } from "../../hit.ts"
 import type { IconName } from "../../icons.ts"
 import { innerSize, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "../../press-paint.ts"
 import { color, measure, radius } from "../../theme.ts"
@@ -57,32 +58,6 @@ export function IconButton({
   const painted = innerSize(box.box, inset)
   return (
     <div
-      {...a11y({
-        role: "button",
-        "aria-label": label,
-        "aria-expanded": expanded,
-        "aria-selected": selected,
-      })}
-      testId={label}
-      tabIndex={disabled ? undefined : 0}
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
-      onKeyDown={(event) => {
-        if (disabled) return
-        press.onKeyDown(event)
-        if (isActivateKey(event.key ?? event.keyChar ?? "")) onClick?.()
-      }}
-      onKeyUp={press.onKeyUp}
-      onMouseDown={disabled ? undefined : press.onMouseDown}
-      onMouseUp={press.onMouseUp}
-      onMouseLeave={press.onMouseLeave}
-      onClick={disabled ? undefined : onClick}
       style={{
         width: box.box,
         height: box.box,
@@ -92,11 +67,18 @@ export function IconButton({
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        cursor: "default",
-        ...focusBorder(focused),
+        ...passthrough,
       }}
     >
       <Motion.div
+        {...a11y({
+          role: "button",
+          "aria-label": label,
+          "aria-expanded": expanded,
+          "aria-selected": selected,
+        })}
+        testId={label}
+        tabIndex={disabled ? undefined : 0}
         initial={false}
         animate={{
           width: painted,
@@ -104,12 +86,33 @@ export function IconButton({
           opacity: pressOpacity(press.pressed, Boolean(disabled)),
         }}
         transition={pressTransition(reduced)}
+        onFocus={() => {
+          setFocused(true)
+          setChromeFocused(true)
+        }}
+        onBlur={() => {
+          setFocused(false)
+          setChromeFocused(false)
+        }}
+        onKeyDown={(event) => {
+          if (disabled) return
+          press.onKeyDown(event)
+          if (isActivateKey(event.key ?? event.keyChar ?? "")) onClick?.()
+        }}
+        onKeyUp={press.onKeyUp}
+        onMouseDown={disabled ? undefined : press.onMouseDown}
+        onMouseUp={press.onMouseUp}
+        onMouseLeave={press.onMouseLeave}
+        onClick={disabled ? undefined : onClick}
         style={{
+          ...hitBox,
           borderRadius: box.radius,
           backgroundColor: fill,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
+          cursor: "default",
+          ...focusBorder(focused),
           hover: disabled ? undefined : { backgroundColor: filled ? color.primary : color.accent },
         }}
       >

@@ -1,3 +1,4 @@
+import { passthrough } from "../../hit.ts"
 import { color, radius } from "../../theme.ts"
 import { Icon } from "./icon.tsx"
 import { Skeleton } from "./skeleton.tsx"
@@ -23,6 +24,7 @@ export function CoverArt({
         alt=""
         objectFit="cover"
         style={{
+          ...passthrough,
           width: size,
           height: size,
           borderRadius: corner,
@@ -33,7 +35,8 @@ export function CoverArt({
   }
   return (
     <div
-      style={{
+        style={{
+        ...passthrough,
         width: size,
         height: size,
         borderRadius: corner,

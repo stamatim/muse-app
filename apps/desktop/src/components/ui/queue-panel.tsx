@@ -4,7 +4,9 @@ import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
+import { hitBox } from "../../hit.ts"
 import { GAP } from "../../layout.ts"
+import { scrollY } from "../../scroll.ts"
 import { color, measure, radius } from "../../theme.ts"
 import { Button } from "./button.tsx"
 import { Divider } from "./divider.tsx"
@@ -51,7 +53,7 @@ export function QueuePanel({
       <Txt size="body" weight="medium" truncate>
         {now ? trackTitle(now) : "Nothing playing"}
       </Txt>
-        {now ? (
+      {now ? (
         <Txt tone="muted" size="micro" truncate>
           {trackArtistLine(now) || "Unknown artist"}
         </Txt>
@@ -65,7 +67,7 @@ export function QueuePanel({
           The rest of this list plays after the current track. Play Next and Add to Queue land here.
         </Txt>
       ) : (
-        <VStack gap="xs" style={{ maxHeight: 240, overflow: "scroll" }}>
+        <VStack gap="xs" style={{ ...scrollY, maxHeight: 240 }}>
           {upcoming.map((path, index) => {
             const track = lookup(path)
             const title = track ? trackTitle(track) : path.split("/").at(-1) || path
@@ -83,6 +85,7 @@ export function QueuePanel({
                   paddingLeft: GAP.sm,
                   paddingRight: GAP.xs,
                   borderRadius: radius.md,
+                  backgroundColor: color.card,
                   hover: { backgroundColor: color.accent },
                 }}
               >
@@ -124,7 +127,7 @@ function QueueJumpHit({
   const [focused, setFocused] = useState(false)
   return (
     <div
-      style={{ flexGrow: 1, minWidth: 0, borderRadius: radius.sm, ...focusBorder(focused) }}
+      style={{ ...hitBox, flexGrow: 1, minWidth: 0, borderRadius: radius.sm, ...focusBorder(focused) }}
       {...a11y({ role: "button", "aria-label": `Play ${title}` })}
       tabIndex={0}
       onFocus={() => {

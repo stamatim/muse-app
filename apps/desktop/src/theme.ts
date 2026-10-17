@@ -222,12 +222,20 @@ export function wash(surface: string, tint: string, amount: number): string {
 
 export const fill = {
   primaryHover: wash(color.primary, color.background, 0.2),
-  secondaryHover: wash(color.secondary, color.foreground, 0.05),
+  secondaryHover: wash(color.secondary, color.foreground, 0.08),
   destructive: wash(color.background, color.destructive, 0.2),
   destructiveHover: wash(color.background, color.destructive, 0.3),
   input: wash(color.background, color.input, 0.3),
   inputHover: wash(color.background, color.input, 0.5),
+  /** Selected row. Chromatic — one emphasis in the list, not a second primary button. */
   selection: wash(color.background, color.sidebarPrimary, 0.22),
+  /**
+   * Popover / menu / toast above `--card`. `--popover` hex equals `--card`;
+   * gpuix has no alpha, so a 6% foreground wash is the raised step.
+   */
+  raised: wash(color.card, color.foreground, 0.06),
+  /** Idle list row. Solid so GPUI hit-tests it; matches the canvas. */
+  rowIdle: color.background,
 }
 
 /** @deprecated Prefer `color` / `fill`. Kept so leftover `C.*` imports still compile. */

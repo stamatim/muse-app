@@ -4,6 +4,7 @@ import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import type { IconName } from "../../icons.ts"
+import { hitBox } from "../../hit.ts"
 import { GAP, stackStyle } from "../../layout.ts"
 import { color, measure, radius } from "../../theme.ts"
 import { Icon } from "./icon.tsx"
@@ -31,6 +32,7 @@ export function SidebarRow({
         "aria-label": typeof count === "number" ? `${label}, ${count}` : label,
         "aria-selected": Boolean(active),
       })}
+      testId={label}
       tabIndex={0}
       onFocus={() => {
         setFocused(true)
@@ -54,7 +56,8 @@ export function SidebarRow({
         paddingRight: GAP.md,
         borderRadius: radius.md,
         overflow: "hidden",
-        backgroundColor: active ? color.sidebarAccent : "transparent",
+        ...hitBox,
+        backgroundColor: active ? color.sidebarAccent : color.sidebar,
         cursor: "default",
         ...focusBorder(focused, "transparent"),
         hover: { backgroundColor: active ? color.sidebarAccent : color.accent },
