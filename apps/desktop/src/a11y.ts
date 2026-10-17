@@ -21,8 +21,10 @@ export type A11yRole =
   | "listitem"
   | "progressbar"
   | "searchbox"
+  | "textbox"
   | "radio"
   | "radiogroup"
+  | "tooltip"
 
 export type A11yProps = {
   role?: A11yRole

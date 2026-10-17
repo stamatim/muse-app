@@ -1,10 +1,10 @@
 import { useState } from "react"
 
-import { isActivateKey } from "../../a11y.ts"
+import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { GAP, stackStyle } from "../../layout.ts"
-import { color, measure, radius, stroke, type } from "../../theme.ts"
+import { color, fill, measure, radius, stroke, type } from "../../theme.ts"
 
 export function Segmented<T extends string>({
   value,
@@ -24,19 +24,18 @@ export function Segmented<T extends string>({
   }
   return (
     <div
+      {...a11y({ role: "tablist", "aria-label": "Settings" })}
       testId="settings-tabs"
-      role="tablist"
-      aria-label="Settings"
       style={{
-        height: measure.controlSm,
-        minHeight: measure.controlSm,
-        maxHeight: measure.controlSm,
+        height: measure.button,
+        minHeight: measure.button,
+        maxHeight: measure.button,
         paddingLeft: 3,
         paddingRight: 3,
         paddingTop: 3,
         paddingBottom: 3,
-        borderRadius: radius.md,
-        backgroundColor: color.overlay,
+        borderRadius: radius.lg,
+        backgroundColor: color.muted,
         ...stackStyle({ direction: "row", gap: "xs", align: "center" }),
         flexShrink: 0,
         alignSelf: "flex-start",
@@ -48,10 +47,8 @@ export function Segmented<T extends string>({
         return (
           <div
             key={option.id}
+            {...a11y({ role: "tab", "aria-selected": active, "aria-label": option.label })}
             testId={`tab-${option.id}`}
-            role="tab"
-            aria-label={option.label}
-            aria-selected={active}
             tabIndex={0}
             onFocus={() => {
               setFocusId(option.id)
@@ -71,11 +68,13 @@ export function Segmented<T extends string>({
             }}
             onClick={() => onChange(option.id)}
             style={{
-              height: measure.controlSm - 6,
+              height: measure.button - 6,
               paddingLeft: GAP.md,
               paddingRight: GAP.md,
-              borderRadius: radius.sm,
-              backgroundColor: active ? color.raised : "transparent",
+              borderRadius: radius.md,
+              backgroundColor: active ? fill.input : "transparent",
+              borderWidth: active ? stroke.hairline : 0,
+              borderColor: color.border,
               display: "flex",
               alignItems: "center",
               cursor: "default",
@@ -84,7 +83,7 @@ export function Segmented<T extends string>({
           >
             <text
               style={{
-                color: active ? color.text : color.tertiary,
+                color: active ? color.foreground : color.mutedForeground,
                 fontSize: type.size.caption,
                 fontFamily: type.family,
                 fontWeight: type.weight.medium,

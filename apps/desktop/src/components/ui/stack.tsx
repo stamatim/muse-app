@@ -1,8 +1,7 @@
 import type { StyleDesc } from "@gpuix/react"
 import { Children, type ReactNode } from "react"
 
-import type { A11yProps } from "../../a11y.ts"
-
+import { a11y, type A11yProps } from "../../a11y.ts"
 import {
   stackStyle,
   type AlignToken,
@@ -10,7 +9,7 @@ import {
   type JustifyToken,
   type StackDirection,
 } from "../../layout.ts"
-import { color, stroke } from "../../theme.ts"
+import { Divider } from "./divider.tsx"
 
 export function Stack({
   children,
@@ -26,8 +25,8 @@ export function Stack({
   onClick,
   onMouseEnter,
   onMouseLeave,
-  role,
-  ...a11y
+  label,
+  ...a11yProps
 }: {
   children?: ReactNode
   direction?: StackDirection
@@ -42,13 +41,14 @@ export function Stack({
   onClick?: () => void
   onMouseEnter?: () => void
   onMouseLeave?: () => void
+  /** Convenience alias for `aria-label`. */
+  label?: string
 } & A11yProps) {
   const items = divider ? withDividers(children, direction) : children
   return (
     <div
+      {...a11y({ ...a11yProps, "aria-label": a11yProps["aria-label"] ?? label })}
       testId={testId}
-      role={role}
-      {...a11y}
       onClick={onClick}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
@@ -80,16 +80,7 @@ const withDividers = (children: ReactNode, direction: StackDirection): ReactNode
   const out: ReactNode[] = []
   items.forEach((child, index) => {
     if (index > 0) {
-      out.push(
-        <div
-          key={`divider-${index}`}
-          style={
-            direction === "row"
-              ? { width: stroke.hairline, alignSelf: "stretch", backgroundColor: color.divider, flexShrink: 0 }
-              : { height: stroke.hairline, width: "100%", backgroundColor: color.divider, flexShrink: 0 }
-          }
-        />,
-      )
+      out.push(<Divider key={`divider-${index}`} orientation={direction === "row" ? "vertical" : "horizontal"} />)
     }
     out.push(child)
   })

@@ -23,10 +23,12 @@ describe("accesskit helpers", () => {
     expect(isActivateKey("space")).toBe(true)
     expect(isActivateKey(" ")).toBe(true)
     expect(isActivateKey("left")).toBe(false)
+    expect(isActivateKey("escape")).toBe(false)
   })
 
   test("volume and seek expose spoken values", () => {
     expect(volumeValueText(0)).toBe("0 percent")
+    expect(volumeValueText(0.42)).toBe("42 percent")
     expect(volumeValueText(0.72)).toBe("72 percent")
     expect(volumeValueText(1.4)).toBe("100 percent")
     expect(seekValueText("1:02", "4:10")).toBe("1:02 of 4:10")

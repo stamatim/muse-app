@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react"
 
+import { a11y } from "../../a11y.ts"
 import { GAP } from "../../layout.ts"
-import { color, measure, radius, stroke, type } from "../../theme.ts"
+import { color, fill, measure, radius, stroke, type } from "../../theme.ts"
 import { Icon } from "./icon.tsx"
 import { HStack, VStack } from "./stack.tsx"
 import { Txt } from "./txt.tsx"
@@ -24,9 +25,9 @@ function FieldShell({
         paddingLeft: GAP.md,
         paddingRight: GAP.md,
         borderRadius: radius.md,
-        backgroundColor: color.raised,
+        backgroundColor: fill.input,
         borderWidth: stroke.hairline,
-        borderColor: focused ? color.accent : color.border,
+        borderColor: focused ? color.ring : color.input,
         overflow: "hidden",
       }}
     >
@@ -52,6 +53,7 @@ function FieldInput({
 }) {
   return (
     <input
+      {...a11y({ role: ariaLabel === "Search" ? "searchbox" : "textbox", "aria-label": ariaLabel })}
       value={value}
       placeholder={placeholder}
       role={ariaLabel === "Search" ? "searchbox" : "textbox"}
@@ -59,13 +61,13 @@ function FieldInput({
       onChange={(event) => onChange(event.value ?? "")}
       onFocus={onFocus}
       onBlur={onBlur}
-      theme={{ caret: color.accent }}
+      theme={{ caret: color.ring }}
       style={{
         flexGrow: 1,
         minWidth: 0,
         fontSize: type.size.bodyLg,
         fontFamily: type.family,
-        color: color.text,
+        color: color.foreground,
       }}
     />
   )
@@ -91,7 +93,7 @@ export function TextField({
   }
   return (
     <VStack gap="sm">
-      <Txt tone="tertiary" size="micro" weight="semibold">
+      <Txt tone="muted" size="micro" weight="semibold">
         {label}
       </Txt>
       <FieldShell focused={focused}>
@@ -102,6 +104,7 @@ export function TextField({
           onChange={onChange}
           onFocus={() => set(true)}
           onBlur={() => set(false)}
+          ariaLabel={label}
         />
       </FieldShell>
     </VStack>
@@ -126,11 +129,11 @@ export function SearchField({
   }
   return (
     <VStack gap="sm" grow>
-      <Txt tone="tertiary" size="micro" weight="semibold">
+      <Txt tone="muted" size="micro" weight="semibold">
         Search
       </Txt>
       <FieldShell focused={focused}>
-        <Icon name="search" color={color.tertiary} />
+        <Icon name="search" color={color.mutedForeground} />
         <FieldInput
           value={value}
           placeholder={placeholder}
@@ -138,6 +141,7 @@ export function SearchField({
           onChange={onChange}
           onFocus={() => set(true)}
           onBlur={() => set(false)}
+          ariaLabel="Search"
         />
       </FieldShell>
     </VStack>

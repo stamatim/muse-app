@@ -1,12 +1,13 @@
 import { useState } from "react"
 import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
-import { isActivateKey } from "../../a11y.ts"
+import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { GAP } from "../../layout.ts"
-import { color, measure, radius, stroke } from "../../theme.ts"
+import { color, measure, radius } from "../../theme.ts"
 import { Button } from "./button.tsx"
+import { Divider } from "./divider.tsx"
 import { IconButton } from "./icon-button.tsx"
 import { HStack, Spacer, VStack } from "./stack.tsx"
 import { Txt } from "./txt.tsx"
@@ -50,8 +51,8 @@ export function QueuePanel({
       <Txt size="body" weight="medium" truncate>
         {now ? trackTitle(now) : "Nothing playing"}
       </Txt>
-      {now ? (
-        <Txt tone="tertiary" size="micro" truncate>
+        {now ? (
+        <Txt tone="muted" size="micro" truncate>
           {trackArtistLine(now) || "Unknown artist"}
         </Txt>
       ) : null}
@@ -60,7 +61,7 @@ export function QueuePanel({
         Next up
       </Txt>
       {upcoming.length === 0 ? (
-        <Txt tone="tertiary" size="caption">
+        <Txt tone="muted" size="caption">
           The rest of this list plays after the current track. Play Next and Add to Queue land here.
         </Txt>
       ) : (
@@ -72,9 +73,9 @@ export function QueuePanel({
             return (
               <HStack
                 key={`${path}-${index}`}
-                testId={`queue-item-${index}`}
                 role="listitem"
                 aria-label={`${title}${artist ? `, ${artist}` : ""}`}
+                testId={`queue-item-${index}`}
                 gap="xs"
                 style={{
                   height: measure.control,
@@ -82,7 +83,7 @@ export function QueuePanel({
                   paddingLeft: GAP.sm,
                   paddingRight: GAP.xs,
                   borderRadius: radius.md,
-                  hover: { backgroundColor: color.overlay },
+                  hover: { backgroundColor: color.accent },
                 }}
               >
                 <QueueJumpHit title={title} artist={artist} onPlay={() => onPlayIndex?.(index)} />
@@ -106,7 +107,7 @@ export function QueuePanel({
           })}
         </VStack>
       )}
-      <div style={{ height: stroke.hairline, backgroundColor: color.border, flexShrink: 0 }} />
+      <Divider />
     </VStack>
   )
 }
@@ -124,8 +125,7 @@ function QueueJumpHit({
   return (
     <div
       style={{ flexGrow: 1, minWidth: 0, borderRadius: radius.sm, ...focusBorder(focused) }}
-      role="button"
-      aria-label={`Play ${title}`}
+      {...a11y({ role: "button", "aria-label": `Play ${title}` })}
       tabIndex={0}
       onFocus={() => {
         setFocused(true)
@@ -145,7 +145,7 @@ function QueueJumpHit({
           {title}
         </Txt>
         {artist ? (
-          <Txt tone="tertiary" size="micro" truncate>
+          <Txt tone="muted" size="micro" truncate>
             {artist}
           </Txt>
         ) : null}

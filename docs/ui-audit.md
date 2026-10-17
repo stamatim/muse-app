@@ -4,7 +4,7 @@ Whole-app review against the skills on `main` (`431706f`) and the product direct
 
 **Base.** PR #16 and PR #17 are merged. This work branches from current `main`.
 
-**Stack.** gpuix React on gpui. No DOM, no CSS. gpuix 0.8 exposes AccessKit through `role` and `aria-*` (`aria-label`, `aria-description`, `aria-expanded`, `aria-selected`, `aria-valuetext`, `aria-level`). `StyleDesc` supports `hover` / `active`, `tabIndex`, `onFocus` / `onBlur`, `onMouseDownOutside`, and `onAuxClick`. It does not support `transform`, `font-variant-numeric`, or `:focus-visible`. Focus rings are a hairline `#007BFF` border.
+**Stack.** gpuix React on gpui. No DOM, no CSS. gpuix 0.8 exposes AccessKit through `role` and `aria-*` (`aria-label`, `aria-description`, `aria-expanded`, `aria-selected`, `aria-valuetext`, `aria-level`). `StyleDesc` supports `hover` / `active`, `tabIndex`, `onFocus` / `onBlur`, `onMouseDownOutside`, and `onAuxClick`. It does not support `transform`, `font-variant-numeric`, or `:focus-visible`. Focus rings are a hairline `--ring` border (`color.ring`).
 
 **Convention docs found.** `docs/requirements/*`, ADRs, `theme.ts` tokens. No CONTRIBUTING / Storybook.
 
@@ -171,10 +171,10 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 24. Shuffle and Repeat (off → all → one) on the player pill. Repeat one replays the current file. Repeat all wraps the list that was playing.
 25. Let a track finish — the next file loads immediately (no gapless preload; the engine is still one file at a time).
 26. Quit and relaunch — queue, shuffle, and repeat persist. A missing or unplayable queued file is skipped, not selected.
-27. Tokens stay monochrome + `#007BFF`. Shuffle/repeat use the accent tone only when on.
+27. Tokens follow the Stamati design system. Shuffle/repeat use `IconButton` `active` (secondary fill) when on; play uses `primary`.
 
 ### From the full-file waveform pass
-28. Play a track — the solid 10px bar stays; a dim peak shape fills in after a beat. Played portion is `#007BFF`. The 2px playhead and click/drag seek are unchanged.
+28. Play a track — the solid 10px bar stays; a dim peak shape fills in after a beat. Played portion is `--primary`. The 2px playhead and click/drag seek are unchanged.
 29. Expand now playing — a taller read-only waveform appears above the queue. It is not a second scrubber.
 30. Seek while peaks are still loading — the current solid fill is there; peaks replace it when ready, without a jump in the playhead.
 31. A damaged or tiny silent file keeps the solid bar (no empty scribble).
@@ -195,7 +195,7 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 42. `MUSE_REDUCED_MOTION=1` — press is opacity only; overlays appear without a fade.
 
 ### From the AccessKit pass
-43. Tab through sidebar, inspector toggle, Sort, search, settings tabs, player (cover, prev, play/pause, next, seek, volume, shuffle, repeat, now-playing chevron). Each shows a `#007BFF` hairline while focused.
+43. Tab through sidebar, inspector toggle, Sort, search, settings tabs, player (cover, prev, play/pause, next, seek, volume, shuffle, repeat, now-playing chevron). Each shows a `--ring` hairline while focused.
 44. With Play focused, Space pauses; with volume focused, ← / → change volume and VoiceOver reads the percent. Unfocused window Space still toggles play.
 45. VoiceOver: play a track — “Now playing {title}, {artist}”. Pause — “Paused …”. Change track — the status node updates.
 46. Track list: arrows move the focused row; VoiceOver names title, artist, time, and Unplayable when it applies. Row `…` is “Track actions”.

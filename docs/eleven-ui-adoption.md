@@ -67,4 +67,4 @@ Behavior and data handling are unchanged: identify, ingest, relocate, trash, and
 7. Rebuild / Identify: status text pulses; a thin accent bar tracks `done/total`; Cancel still works.
 8. Scroll a room before covers resolve: thumbs are quiet blocks, then art or the disc glyph. No flash of the wrong file.
 9. Settings → Folders / Metadata tabs switch the card, they do not change vault data until Save / Add field.
-10. Tokens stay monochrome + `#007BFF`. No leftover ElevenLabs primary, no second accent.
+10. Tokens follow the Stamati design system (see [design-language.md](./design-language.md)). No leftover ElevenLabs primary, no `#007BFF`.

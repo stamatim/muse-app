@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import { isActivateKey } from "../../a11y.ts"
+import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import type { IconName } from "../../icons.ts"
@@ -26,9 +26,11 @@ export function SidebarRow({
   const [focused, setFocused] = useState(false)
   return (
     <div
-      role="button"
-      aria-label={typeof count === "number" ? `${label}, ${count}` : label}
-      aria-selected={Boolean(active)}
+      {...a11y({
+        role: "button",
+        "aria-label": typeof count === "number" ? `${label}, ${count}` : label,
+        "aria-selected": Boolean(active),
+      })}
       tabIndex={0}
       onFocus={() => {
         setFocused(true)
@@ -39,8 +41,7 @@ export function SidebarRow({
         setChromeFocused(false)
       }}
       onKeyDown={(event) => {
-        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-        if (isActivateKey(key)) onClick?.()
+        if (isActivateKey(event.key ?? event.keyChar ?? "")) onClick?.()
       }}
       onClick={onClick}
       style={{
@@ -53,20 +54,20 @@ export function SidebarRow({
         paddingRight: GAP.md,
         borderRadius: radius.md,
         overflow: "hidden",
-        backgroundColor: active ? color.overlayStrong : "transparent",
+        backgroundColor: active ? color.sidebarAccent : "transparent",
         cursor: "default",
         ...focusBorder(focused, "transparent"),
-        hover: { backgroundColor: active ? color.overlayStrong : color.overlay },
-        active: { backgroundColor: color.overlayStrong },
+        hover: { backgroundColor: active ? color.sidebarAccent : color.accent },
+        active: { backgroundColor: color.sidebarAccent },
       }}
     >
-      <Icon name={icon} color={active ? color.text : color.tertiary} />
-      <Txt tone={active ? "text" : "secondary"} size="body" truncate style={{ flexGrow: 1, whiteSpace: "nowrap" }}>
+      <Icon name={icon} color={active ? color.sidebarPrimary : color.mutedForeground} />
+      <Txt tone={active ? "foreground" : "muted"} size="body" truncate style={{ flexGrow: 1, whiteSpace: "nowrap" }}>
         {label}
       </Txt>
       <Spacer />
       {typeof count === "number" ? (
-        <Txt tone="tertiary" size="micro" mono>
+        <Txt tone="muted" size="micro" mono>
           {String(count)}
         </Txt>
       ) : null}

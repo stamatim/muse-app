@@ -18,7 +18,7 @@ export function Skeleton({
         width,
         height,
         borderRadius: corner,
-        backgroundColor: color.overlay,
+        backgroundColor: color.muted,
         flexShrink: 0,
       }}
     />

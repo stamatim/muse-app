@@ -1,12 +1,12 @@
 import { motion as Motion } from "@gpuix/react"
 import { useState } from "react"
 
-import { isActivateKey } from "../../a11y.ts"
+import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { GAP, stackStyle } from "../../layout.ts"
 import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
-import { color, measure, radius, stroke } from "../../theme.ts"
+import { color, measure, motion, radius, stroke } from "../../theme.ts"
 import { Txt } from "./txt.tsx"
 
 export type MenuItem = {
@@ -28,26 +28,25 @@ export function ActionMenu({
   const enter = overlayEnter(prefersReducedMotion())
   return (
     <Motion.div initial={enter.initial} animate={enter.animate} transition={enter.transition} style={{ width: measure.menu }}>
-    <div
-      testId="action-menu"
-      role="menu"
-      aria-label="Track actions"
-      onMouseDownOutside={onClose}
-      style={{
-        ...stackStyle({ direction: "column", gap: "none" }),
-        width: measure.menu,
-        paddingTop: GAP.xs,
-        paddingBottom: GAP.xs,
-        borderRadius: radius.md,
-        backgroundColor: color.raised,
-        borderWidth: stroke.hairline,
-        borderColor: color.borderStrong,
-      }}
-    >
-      {items.map((item) => (
-        <MenuRow key={item.id} item={item} onPick={onPick} onClose={onClose} />
-      ))}
-    </div>
+      <div
+        {...a11y({ role: "menu", "aria-label": "Track actions" })}
+        testId="action-menu"
+        onMouseDownOutside={onClose}
+        style={{
+          ...stackStyle({ direction: "column", gap: "none" }),
+          width: measure.menu,
+          paddingTop: GAP.xs,
+          paddingBottom: GAP.xs,
+          borderRadius: radius.lg,
+          backgroundColor: color.popover,
+          borderWidth: stroke.hairline,
+          borderColor: color.border,
+        }}
+      >
+        {items.map((item) => (
+          <MenuRow key={item.id} item={item} onPick={onPick} onClose={onClose} />
+        ))}
+      </div>
     </Motion.div>
   )
 }
@@ -65,9 +64,8 @@ function MenuRow({
   const disabled = item.enabled === false
   return (
     <div
+      {...a11y({ role: "menuitem", "aria-label": item.label })}
       testId={`menu-${item.id}`}
-      role="menuitem"
-      aria-label={item.label}
       tabIndex={disabled ? undefined : 0}
       onFocus={() => {
         setFocused(true)
@@ -97,13 +95,13 @@ function MenuRow({
         maxHeight: measure.controlSm,
         paddingLeft: GAP.md,
         paddingRight: GAP.md,
-        opacity: disabled ? 0.38 : 1,
+        opacity: disabled ? motion.disabledOpacity : 1,
         cursor: "default",
         ...focusBorder(focused),
-        hover: disabled ? undefined : { backgroundColor: color.overlay },
+        hover: disabled ? undefined : { backgroundColor: color.accent },
       }}
     >
-      <Txt tone="text" size="body" truncate>
+      <Txt tone={item.destructive ? "destructive" : "foreground"} size="body" truncate>
         {item.label}
       </Txt>
     </div>

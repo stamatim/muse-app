@@ -23,11 +23,11 @@ export function EmptyState({
         paddingTop: GAP.xl * 2,
       }}
     >
-      <Txt tone="secondary" size="bodyLg">
+      <Txt tone="muted" size="bodyLg">
         {title}
       </Txt>
       {detail ? (
-        <Txt tone="tertiary" size="caption">
+        <Txt tone="muted" size="caption">
           {detail}
         </Txt>
       ) : null}

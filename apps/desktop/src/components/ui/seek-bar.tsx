@@ -1,13 +1,14 @@
 import { useGpuix, type PublicInstance } from "@gpuix/react"
 import { useEffect, useRef, useState } from "react"
 
-import { seekValueText } from "../../a11y.ts"
+import { a11y, seekValueText } from "../../a11y.ts"
 import { SEEK_STEP_SECS } from "../../app-keys.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { hasUsablePeaks } from "../../file-peaks.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { formatTime } from "../../player-runtime.ts"
 import { FileWaveform } from "./file-waveform.tsx"
+import { Tooltip } from "./tooltip.tsx"
 import {
   beginDrag,
   endDrag,
@@ -18,7 +19,7 @@ import {
   type DragState,
 } from "../../scrubber.ts"
 import { GAP, stackStyle } from "../../layout.ts"
-import { color, measure, radius, stroke, type } from "../../theme.ts"
+import { color, measure, radius, type } from "../../theme.ts"
 
 const TOOLTIP_WIDTH = 52
 
@@ -82,13 +83,18 @@ export function SeekBar({
 
   useEffect(() => () => onScrubDrag?.(null, null), [onScrubDrag])
 
+  const positionLabel = formatTime(drag != null ? shown * duration : positionSecs)
+  const durationLabel = formatTime(duration)
+
   return (
     <div
+      {...a11y({
+        role: "slider",
+        "aria-label": "Seek",
+        "aria-valuetext": seekValueText(positionLabel, durationLabel),
+      })}
       tabIndex={disabled ? undefined : 0}
       testId="seek-scrubber"
-      role="slider"
-      aria-label="Seek"
-      aria-valuetext={seekValueText(formatTime(drag != null ? shown * duration : positionSecs), formatTime(duration))}
       onFocus={() => {
         setFocused(true)
         setChromeFocused(true)
@@ -117,12 +123,12 @@ export function SeekBar({
         style={{
           width: measure.seekTime,
           flexShrink: 0,
-          color: color.tertiary,
+          color: color.mutedForeground,
           fontSize: type.size.micro,
           fontFamily: type.mono,
         }}
       >
-        {formatTime(drag != null ? shown * duration : positionSecs)}
+        {positionLabel}
       </text>
       <div
         ref={trackRef}
@@ -157,33 +163,16 @@ export function SeekBar({
       >
         {tip != null && !disabled ? (
           <div
-            testId="seek-tooltip"
             style={{
               position: "absolute",
               top: 0,
               left: tooltipLeft(tip, bounds?.width ?? 0, TOOLTIP_WIDTH),
-              width: TOOLTIP_WIDTH,
-              height: 18,
-              borderRadius: radius.md,
-              backgroundColor: color.raised,
-              borderWidth: stroke.hairline,
-              borderColor: color.borderStrong,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
               pointerEvents: "none",
             }}
           >
-            <text
-              style={{
-                color: color.text,
-                fontSize: type.size.micro,
-                fontFamily: type.mono,
-                fontWeight: type.weight.medium,
-              }}
-            >
+            <Tooltip testId="seek-tooltip" width={TOOLTIP_WIDTH}>
               {formatTime(tip * duration)}
-            </text>
+            </Tooltip>
           </div>
         ) : null}
         <div
@@ -191,7 +180,7 @@ export function SeekBar({
             width: "100%",
             height: measure.seek,
             borderRadius: radius.full,
-            backgroundColor: color.overlayStrong,
+            backgroundColor: color.secondary,
             display: "flex",
             flexDirection: "row",
             alignItems: "stretch",
@@ -231,7 +220,7 @@ export function SeekBar({
                   flexShrink: 0,
                   flexBasis: 0,
                   height: measure.seek,
-                  backgroundColor: color.accent,
+                  backgroundColor: color.primary,
                 }}
               />
               <div
@@ -267,7 +256,7 @@ export function SeekBar({
                 width: 2,
                 height: measure.seek,
                 flexShrink: 0,
-                backgroundColor: color.white,
+                backgroundColor: color.foreground,
               }}
             />
             <div
@@ -285,12 +274,12 @@ export function SeekBar({
         style={{
           width: measure.seekTime,
           flexShrink: 0,
-          color: color.tertiary,
+          color: color.mutedForeground,
           fontSize: type.size.micro,
           fontFamily: type.mono,
         }}
       >
-        {formatTime(duration)}
+        {durationLabel}
       </text>
     </div>
   )
