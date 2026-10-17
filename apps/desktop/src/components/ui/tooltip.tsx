@@ -32,6 +32,7 @@ export function Tooltip({
     >
       <text
         style={{
+          pointerEvents: "none",
           color: color.background,
           fontSize: type.size.micro,
           fontFamily: type.mono,

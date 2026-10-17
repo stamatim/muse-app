@@ -14,7 +14,7 @@ Sources read: `apps/www/registry/elevenlabs-ui/ui/` on [elevenlabs/ui](https://g
 | --- | --- | --- |
 | `command-palette.ts` + overlay | `command.tsx` | Cmd+K catalog: filter, groups, arrow/Enter/Escape. Jump to room, rebuild/identify/cancel, play, inspector, now playing, selected-track actions. |
 | `BarVisualizer` | `bar-visualizer.tsx` | Idle / pulse / wave / loading. Wave is the live `visualizer.spectrum` tap, downsampled to 12 bars. Loading is the outside-in pair bounce. Pulse is a slow idle breath. Accent only at high energy (`visColor`). |
-| Player pill composition | `audio-player.tsx` + `scrub-bar.tsx` | Play/pause, skip ±10s, time at both ends of the solid seek bar (already present), volume, small spectrum, expand. |
+| Player pill composition | `audio-player.tsx` + `scrub-bar.tsx` | Left now-playing, center shuffle/prev/play/next/repeat + wide seek (elapsed / remaining), right volume / speed / queue / inspector. No mini spectrum in the bar. |
 | Expanded now-playing card | Audio-player “large” composition | Large cover, title/artist, bigger visualizer, Reveal in Finder, and (FR-705) a Now playing / Next up queue. |
 | `action-state.ts` on Ingest Download | `voice-button.tsx` | `idle → processing → success \| error`, 1.5s feedback hold, labels Download / Downloading / Downloaded / Failed. No live mic waveform (gpuix has no canvas analyser). |
 | `ShimmerText` | `shimmering-text.tsx` | Opacity pulse on busy status (Identify, Rebuild, Download). gpuix cannot clip a CSS gradient, so this is a sine opacity, not a moving highlight. |
@@ -34,7 +34,6 @@ Behavior and data handling are unchanged: identify, ingest, relocate, trash, and
 | `matrix.tsx` | LED-grid / VU toy. Too loud for a calm library. |
 | `waveform.tsx`, `live-waveform.tsx` | Canvas + microphone. The seek bar stays a solid bar; decoded file peaks now paint inside it (native extractor). Live spectrum still feeds the bar visualizer. |
 | `conversation-bar`, `conversation`, `speech-input`, `transcript-viewer`, `mic-selector`, `voice-picker` | Voice-chat / transcription products. Muse is a music library. |
-| `AudioPlayerSpeed` | Native player has no playback-rate API. Adding one is a player-engine change, not UI. |
 | Play-button buffering spinner | Local files decode in `load()`; `JsPlayerSnapshot` has no buffering flag. |
 | Queue in now-playing | Landed in the play-queue pass (FR-705). |
 | `tooltip.tsx` as a system | Seek already has a hover time chip. A portal tooltip on every icon would fight `better-ui` (high-frequency motion/chrome). |
@@ -44,7 +43,7 @@ Behavior and data handling are unchanged: identify, ingest, relocate, trash, and
 
 ## Follow-ups
 
-- Playback rate, if the native engine grows `setRate`.
+- Pitch-preserving time-stretch, if the native engine grows it (speed already exists; pitch still follows rate).
 - A real queue (up next) inside the expanded now-playing card — landed (FR-705).
 - Indeterminate progress when a job has no `total` yet.
 - Hover names on icon-only controls, if gpuix gets a cheap tooltip primitive.
@@ -61,8 +60,8 @@ Behavior and data handling are unchanged: identify, ingest, relocate, trash, and
 1. ⌘K opens the palette; type `inbox` and Enter jumps to Inbox; Escape closes.
 2. Arrow to Identify / Rebuild (when those commands are enabled) and Enter runs the same job as the toolbar.
 3. Drag the sidebar and inspector edges; quit and relaunch — widths persist. Extreme drags clamp.
-4. Play a track: 12-bar visualizer in the pill moves with the music; pause breathes; empty player stays flat.
-5. Click the player cover or the chevron: now-playing card with large cover + visualizer; Reveal in Finder works; Escape closes it after the palette.
+4. Play a track: the center seek fills and remaining counts down; the expanded card’s 12-bar visualizer moves with the music; pause breathes; empty player stays flat.
+5. Click the player cover or Show queue: now-playing card with large cover + visualizer; Reveal in Finder works; Escape closes it after the palette. Inspector toggle on the right opens the metadata pane.
 6. Paste a valid URL and Download: label goes Downloading → Downloaded, then back to Download. A failed URL shows Failed, then resets. Cancel mid-download returns to Download.
 7. Rebuild / Identify: status text pulses; a thin accent bar tracks `done/total`; Cancel still works.
 8. Scroll a room before covers resolve: thumbs are quiet blocks, then art or the disc glyph. No flash of the wrong file.

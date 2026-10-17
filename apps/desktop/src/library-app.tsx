@@ -1324,7 +1324,9 @@ export function MuseApp() {
             upcoming={upcoming(queue)}
             shuffle={queue.shuffle}
             repeat={queue.repeat}
+            inspectorOpen={inspectorOpen}
             onToggleExpand={() => setNowPlayingOpen((open) => !open)}
+            onToggleInspector={() => setInspector(!inspectorOpen)}
             onReveal={() => {
               if (!nowPlaying) return
               void revealPath(nowPlaying).then((ok) =>

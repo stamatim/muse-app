@@ -18,10 +18,12 @@ import {
   tooltipLeft,
   type DragState,
 } from "../../scrubber.ts"
-import { GAP, stackStyle } from "../../layout.ts"
+import { elapsedLabel, PLAYER_SEEK_HIT, PLAYER_SEEK_TRACK, remainingLabel } from "../../player-chrome.ts"
+import { stackStyle } from "../../layout.ts"
 import { color, measure, radius, type } from "../../theme.ts"
 
 const TOOLTIP_WIDTH = 52
+const NONE = { pointerEvents: "none" as const }
 
 export function SeekBar({
   progress,
@@ -47,8 +49,7 @@ export function SeekBar({
   const [drag, setDrag] = useState<number | null>(null)
   const [focused, setFocused] = useState(false)
 
-  const readBounds = () =>
-    paintedTrackBounds(renderer, trackRef.current?.id)
+  const readBounds = () => paintedTrackBounds(renderer, trackRef.current?.id)
 
   const ratioAt = (x: number | undefined): number | null => {
     if (x == null || !Number.isFinite(x)) return null
@@ -83,15 +84,15 @@ export function SeekBar({
 
   useEffect(() => () => onScrubDrag?.(null, null), [onScrubDrag])
 
-  const positionLabel = formatTime(drag != null ? shown * duration : positionSecs)
-  const durationLabel = formatTime(duration)
+  const elapsed = elapsedLabel(positionSecs, duration, drag)
+  const remaining = remainingLabel(positionSecs, duration, drag)
 
   return (
     <div
       {...a11y({
         role: "slider",
         "aria-label": "Seek",
-        "aria-valuetext": seekValueText(positionLabel, durationLabel),
+        "aria-valuetext": seekValueText(elapsed, formatTime(duration)),
       })}
       tabIndex={disabled ? undefined : 0}
       testId="seek-scrubber"
@@ -114,21 +115,24 @@ export function SeekBar({
       style={{
         flexGrow: 1,
         minWidth: 0,
+        width: "100%",
         ...stackStyle({ direction: "row", gap: "sm", align: "center" }),
         borderRadius: radius.md,
         ...focusBorder(focused),
       }}
     >
       <text
+        testId="seek-elapsed"
         style={{
           width: measure.seekTime,
           flexShrink: 0,
           color: color.mutedForeground,
           fontSize: type.size.micro,
           fontFamily: type.mono,
+          ...NONE,
         }}
       >
-        {positionLabel}
+        {elapsed}
       </text>
       <div
         ref={trackRef}
@@ -154,7 +158,7 @@ export function SeekBar({
         style={{
           flexGrow: 1,
           minWidth: 0,
-          height: measure.waveformHit,
+          height: PLAYER_SEEK_HIT,
           position: "relative",
           display: "flex",
           alignItems: "center",
@@ -167,7 +171,7 @@ export function SeekBar({
               position: "absolute",
               top: 0,
               left: tooltipLeft(tip, bounds?.width ?? 0, TOOLTIP_WIDTH),
-              pointerEvents: "none",
+              ...NONE,
             }}
           >
             <Tooltip testId="seek-tooltip" width={TOOLTIP_WIDTH}>
@@ -178,14 +182,14 @@ export function SeekBar({
         <div
           style={{
             width: "100%",
-            height: measure.seek,
+            height: PLAYER_SEEK_TRACK,
             borderRadius: radius.full,
             backgroundColor: color.secondary,
             display: "flex",
             flexDirection: "row",
             alignItems: "stretch",
             overflow: "hidden",
-            pointerEvents: "none",
+            ...NONE,
             position: "relative",
           }}
         >
@@ -198,9 +202,10 @@ export function SeekBar({
                 top: 0,
                 width: "100%",
                 height: "100%",
+                ...NONE,
               }}
             >
-              <FileWaveform peaks={peaks} progress={shown} height={measure.seek} />
+              <FileWaveform peaks={peaks} progress={shown} height={PLAYER_SEEK_TRACK} />
             </div>
           ) : (
             <div
@@ -212,6 +217,7 @@ export function SeekBar({
                 height: "100%",
                 display: "flex",
                 flexDirection: "row",
+                ...NONE,
               }}
             >
               <div
@@ -219,8 +225,9 @@ export function SeekBar({
                   flexGrow: shown,
                   flexShrink: 0,
                   flexBasis: 0,
-                  height: measure.seek,
+                  height: PLAYER_SEEK_TRACK,
                   backgroundColor: color.primary,
+                  ...NONE,
                 }}
               />
               <div
@@ -228,7 +235,8 @@ export function SeekBar({
                   flexGrow: 1 - shown,
                   flexShrink: 0,
                   flexBasis: 0,
-                  height: measure.seek,
+                  height: PLAYER_SEEK_TRACK,
+                  ...NONE,
                 }}
               />
             </div>
@@ -236,10 +244,11 @@ export function SeekBar({
           <div
             style={{
               width: "100%",
-              height: measure.seek,
+              height: PLAYER_SEEK_TRACK,
               display: "flex",
               flexDirection: "row",
               alignItems: "stretch",
+              ...NONE,
             }}
           >
             <div
@@ -247,16 +256,18 @@ export function SeekBar({
                 flexGrow: shown,
                 flexShrink: 0,
                 flexBasis: 0,
-                height: measure.seek,
+                height: PLAYER_SEEK_TRACK,
+                ...NONE,
               }}
             />
             <div
               testId="seek-playhead"
               style={{
                 width: 2,
-                height: measure.seek,
+                height: PLAYER_SEEK_TRACK,
                 flexShrink: 0,
                 backgroundColor: color.foreground,
+                ...NONE,
               }}
             />
             <div
@@ -264,22 +275,25 @@ export function SeekBar({
                 flexGrow: 1 - shown,
                 flexShrink: 0,
                 flexBasis: 0,
-                height: measure.seek,
+                height: PLAYER_SEEK_TRACK,
+                ...NONE,
               }}
             />
           </div>
         </div>
       </div>
       <text
+        testId="seek-remaining"
         style={{
           width: measure.seekTime,
           flexShrink: 0,
           color: color.mutedForeground,
           fontSize: type.size.micro,
           fontFamily: type.mono,
+          ...NONE,
         }}
       >
-        {durationLabel}
+        {remaining}
       </text>
     </div>
   )
