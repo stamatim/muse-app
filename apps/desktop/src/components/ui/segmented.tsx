@@ -4,7 +4,7 @@ import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { GAP, stackStyle } from "../../layout.ts"
-import { color, fill, measure, radius, stroke, type } from "../../theme.ts"
+import { color, fill, measure, radius, type } from "../../theme.ts"
 
 export function Segmented<T extends string>({
   value,
@@ -73,8 +73,6 @@ export function Segmented<T extends string>({
               paddingRight: GAP.md,
               borderRadius: radius.md,
               backgroundColor: active ? fill.input : "transparent",
-              borderWidth: active ? stroke.hairline : 0,
-              borderColor: color.border,
               display: "flex",
               alignItems: "center",
               cursor: "default",

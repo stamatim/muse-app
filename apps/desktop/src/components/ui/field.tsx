@@ -56,8 +56,6 @@ function FieldInput({
       {...a11y({ role: ariaLabel === "Search" ? "searchbox" : "textbox", "aria-label": ariaLabel })}
       value={value}
       placeholder={placeholder}
-      role={ariaLabel === "Search" ? "searchbox" : "textbox"}
-      aria-label={ariaLabel}
       onChange={(event) => onChange(event.value ?? "")}
       onFocus={onFocus}
       onBlur={onBlur}
@@ -104,7 +102,6 @@ export function TextField({
           onChange={onChange}
           onFocus={() => set(true)}
           onBlur={() => set(false)}
-          ariaLabel={label}
         />
       </FieldShell>
     </VStack>
@@ -141,7 +138,6 @@ export function SearchField({
           onChange={onChange}
           onFocus={() => set(true)}
           onBlur={() => set(false)}
-          ariaLabel="Search"
         />
       </FieldShell>
     </VStack>
