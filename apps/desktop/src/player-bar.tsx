@@ -310,6 +310,51 @@ export function PlayerBar({
   )
 }
 
+function PlayerCoverButton({
+  loaded,
+  expanded,
+  coverSrc,
+  coverLoading,
+  onToggle,
+}: {
+  loaded: boolean
+  expanded: boolean
+  coverSrc?: string | null
+  coverLoading?: boolean
+  onToggle?: () => void
+}) {
+  const [focused, setFocused] = useState(false)
+  const label = expanded ? "Hide now playing" : "Show now playing"
+  return (
+    <div
+      testId="player-cover"
+      {...a11y({ role: "button", "aria-label": label, "aria-expanded": expanded })}
+      tabIndex={loaded ? 0 : undefined}
+      onFocus={() => {
+        if (!loaded) return
+        setFocused(true)
+        setChromeFocused(true)
+      }}
+      onBlur={() => {
+        setFocused(false)
+        setChromeFocused(false)
+      }}
+      onKeyDown={(event) => {
+        if (!loaded) return
+        if (isActivateKey(event.key ?? event.keyChar ?? "")) onToggle?.()
+      }}
+      onClick={loaded ? onToggle : undefined}
+      style={{
+        cursor: "default",
+        borderRadius: radius.full,
+        ...focusBorder(focused),
+      }}
+    >
+      <CoverArt src={coverSrc} loading={coverLoading} size={measure.playerCover} radius={radius.full} />
+    </div>
+  )
+}
+
 function VolumeScrub({
   value,
   onSeek,
@@ -379,51 +424,6 @@ function VolumeScrub({
           />
         )
       })}
-    </div>
-  )
-}
-
-function PlayerCoverButton({
-  loaded,
-  expanded,
-  coverSrc,
-  coverLoading,
-  onToggle,
-}: {
-  loaded: boolean
-  expanded: boolean
-  coverSrc?: string | null
-  coverLoading?: boolean
-  onToggle?: () => void
-}) {
-  const [focused, setFocused] = useState(false)
-  const label = expanded ? "Hide now playing" : "Show now playing"
-  return (
-    <div
-      testId="player-cover"
-      {...a11y({ role: "button", "aria-label": label, "aria-expanded": expanded })}
-      tabIndex={loaded ? 0 : undefined}
-      onFocus={() => {
-        if (!loaded) return
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
-      onKeyDown={(event) => {
-        if (!loaded) return
-        if (isActivateKey(event.key ?? event.keyChar ?? "")) onToggle?.()
-      }}
-      onClick={loaded ? onToggle : undefined}
-      style={{
-        cursor: "default",
-        borderRadius: radius.full,
-        ...focusBorder(focused),
-      }}
-    >
-      <CoverArt src={coverSrc} loading={coverLoading} size={measure.playerCover} radius={radius.full} />
     </div>
   )
 }

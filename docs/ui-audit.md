@@ -194,13 +194,6 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 41. Expand now playing — the card fades in; the pill does not animate its height.
 42. `MUSE_REDUCED_MOTION=1` — press is opacity only; overlays appear without a fade.
 
-### From the AccessKit pass
-43. Tab through sidebar, inspector toggle, Sort, search, settings tabs, player (cover, prev, play/pause, next, seek, volume, shuffle, repeat, now-playing chevron). Each shows a `--ring` hairline while focused.
-44. With Play focused, Space pauses; with volume focused, ← / → change volume and VoiceOver reads the percent. Unfocused window Space still toggles play.
-45. VoiceOver: play a track — “Now playing {title}, {artist}”. Pause — “Paused …”. Change track — the status node updates.
-46. Track list: arrows move the focused row; VoiceOver names title, artist, time, and Unplayable when it applies. Row `…` is “Track actions”.
-47. Expand now playing — queue rows, Play {title}, move/remove, Clear. Settings tabs: ← / → / Home / End.
-
 ---
 
 ## Contrast (declared tokens, not painted)
@@ -217,3 +210,10 @@ Computed from `theme.ts` against `color.canvas` `#0A0A0A`:
 | White label on `#007BFF` | ~3.2:1 | Fails 4.5:1 for small text; play icon is large / graphic (3:1 UI). Left as brand; do not put 13px text on the fill |
 
 Painted contrast is **Not verified**.
+
+### From the AccessKit pass
+48. Tab through sidebar, inspector toggle, Sort, search, settings tabs, player (cover, prev, play/pause, next, seek, volume, shuffle, repeat, now-playing chevron). Each shows a `--ring` hairline while focused.
+49. With Play focused, Space pauses; with volume focused, ← / → change volume and VoiceOver reads the percent. Unfocused window Space still toggles play.
+50. VoiceOver: play a track — “Now playing {title}, {artist}”. Pause — “Paused …”. Change track — the status node updates.
+51. Track list: arrows move the focused row; VoiceOver names title, artist, time, and Unplayable when it applies. Row `…` is “Track actions”.
+52. Expand now playing — queue rows, Play {title}, move/remove, Clear. Settings tabs: ← / → / Home / End.
