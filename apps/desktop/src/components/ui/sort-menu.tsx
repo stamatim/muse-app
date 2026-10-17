@@ -113,7 +113,7 @@ export function SortMenu({
           }}
         >
           <div
-            {...a11y({ role: "menu", "aria-label": "Sort" })}
+            {...a11y({ role: "menu", "aria-label": "Sort tracks" })}
             testId="sort-menu-panel"
             style={{
               paddingTop: GAP.xs,
@@ -166,11 +166,25 @@ function SortMenuItem({
   checked: boolean
   onClick: () => void
 }) {
+  const [focused, setFocused] = useState(false)
   return (
     <div
       {...a11y({ role: "menuitemradio", "aria-label": label, "aria-selected": checked })}
       testId={`sort-${label}`}
+      tabIndex={0}
+      onFocus={() => {
+        setFocused(true)
+        setChromeFocused(true)
+      }}
+      onBlur={() => {
+        setFocused(false)
+        setChromeFocused(false)
+      }}
       onClick={onClick}
+      onKeyDown={(event) => {
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (isActivateKey(key)) onClick()
+      }}
       style={{
         height: measure.controlSm,
         minHeight: measure.controlSm,
@@ -181,6 +195,7 @@ function SortMenuItem({
         paddingRight: GAP.md,
         overflow: "hidden",
         cursor: "default",
+        ...focusBorder(focused),
         hover: { backgroundColor: color.accent },
       }}
     >

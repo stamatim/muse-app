@@ -21,17 +21,34 @@ export const ratioFromPointer = (x: number, bounds: ScrubBounds): number => {
   return Math.min(1, Math.max(0, (x - bounds.left) / bounds.width))
 }
 
-export const parsePaintedBounds = (rect: number[] | null | undefined): ScrubBounds | null => {
-  if (!rect || rect.length < 4) return null
-  const left = rect[0]
-  const width = rect[2]
-  if (left == null || width == null || !Number.isFinite(left) || !Number.isFinite(width) || width < 8) {
-    return null
+/** gpuix 0.7 returned `[x,y,width,height]`; 0.8 returns `{x,y,width,height}`. */
+export type PaintedRect = number[] | { x: number; y: number; width: number; height: number }
+
+export const asPaintedBox = (
+  rect: PaintedRect | null | undefined,
+): { x: number; y: number; width: number; height: number } | null => {
+  if (!rect) return null
+  if (Array.isArray(rect)) {
+    if (rect.length < 4) return null
+    const x = rect[0]
+    const y = rect[1]
+    const width = rect[2]
+    const height = rect[3]
+    if ([x, y, width, height].some((n) => n == null || !Number.isFinite(n))) return null
+    return { x: x as number, y: y as number, width: width as number, height: height as number }
   }
-  return { left, width }
+  const { x, y, width, height } = rect
+  if (![x, y, width, height].every((n) => Number.isFinite(n))) return null
+  return { x, y, width, height }
 }
 
-type BoundsReader = { getElementBounds?: (id: number) => number[] | null }
+export const parsePaintedBounds = (rect: PaintedRect | null | undefined): ScrubBounds | null => {
+  const box = asPaintedBox(rect)
+  if (!box || box.width < 8) return null
+  return { left: box.x, width: box.width }
+}
+
+type BoundsReader = { getElementBounds?: (id: number) => PaintedRect | null }
 
 export const paintedTrackBounds = (
   renderer: BoundsReader | null | undefined,

@@ -85,6 +85,7 @@ export function Button({
   disabled?: boolean
   grow?: boolean
   testId?: string
+  /** Accessible name. Defaults to string children. */
   label?: string
 }) {
   const look = variants[variant]
@@ -93,9 +94,10 @@ export function Button({
   const press = usePress(disabled)
   const reduced = prefersReducedMotion()
   const inset = pressInset(press.pressed, Boolean(disabled), reduced)
+  const name = label ?? (typeof children === "string" ? children : undefined)
   return (
     <div
-      {...a11y({ role: "button", "aria-label": label })}
+      {...a11y({ role: "button", "aria-label": name })}
       testId={testId}
       tabIndex={disabled ? undefined : 0}
       onFocus={() => {

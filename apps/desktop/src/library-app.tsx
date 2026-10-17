@@ -20,6 +20,7 @@ import {
   type TrackSort,
 } from "@muse/domain"
 
+import { a11y, trackRowLabel } from "./a11y.ts"
 import { actionLabel, nextActionPhase, shouldClearFeedback, type ActionPhase } from "./action-state.ts"
 import { interpretKey, seekTarget } from "./app-keys.ts"
 import { useChromeFocused } from "./chrome-focus.ts"
@@ -64,7 +65,6 @@ import {
 } from "./empty-copy.ts"
 import { coverMime, coverPickHint, isCoverFile, pickCoverFile } from "./file-picker.ts"
 import { copyText, revealPath } from "./host-actions.ts"
-import { a11y, trackRowLabel } from "./a11y.ts"
 import { Divider } from "./components/ui/divider.tsx"
 import { ListRow } from "./components/ui/list-row.tsx"
 import { SidebarRow } from "./components/ui/sidebar-row.tsx"
@@ -925,7 +925,7 @@ export function MuseApp() {
           paddingRight: GAP.md,
         }}
       >
-        <VStack gap="xs" role="navigation" label="Library" style={{ paddingLeft: GAP.sm, paddingRight: GAP.sm, paddingBottom: GAP.sm }}>
+        <VStack gap="xs" style={{ paddingLeft: GAP.sm, paddingRight: GAP.sm, paddingBottom: GAP.sm }}>
           <Txt size="title" weight="bold">
             Muse
           </Txt>
@@ -933,25 +933,27 @@ export function MuseApp() {
             Workshop before the booth · ⌘K
           </Txt>
         </VStack>
-        {VIEWS.map((entry) => (
-          <SidebarRow
-            key={entry.id}
-            icon={entry.icon}
-            label={entry.label}
-            count={entry.id === "settings" ? undefined : counts[entry.id]}
-            active={view === entry.id}
-            onClick={() => {
-              const stays = entry.id !== "settings" && selected?.room === entry.id
-              guardThen(stays ? selectedPath : null, () => {
-                setView(entry.id)
-                setListStart(0)
-                setSortOpen(false)
-                setQuery("")
-                setMenu(null)
-              })
-            }}
-          />
-        ))}
+        <VStack gap="xs" role="navigation" aria-label="Library">
+          {VIEWS.map((entry) => (
+            <SidebarRow
+              key={entry.id}
+              icon={entry.icon}
+              label={entry.label}
+              count={entry.id === "settings" ? undefined : counts[entry.id]}
+              active={view === entry.id}
+              onClick={() => {
+                const stays = entry.id !== "settings" && selected?.room === entry.id
+                guardThen(stays ? selectedPath : null, () => {
+                  setView(entry.id)
+                  setListStart(0)
+                  setSortOpen(false)
+                  setQuery("")
+                  setMenu(null)
+                })
+              }}
+            />
+          ))}
+        </VStack>
       </VStack>
       <Divider orientation="vertical" />
       <ResizeHandle label="Resize sidebar" onDragStart={(x) => beginResize("sidebar", x)} />
@@ -1359,7 +1361,7 @@ export function MuseApp() {
         <HStack
           gap="sm"
           role="status"
-          label="Status"
+          aria-label={statusAnnounce(error, statusFromToasts(toasts), status)}
           style={{
             height: measure.status,
             minHeight: measure.status,
@@ -1560,6 +1562,8 @@ function InspectorToggle({ open, onToggle }: { open: boolean; onToggle: () => vo
       name="panel"
       label={inspectorShortcutLabel(open)}
       tone={open ? "active" : "ghost"}
+      expanded={open}
+      selected={open}
       onClick={onToggle}
     />
   )

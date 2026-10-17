@@ -26,7 +26,11 @@ export function SidebarRow({
   const [focused, setFocused] = useState(false)
   return (
     <div
-      {...a11y({ role: "button", "aria-label": label, "aria-selected": active })}
+      {...a11y({
+        role: "button",
+        "aria-label": typeof count === "number" ? `${label}, ${count}` : label,
+        "aria-selected": Boolean(active),
+      })}
       tabIndex={0}
       onFocus={() => {
         setFocused(true)

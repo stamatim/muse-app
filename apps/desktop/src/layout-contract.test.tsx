@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
+import { asPaintedBox } from "./scrubber.ts"
 import { measure, radius, type } from "./theme.ts"
 
 describe("control layout contract", () => {
@@ -61,22 +62,22 @@ describe("control layout contract", () => {
     const paths = root.renderer.findByTestId("save-paths")
     expect(trigger && artist && title && save && paths).toBeTruthy()
     if (trigger) {
-      const bounds = root.renderer.getElementBounds(trigger.id)
-      expect(bounds?.[3]).toBe(32)
+      const bounds = asPaintedBox(root.renderer.getElementBounds(trigger.id))
+      expect(bounds?.height).toBe(32)
     }
     if (artist && title) {
-      const a = root.renderer.getElementBounds(artist.id)
-      const b = root.renderer.getElementBounds(title.id)
-      expect(a?.[3]).toBe(b?.[3])
-      expect(a?.[3]).toBe(32)
+      const a = asPaintedBox(root.renderer.getElementBounds(artist.id))
+      const b = asPaintedBox(root.renderer.getElementBounds(title.id))
+      expect(a?.height).toBe(b?.height)
+      expect(a?.height).toBe(32)
     }
     if (save) {
-      const bounds = root.renderer.getElementBounds(save.id)
-      if (bounds) expect(bounds[3]).toBe(36)
+      const bounds = asPaintedBox(root.renderer.getElementBounds(save.id))
+      if (bounds) expect(bounds.height).toBe(36)
     }
     if (paths) {
-      const bounds = root.renderer.getElementBounds(paths.id)
-      if (bounds) expect(bounds[3]).toBe(36)
+      const bounds = asPaintedBox(root.renderer.getElementBounds(paths.id))
+      if (bounds) expect(bounds.height).toBe(36)
     }
     root.unmount()
   })

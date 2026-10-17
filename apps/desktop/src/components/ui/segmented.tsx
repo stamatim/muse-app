@@ -1,6 +1,10 @@
-import { a11y } from "../../a11y.ts"
+import { useState } from "react"
+
+import { a11y, isActivateKey } from "../../a11y.ts"
+import { setChromeFocused } from "../../chrome-focus.ts"
+import { focusBorder } from "../../focus-style.ts"
 import { GAP, stackStyle } from "../../layout.ts"
-import { color, fill, measure, radius, stroke, type } from "../../theme.ts"
+import { color, fill, measure, radius, type } from "../../theme.ts"
 
 export function Segmented<T extends string>({
   value,
@@ -11,6 +15,13 @@ export function Segmented<T extends string>({
   options: { id: T; label: string }[]
   onChange: (id: T) => void
 }) {
+  const [focusId, setFocusId] = useState<T | null>(null)
+  const move = (from: T, delta: number) => {
+    const index = options.findIndex((option) => option.id === from)
+    if (index < 0) return
+    const next = options[(index + delta + options.length) % options.length]
+    if (next) onChange(next.id)
+  }
   return (
     <div
       {...a11y({ role: "tablist", "aria-label": "Settings" })}
@@ -32,11 +43,29 @@ export function Segmented<T extends string>({
     >
       {options.map((option) => {
         const active = option.id === value
+        const focused = focusId === option.id
         return (
           <div
             key={option.id}
             {...a11y({ role: "tab", "aria-selected": active, "aria-label": option.label })}
             testId={`tab-${option.id}`}
+            tabIndex={0}
+            onFocus={() => {
+              setFocusId(option.id)
+              setChromeFocused(true)
+            }}
+            onBlur={() => {
+              setFocusId((current) => (current === option.id ? null : current))
+              setChromeFocused(false)
+            }}
+            onKeyDown={(event) => {
+              const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+              if (isActivateKey(key)) onChange(option.id)
+              if (key === "left") move(option.id, -1)
+              if (key === "right") move(option.id, 1)
+              if (key === "home") options[0] && onChange(options[0].id)
+              if (key === "end") options.at(-1) && onChange(options.at(-1)!.id)
+            }}
             onClick={() => onChange(option.id)}
             style={{
               height: measure.button - 6,
@@ -44,11 +73,10 @@ export function Segmented<T extends string>({
               paddingRight: GAP.md,
               borderRadius: radius.md,
               backgroundColor: active ? fill.input : "transparent",
-              borderWidth: active ? stroke.hairline : 0,
-              borderColor: color.border,
               display: "flex",
               alignItems: "center",
               cursor: "default",
+              ...focusBorder(focused, active ? color.border : "transparent"),
             }}
           >
             <text

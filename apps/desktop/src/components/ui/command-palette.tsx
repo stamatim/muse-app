@@ -9,6 +9,7 @@ import {
   type PaletteCommand,
 } from "../../command-palette.ts"
 import { a11y } from "../../a11y.ts"
+import { focusBorder } from "../../focus-style.ts"
 import { GAP } from "../../layout.ts"
 import { color, measure, radius, stroke, type } from "../../theme.ts"
 import { HStack, VStack } from "./stack.tsx"
@@ -131,7 +132,13 @@ export function CommandPalette({
             }}
           />
         </HStack>
-        <VStack gap="none" grow role="listbox" label="Commands" style={{ overflow: "scroll", paddingTop: GAP.xs, paddingBottom: GAP.xs }}>
+        <VStack
+          gap="none"
+          grow
+          role="listbox"
+          aria-label="Commands"
+          style={{ overflow: "scroll", paddingTop: GAP.xs, paddingBottom: GAP.xs }}
+        >
           {visible.length === 0 ? (
             <VStack gap="none" align="center" style={{ paddingTop: GAP["2xl"], paddingBottom: GAP["2xl"] }}>
               <Txt tone="muted" size="body">
@@ -155,7 +162,8 @@ export function CommandPalette({
                     <HStack
                       key={item.id}
                       role="option"
-                      label={item.title}
+                      aria-label={item.title}
+                      aria-selected={active}
                       testId={`palette-${item.id}`}
                       gap="sm"
                       onClick={() => run(item.id)}
@@ -167,6 +175,8 @@ export function CommandPalette({
                         paddingRight: GAP.md,
                         backgroundColor: active ? color.secondary : "transparent",
                         cursor: "default",
+                        borderRadius: radius.sm,
+                        ...focusBorder(active, "transparent"),
                         hover: { backgroundColor: active ? color.secondary : color.accent },
                       }}
                     >

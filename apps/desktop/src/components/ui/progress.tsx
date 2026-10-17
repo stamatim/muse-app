@@ -17,6 +17,9 @@ export function ProgressBar({
     <div
       {...a11y({ role: "progressbar", "aria-valuetext": `${done} of ${total}` })}
       testId="job-progress"
+      role="progressbar"
+      aria-label="Job progress"
+      aria-valuetext={`${done} of ${total}`}
       style={{
         width,
         height: 3,

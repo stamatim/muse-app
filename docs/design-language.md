@@ -122,7 +122,7 @@ The design-system snapshot does not ship a space or type scale (Geist lives on t
 
 ## AccessKit
 
-Primitives spread `role` / `aria-label` from `a11y.ts` (button, slider, switch, tablist/tab, menu/menuitem, listbox/option, dialog, status, separator, tooltip, progressbar, searchbox/textbox). gpuix 0.7 host types may ignore unknown attributes; keep `testId`, `tabIndex`, and the visible `--ring` focus hairline. Do not drop those when restyling.
+Primitives spread `role` / `aria-label` from `a11y.ts` (button, slider, switch, tablist/tab, menu/menuitem, listbox/option, dialog, status, separator, tooltip, progressbar, searchbox/textbox). gpuix 0.8 exposes these to AccessKit. Keep `testId`, `tabIndex`, and the visible `--ring` focus hairline. Do not drop those when restyling.
 
 ## Gaps (gpuix cannot match the web registry)
 

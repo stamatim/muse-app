@@ -2,7 +2,7 @@ import { motion as Motion, useGpuix, type PublicInstance } from "@gpuix/react"
 import { useEffect, useRef, useState } from "react"
 import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
-import { a11y, nowPlayingAnnounce, volumeValueText } from "./a11y.ts"
+import { a11y, isActivateKey, nowPlayingAnnounce, volumeValueText } from "./a11y.ts"
 import { setChromeFocused } from "./chrome-focus.ts"
 import { BarVisualizer } from "./components/ui/bar-visualizer.tsx"
 import { Button } from "./components/ui/button.tsx"
@@ -200,7 +200,7 @@ export function PlayerBar({
       <HStack
         gap="lg"
         role="toolbar"
-        label="Player"
+        aria-label="Playback"
         style={{
           height: measure.player,
           minHeight: measure.player,
@@ -221,14 +221,19 @@ export function PlayerBar({
             minWidth: 0,
           }}
         >
-          <div testId="player-cover" onClick={loaded ? onToggleExpand : undefined} style={{ cursor: "default" }}>
-            <CoverArt src={coverSrc} loading={coverLoading} size={measure.playerCover} radius={radius.full} />
-          </div>
+          <PlayerCoverButton
+            loaded={loaded}
+            expanded={Boolean(expanded)}
+            coverSrc={coverSrc}
+            coverLoading={coverLoading}
+            onToggle={onToggleExpand}
+          />
           <div
             {...a11y({
               role: "status",
               "aria-label": nowPlayingAnnounce(title, artist, snap.playing, loaded),
             })}
+            testId="now-playing-status"
             style={{ width: measure.playerTitle, flexShrink: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}
           >
             <Txt size="body" weight="medium" truncate>
@@ -298,6 +303,7 @@ export function PlayerBar({
             label={shuffle ? "Shuffle on" : "Shuffle off"}
             size="sm"
             tone={shuffle ? "active" : "ghost"}
+            selected={Boolean(shuffle)}
             onClick={onShuffle}
           />
           <IconButton
@@ -305,6 +311,7 @@ export function PlayerBar({
             label={repeatLabel(repeat ?? "off")}
             size="sm"
             tone={repeat && repeat !== "off" ? "active" : "ghost"}
+            selected={Boolean(repeat && repeat !== "off")}
             onClick={onRepeat}
           />
           <IconButton
@@ -312,11 +319,57 @@ export function PlayerBar({
             label={expanded ? "Hide now playing" : "Show now playing"}
             size="sm"
             disabled={!loaded && !(upcoming?.length ?? 0)}
+            expanded={Boolean(expanded)}
             onClick={onToggleExpand}
           />
         </HStack>
       </HStack>
     </VStack>
+  )
+}
+
+function PlayerCoverButton({
+  loaded,
+  expanded,
+  coverSrc,
+  coverLoading,
+  onToggle,
+}: {
+  loaded: boolean
+  expanded: boolean
+  coverSrc?: string | null
+  coverLoading?: boolean
+  onToggle?: () => void
+}) {
+  const [focused, setFocused] = useState(false)
+  const label = expanded ? "Hide now playing" : "Show now playing"
+  return (
+    <div
+      testId="player-cover"
+      {...a11y({ role: "button", "aria-label": label, "aria-expanded": expanded })}
+      tabIndex={loaded ? 0 : undefined}
+      onFocus={() => {
+        if (!loaded) return
+        setFocused(true)
+        setChromeFocused(true)
+      }}
+      onBlur={() => {
+        setFocused(false)
+        setChromeFocused(false)
+      }}
+      onKeyDown={(event) => {
+        if (!loaded) return
+        if (isActivateKey(event.key ?? event.keyChar ?? "")) onToggle?.()
+      }}
+      onClick={loaded ? onToggle : undefined}
+      style={{
+        cursor: "default",
+        borderRadius: radius.full,
+        ...focusBorder(focused),
+      }}
+    >
+      <CoverArt src={coverSrc} loading={coverLoading} size={measure.playerCover} radius={radius.full} />
+    </div>
   )
 }
 
@@ -333,10 +386,7 @@ function VolumeScrub({
 
   const applyX = (x: number | undefined) => {
     if (x == null) return
-    const bounds = paintedTrackBounds(
-      renderer as { getElementBounds?: (id: number) => number[] | null },
-      trackRef.current?.id,
-    )
+    const bounds = paintedTrackBounds(renderer, trackRef.current?.id)
     if (!bounds) return
     onSeek(ratioFromPointer(x, bounds))
   }

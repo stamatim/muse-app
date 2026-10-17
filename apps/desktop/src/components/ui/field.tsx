@@ -98,10 +98,10 @@ export function TextField({
         <FieldInput
           value={value}
           placeholder={placeholder}
+          ariaLabel={label}
           onChange={onChange}
           onFocus={() => set(true)}
           onBlur={() => set(false)}
-          ariaLabel={label}
         />
       </FieldShell>
     </VStack>
@@ -134,10 +134,10 @@ export function SearchField({
         <FieldInput
           value={value}
           placeholder={placeholder}
+          ariaLabel="Search"
           onChange={onChange}
           onFocus={() => set(true)}
           onBlur={() => set(false)}
-          ariaLabel="Search"
         />
       </FieldShell>
     </VStack>

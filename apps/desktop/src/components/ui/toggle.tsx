@@ -21,7 +21,7 @@ export function Toggle({
   const [focused, setFocused] = useState(false)
   return (
     <div
-      {...a11y({ role: "switch", "aria-label": label })}
+      {...a11y({ role: "switch", "aria-label": label, "aria-selected": on })}
       tabIndex={disabled ? undefined : 0}
       testId={label}
       onFocus={() => {

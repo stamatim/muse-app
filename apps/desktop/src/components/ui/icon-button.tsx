@@ -27,13 +27,18 @@ export function IconButton({
   size = "md",
   tone = "ghost",
   disabled,
+  expanded,
+  selected,
 }: {
   name: IconName
+  /** Accessible name. Also the automation testId. */
   label: string
   onClick?: () => void
   size?: IconButtonSize
   tone?: IconButtonTone
   disabled?: boolean
+  expanded?: boolean
+  selected?: boolean
 }) {
   const box = boxes[size]
   const filled = tone === "primary" || tone === "accent"
@@ -52,7 +57,12 @@ export function IconButton({
   const painted = innerSize(box.box, inset)
   return (
     <div
-      {...a11y({ role: "button", "aria-label": label })}
+      {...a11y({
+        role: "button",
+        "aria-label": label,
+        "aria-expanded": expanded,
+        "aria-selected": selected,
+      })}
       testId={label}
       tabIndex={disabled ? undefined : 0}
       onFocus={() => {

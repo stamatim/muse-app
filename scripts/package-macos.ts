@@ -77,7 +77,7 @@ const locateNatives = async (arch: ResolvedPackage["arch"]): Promise<LocatedNati
     return locatePackagedNatives(repoRoot, arch)
   } catch (cause) {
     if (process.platform !== "darwin" || !(cause instanceof PackageError)) throw cause
-    const pkg = `${gpuixDarwinPackage(arch)}@0.7.0`
+    const pkg = `${gpuixDarwinPackage(arch)}@0.8.0`
     console.error(`${cause.message}\nInstalling ${pkg} into this checkout.`)
     await run(["bun", "install", pkg])
     return locatePackagedNatives(repoRoot, arch)

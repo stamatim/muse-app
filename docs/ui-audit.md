@@ -4,7 +4,7 @@ Whole-app review against the skills on `main` (`431706f`) and the product direct
 
 **Base.** PR #16 and PR #17 are merged. This work branches from current `main`.
 
-**Stack.** gpuix React on gpui. No DOM, no CSS, no AccessKit tree on the React side. `StyleDesc` supports `hover` / `active`, `tabIndex`, `onFocus` / `onBlur`, `onMouseDownOutside`, and `onAuxClick`. It does not support `transform`, `font-variant-numeric`, or `:focus-visible`.
+**Stack.** gpuix React on gpui. No DOM, no CSS. gpuix 0.8 exposes AccessKit through `role` and `aria-*` (`aria-label`, `aria-description`, `aria-expanded`, `aria-selected`, `aria-valuetext`, `aria-level`). `StyleDesc` supports `hover` / `active`, `tabIndex`, `onFocus` / `onBlur`, `onMouseDownOutside`, and `onAuxClick`. It does not support `transform`, `font-variant-numeric`, or `:focus-visible`. Focus rings are a hairline `--ring` border (`color.ring`).
 
 **Convention docs found.** `docs/requirements/*`, ADRs, `theme.ts` tokens. No CONTRIBUTING / Storybook.
 
@@ -39,7 +39,7 @@ Read every `SKILL.md` under `.agents/skills/` (none under `.cursor/skills/`):
 | Circular playhead / waveform seek | Owner video + later PRs; Kit Slider if it fits | Solid bar already on main; Kit Slider not added (existing gpuix React app) |
 | Press scale `0.96` (`better-ui`) | gpuix has no `transform` | Keep opacity press (`motion.activeOpacity`) |
 | `font-variant-numeric: tabular-nums` | gpuix has no OpenType feature API | Mono face on times and counts |
-| Native `<button>` / ARIA | gpuix host has no button role | `testId` / `label`, `tabIndex`, visible focus, keyboard path |
+| Native `<button>` / ARIA | gpuix 0.8 AccessKit roles | `role` + `aria-label` / selected / expanded / valuetext on chrome; `testId` stays for tests |
 | Kit `DropdownMenu` / rem helpers | Scoped fix in an existing gpuix app; Muse already owns `space` / `measure` | Do not add `gpui_kit`; do not migrate px tokens to rem in this PR |
 | `apple-design` / `emil-design-eng` “only say I’m ready” | User asked to audit and implement | Follow the user task and `better-interface` |
 | Undo instead of confirm (`apple-design` Agency, `better-writing`) | FR-309 / ADR-0011: confirm before Trash | Confirm Trash (required), then Undo toast to restore |
@@ -127,7 +127,7 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 | Inbox URL validation | **Done** | Download stays disabled until `http(s)://…`. |
 | Job cancel | **Done** | AbortSignal through Identify, Rebuild, and Download (kills yt-dlp). Cancel in the status strip. Aborted jobs toast `Identify cancelled · n/m` and do not swap a failed rebuild. |
 | Near-miss review UI | **Done** | Persist pending pairs in `.muse/near-misses.yaml`. Inbox card: candidate pair, similarity, reason. Same work (keeper rules), Keep both, Dismiss. Reviewed pairs do not re-flag. |
-| AccessKit / real roles | **Plan only** | gpuix React still has no tree. Keep `label` / `tabIndex` / visible focus / status announce. Host work: expose AccessKit roles for button, menu, dialog, and status. Until then VoiceOver will not read Muse. |
+| AccessKit / real roles | **Done** | Desktop on `@gpuix/react` / `@gpuix/native` 0.8.0. Play/pause, next/prev, scrubber, volume, track rows, queue, inspector, settings, tabs, menus, palette, and status expose roles, names, and values. Focused chrome keeps Space/arrows. A `role="status"` node announces now-playing. |
 | Virtualize + rem zoom | **Deferred** | apple-design / GPUI Kit prefer rem. better-ui says keep project tokens. User asked to leave rem zoom deferred; px `space` / `measure` stay. |
 | Layout primitives | **Done** | `Container` / `Stack` / `Spacer` drive page, pane, section, compact, and chrome padding. Gap tokens `xs`–`2xl` map to the 4px `space` scale. See `docs/layout.md`. |
 | Play queue | **Done** | Pure `play-queue.ts` model. Play Next / Add to Queue in row `…`, right-click, bulk bar, and ⌘K. Previous/Next follow list order (sort/search). Shuffle + repeat (off/all/one) on the player. Queue lives in the expanded now-playing card: Now playing + Next up, move up/down, remove, Clear. Auto-advance on natural end (engine has no preload, so the next file loads immediately). Persist in `settings.json`. Missing/unplayable paths are pruned and skipped. |
@@ -215,3 +215,10 @@ Computed from `theme.ts` against `color.canvas` `#0A0A0A`:
 | White label on `#007BFF` | ~3.2:1 | Fails 4.5:1 for small text; play icon is large / graphic (3:1 UI). Left as brand; do not put 13px text on the fill |
 
 Painted contrast is **Not verified**.
+
+### From the AccessKit pass
+48. Tab through sidebar, inspector toggle, Sort, search, settings tabs, player (cover, prev, play/pause, next, seek, volume, shuffle, repeat, now-playing chevron). Each shows a `--ring` hairline while focused.
+49. With Play focused, Space pauses; with volume focused, ← / → change volume and VoiceOver reads the percent. Unfocused window Space still toggles play.
+50. VoiceOver: play a track — “Now playing {title}, {artist}”. Pause — “Paused …”. Change track — the status node updates.
+51. Track list: arrows move the focused row; VoiceOver names title, artist, time, and Unplayable when it applies. Row `…` is “Track actions”.
+52. Expand now playing — queue rows, Play {title}, move/remove, Clear. Settings tabs: ← / → / Home / End.

@@ -48,7 +48,7 @@ export function SeekBar({
   const [focused, setFocused] = useState(false)
 
   const readBounds = () =>
-    paintedTrackBounds(renderer as { getElementBounds?: (id: number) => number[] | null }, trackRef.current?.id)
+    paintedTrackBounds(renderer, trackRef.current?.id)
 
   const ratioAt = (x: number | undefined): number | null => {
     if (x == null || !Number.isFinite(x)) return null

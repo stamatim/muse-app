@@ -1,4 +1,4 @@
-/** AccessKit props for gpuix. A node is announced only with a role (and an id, which gpuix always sets). */
+/** AccessKit props for gpuix 0.8+. A node is announced only with a role (and an id, which gpuix always sets). */
 
 export type A11yRole =
   | "button"

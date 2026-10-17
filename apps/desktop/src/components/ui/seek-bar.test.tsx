@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { color, measure } from "../../theme.ts"
-import { ratioFromPointer } from "../../scrubber.ts"
+import { asPaintedBox, ratioFromPointer } from "../../scrubber.ts"
 import { SeekBar } from "./seek-bar.tsx"
 
 const flushReact = async () => {
@@ -56,9 +56,9 @@ describe("seek bar painted bounds", () => {
       root.renderer.flush()
       const track = root.renderer.findByTestId("seek-track")
       expect(track).toBeTruthy()
-      const box = track ? root.renderer.getElementBounds(track.id) : null
-      expect(box && box[2] > 80).toBe(true)
-      return { root, seeks, move, up, box: { left: box![0], width: box![2] }, y: box![1] + box![3] / 2 }
+      const box = track ? asPaintedBox(root.renderer.getElementBounds(track.id)) : null
+      expect(box && box.width > 80).toBe(true)
+      return { root, seeks, move, up, box: { left: box!.x, width: box!.width }, y: box!.y + box!.height / 2 }
     }
 
     const a = measureLayout(true, false)
@@ -116,9 +116,9 @@ describe("seek bar painted bounds", () => {
     root.renderer.flush()
     const track = root.renderer.findByTestId("seek-track")
     if (track) {
-      const box = root.renderer.getElementBounds(track.id)
+      const box = asPaintedBox(root.renderer.getElementBounds(track.id))
       if (box) {
-        root.renderer.nativeSimulateMouseMove(box[0] + box[2] * 0.4, box[1] + box[3] / 2)
+        root.renderer.nativeSimulateMouseMove(box.x + box.width * 0.4, box.y + box.height / 2)
         root.renderer.dispatchNativeEvents()
         await flushReact()
         root.renderer.flush()

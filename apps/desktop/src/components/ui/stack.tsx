@@ -1,7 +1,7 @@
 import type { StyleDesc } from "@gpuix/react"
 import { Children, type ReactNode } from "react"
 
-import { a11y, type A11yRole } from "../../a11y.ts"
+import { a11y, type A11yProps } from "../../a11y.ts"
 import {
   stackStyle,
   type AlignToken,
@@ -25,8 +25,8 @@ export function Stack({
   onClick,
   onMouseEnter,
   onMouseLeave,
-  role,
   label,
+  ...a11yProps
 }: {
   children?: ReactNode
   direction?: StackDirection
@@ -41,13 +41,13 @@ export function Stack({
   onClick?: () => void
   onMouseEnter?: () => void
   onMouseLeave?: () => void
-  role?: A11yRole
+  /** Convenience alias for `aria-label`. */
   label?: string
-}) {
+} & A11yProps) {
   const items = divider ? withDividers(children, direction) : children
   return (
     <div
-      {...a11y({ role, "aria-label": label })}
+      {...a11y({ ...a11yProps, "aria-label": a11yProps["aria-label"] ?? label })}
       testId={testId}
       onClick={onClick}
       onMouseEnter={onMouseEnter}
