@@ -1,6 +1,5 @@
-import { useState } from "react"
 
-import { setChromeFocused } from "../../chrome-focus.ts"
+import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import type { IconName } from "../../icons.ts"
 import { GAP, stackStyle } from "../../layout.ts"
@@ -22,18 +21,12 @@ export function SidebarRow({
   active?: boolean
   onClick?: () => void
 }) {
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
   return (
     <div
       tabIndex={0}
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onKeyDown={(event) => {
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
         if (key === "enter") onClick?.()
@@ -41,9 +34,9 @@ export function SidebarRow({
       onClick={onClick}
       style={{
         ...stackStyle({ direction: "row", gap: "sm", align: "center" }),
-        height: measure.icon,
-        minHeight: measure.icon,
-        maxHeight: measure.icon,
+        height: measure.controlSm,
+        minHeight: measure.controlSm,
+        maxHeight: measure.controlSm,
         flexShrink: 0,
         paddingLeft: GAP.md,
         paddingRight: GAP.md,
@@ -51,7 +44,7 @@ export function SidebarRow({
         overflow: "hidden",
         backgroundColor: active ? color.overlayStrong : "transparent",
         cursor: "default",
-        ...focusBorder(focused, "transparent"),
+        ...focusBorder(chrome.ring),
         hover: { backgroundColor: active ? color.overlayStrong : color.overlay },
         active: { backgroundColor: color.overlayStrong },
       }}

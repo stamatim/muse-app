@@ -1,7 +1,7 @@
 import { motion as Motion } from "@gpuix/react"
 import { useState, type ReactNode } from "react"
 
-import { setChromeFocused } from "../../chrome-focus.ts"
+import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { GAP } from "../../layout.ts"
 import { innerSize, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "../../press-paint.ts"
@@ -68,22 +68,18 @@ export function Button({
 }) {
   const look = variants[variant]
   const box = sizes[size]
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
   const press = usePress(disabled)
+  /** Tracked on the outer hit box: the painted layer opts out of hits, so it cannot hover itself. */
+  const [hovered, setHovered] = useState(false)
   const reduced = prefersReducedMotion()
   const inset = pressInset(press.pressed, Boolean(disabled), reduced)
   return (
     <div
       testId={testId}
       tabIndex={disabled ? undefined : 0}
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onKeyDown={(event) => {
         if (disabled) return
         press.onKeyDown(event)
@@ -93,7 +89,11 @@ export function Button({
       onKeyUp={press.onKeyUp}
       onMouseDown={disabled ? undefined : press.onMouseDown}
       onMouseUp={press.onMouseUp}
-      onMouseLeave={press.onMouseLeave}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => {
+        setHovered(false)
+        press.onMouseLeave()
+      }}
       onClick={disabled ? undefined : onClick}
       style={{
         display: "flex",
@@ -107,7 +107,7 @@ export function Button({
         flexGrow: grow ? 1 : 0,
         minWidth: grow ? 0 : undefined,
         cursor: "default",
-        ...focusBorder(focused),
+        ...focusBorder(chrome.ring, "transparent", radius.md + stroke.hairline),
       }}
     >
       <Motion.div
@@ -126,15 +126,15 @@ export function Button({
           paddingLeft: box.paddingX,
           paddingRight: box.paddingX,
           borderRadius: radius.md,
-          backgroundColor: look.backgroundColor,
+          backgroundColor:
+            hovered && !disabled && (variant === "ghost" || variant === "destructive")
+              ? color.overlay
+              : look.backgroundColor,
           borderWidth: look.borderWidth,
           borderColor: look.borderColor,
           overflow: "hidden",
-          hover: disabled
-            ? undefined
-            : {
-                backgroundColor: variant === "ghost" || variant === "destructive" ? color.overlay : look.backgroundColor,
-              },
+          // A painted child blocks hits to its clickable parent in gpuix. The outer div owns the click.
+          pointerEvents: "none",
         }}
       >
         <text
@@ -142,7 +142,8 @@ export function Button({
             color: look.color,
             fontSize: box.fontSize,
             fontFamily: type.family,
-            fontWeight: type.weight.semibold,
+            // ElevenLabs UI buttons are `font-medium`; semibold read as shouting at this size.
+            fontWeight: type.weight.medium,
             whiteSpace: "nowrap",
             lineHeight: innerSize(box.height, inset),
           }}

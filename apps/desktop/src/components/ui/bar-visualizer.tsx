@@ -1,4 +1,5 @@
 import { visHeights, visMode, VIS_BARS, type VisMode } from "../../bar-visualizer.ts"
+import { prefersReducedMotion } from "../../press-paint.ts"
 import { color, radius, visColor } from "../../theme.ts"
 
 export function BarVisualizer({
@@ -22,7 +23,7 @@ export function BarVisualizer({
   bars?: number
   testId?: string
 }) {
-  const mode: VisMode = visMode({ loaded, playing, buffering })
+  const mode: VisMode = visMode({ loaded, playing, buffering, reduced: prefersReducedMotion() })
   const heights = visHeights(spectrum, mode, nowMs, bars)
   const gap = 2
   const barW = Math.max(2, Math.floor((width - gap * (bars - 1)) / bars))

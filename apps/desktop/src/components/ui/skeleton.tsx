@@ -20,6 +20,7 @@ export function Skeleton({
         borderRadius: corner,
         backgroundColor: color.overlay,
         flexShrink: 0,
+        pointerEvents: "none",
       }}
     />
   )

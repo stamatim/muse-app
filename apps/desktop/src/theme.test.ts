@@ -52,7 +52,7 @@ describe("design tokens", () => {
     expect(type.size.heading).toBe(20)
     expect(radius.md).toBe(8)
     expect(radius.lg).toBe(12)
-    expect(measure.control).toBe(40)
+    expect(measure.control).toBe(36)
     expect(measure.controlSm).toBe(32)
     expect(measure.icon).toBe(36)
     expect(type.size.bodyLg).toBe(14)
@@ -71,6 +71,41 @@ describe("design tokens", () => {
     expect(visColor(0)).toMatch(HEX)
     expect(visColor(1)).toMatch(HEX)
     expect(visColor(1).toUpperCase()).toBe(ACCENT)
+  })
+
+  test("text and control-edge pairs meet WCAG contrast on the surfaces they paint on", () => {
+    const rgb = (hex: string) => [1, 3, 5, 7].map((i) => (i < hex.length ? Number.parseInt(hex.slice(i, i + 2), 16) : 255))
+    /** Composite an alpha token onto an opaque surface. */
+    const over = (fg: string, bg: string) => {
+      const [fr, fg2, fb, fa] = rgb(fg)
+      const [br, bg2, bb] = rgb(bg)
+      const a = fa! / 255
+      return [fr!, fg2!, fb!].map((value, i) => Math.round(value * a + [br!, bg2!, bb!][i]! * (1 - a)))
+    }
+    const lum = (channels: number[]) => {
+      const [r, g, b] = channels.map((value) => {
+        const c = value / 255
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+    }
+    const ratio = (a: number[], b: number[]) => {
+      const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x)
+      return (hi! + 0.05) / (lo! + 0.05)
+    }
+    const surfaces = {
+      canvas: rgb(color.canvas),
+      sidebar: rgb(color.sidebar),
+      raised: rgb(color.raised),
+      selectedRow: over(color.rowSelected, color.canvas),
+      focusedRow: over(color.overlayStrong, color.canvas),
+    }
+    for (const surface of Object.values(surfaces)) {
+      expect(ratio(rgb(color.tertiary), surface)).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(ratio(over(color.borderInput, color.raised), surfaces.raised)).toBeGreaterThanOrEqual(3)
+    expect(ratio(over(color.activeFill, color.raised), surfaces.raised)).toBeGreaterThanOrEqual(3)
+    expect(ratio(rgb(color.text), over(color.activeFill, color.raised))).toBeGreaterThanOrEqual(4.5)
   })
 
   test("desktop UI files do not hard-code hex colors", async () => {

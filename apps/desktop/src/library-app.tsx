@@ -1,3 +1,4 @@
+import { useWindowSize } from "@gpuix/react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { writeCover } from "@muse/identity"
 import {
@@ -22,12 +23,13 @@ import {
 
 import { actionLabel, nextActionPhase, shouldClearFeedback, type ActionPhase } from "./action-state.ts"
 import { interpretKey, seekTarget } from "./app-keys.ts"
-import { useChromeFocused } from "./chrome-focus.ts"
+import { isNavigationKey, setFocusModality, useChromeFocused, useKeyboardModality } from "./chrome-focus.ts"
 import { buildPaletteCommands } from "./command-palette.ts"
 import { Button } from "./components/ui/button.tsx"
 import { CommandPalette } from "./components/ui/command-palette.tsx"
 import { CoverArt } from "./components/ui/cover-art.tsx"
 import { EmptyState } from "./components/ui/empty-state.tsx"
+import { Icon } from "./components/ui/icon.tsx"
 import { SearchField, TextField } from "./components/ui/field.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
 import { ActionMenu } from "./components/ui/menu.tsx"
@@ -37,8 +39,7 @@ import { QualityBadge } from "./components/ui/quality-badge.tsx"
 import { ResizeHandle } from "./components/ui/resize-handle.tsx"
 import { SectionCard } from "./components/ui/section-card.tsx"
 import { Segmented } from "./components/ui/segmented.tsx"
-import { SelectionBar } from "./components/ui/selection-bar.tsx"
-import { ShimmerText } from "./components/ui/shimmer-text.tsx"
+import { SELECTION_BAR_FULL_MIN, SelectionBar } from "./components/ui/selection-bar.tsx"
 import { SortMenu } from "./components/ui/sort-menu.tsx"
 import { Toaster } from "./components/ui/toaster.tsx"
 import { covers } from "./cover-cache.ts"
@@ -89,6 +90,9 @@ import {
 } from "./toast-queue.ts"
 import {
   actionsForTracks,
+  bulkFailureDetail,
+  bulkTrashDetail,
+  bulkTrashTitle,
   ingestUrlLooksValid,
   summarizeBulk,
   type TrackActionId,
@@ -125,16 +129,25 @@ import {
   type PlayQueue,
   type QueueStep,
 } from "./play-queue.ts"
-import { PlayerBar } from "./player-bar.tsx"
+import { PLAYER_COMPACT_MIN, PLAYER_FULL_MIN, PlayerBar } from "./player-bar.tsx"
 import { player, retargetPlayback, stopIfPlaying, togglePlayback, tryPlayPath } from "./player-runtime.ts"
 import { formatProgress, inboxRefreshNote, INBOX_REFRESH_MS, nextStatusAfterRefresh } from "./job-status.ts"
 import { loadAppSettings, MuseSession, openSession, saveAppSettings } from "./runtime.ts"
 import { Container } from "./components/ui/container.tsx"
 import { HStack, VStack } from "./components/ui/stack.tsx"
-import { GAP, stackStyle } from "./layout.ts"
+import { EDGE_INSET, GAP, stackStyle } from "./layout.ts"
 import { color, measure, radius, space, stroke, TITLEBAR_CLEARANCE } from "./theme.ts"
 
 type View = Room | "settings"
+
+/** Right inset after a row's "…" slot, so its glyph sits near the pane's right spine. */
+const ROW_TRAIL = GAP.md - stroke.hairline
+/** Extra air between the right-aligned Time column and the left-aligned Quality column. */
+const QUALITY_GUTTER = GAP.md
+
+type PendingUndo =
+  | { kind: "trash"; items: { original: string; trashed: string }[] }
+  | { kind: "relocate"; items: { path: string; room: Room }[] }
 
 const VIEWS: { id: View; label: string; icon: "inbox" | "collection" | "dj" | "cold" | "settings" }[] = [
   { id: "inbox", label: "Inbox", icon: "inbox" },
@@ -167,6 +180,8 @@ export function MuseApp() {
   const selectedPath = selection.anchor
   const [typing, setTyping] = useState(0)
   const chromeFocused = useChromeFocused()
+  /** Focus rings paint only after keyboard navigation, never after a click. */
+  const keyboardNav = useKeyboardModality()
   const markTyping = (focused: boolean) => setTyping((count) => Math.max(0, count + (focused ? 1 : -1)))
   const [tags, setTags] = useState(emptyTags)
   const [fields, setFields] = useState<Record<string, string>>({})
@@ -189,10 +204,18 @@ export function MuseApp() {
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const [sidebarWidth, setSidebarWidth] = useState<number>(measure.sidebar)
   const [inspectorWidth, setInspectorWidth] = useState<number>(measure.inspector)
+  const { width: windowWidth, height: windowHeight } = useWindowSize()
+  /** The first read can land before the window has a size; do not clamp to a phantom 0px window. */
+  const sized = windowWidth > 0
+  /** The sidebar may never squeeze the player below its compact toolbar. */
+  const sidebarMax = sized
+    ? Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, windowWidth - stroke.hairline - PLAYER_COMPACT_MIN))
+    : SIDEBAR_MAX
+  const sidebarShown = Math.min(sidebarWidth, sidebarMax)
+  const mainWidth = sized ? windowWidth - sidebarShown - stroke.hairline : Number.POSITIVE_INFINITY
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false)
   const [downloadPhase, setDownloadPhase] = useState<ActionPhase>("idle")
-  const [clock, setClock] = useState(0)
   const [resizing, setResizing] = useState(false)
   const [sortOpen, setSortOpen] = useState(false)
   const [trashAsk, setTrashAsk] = useState<PendingTrash | null>(null)
@@ -201,8 +224,15 @@ export function MuseApp() {
   const [menu, setMenu] = useState<{ path: string; x: number; y: number } | null>(null)
   const [coverHint, setCoverHint] = useState<string | null>(null)
   const afterDirty = useRef<(() => void) | null>(null)
-  const undoRestore = useRef<{ original: string; trashed: string }[] | null>(null)
-  const undoRelocate = useRef<{ path: string; room: Room }[] | null>(null)
+  /** Undo payloads keyed by their toast action id, so each Undo reverts its own move. */
+  const undos = useRef(new Map<string, PendingUndo>())
+  const undoSeq = useRef(0)
+  const stashUndo = (undo: PendingUndo) => {
+    undoSeq.current += 1
+    const id = `undo-${undoSeq.current}`
+    undos.current.set(id, undo)
+    return id
+  }
   const abortRef = useRef<AbortController | null>(null)
   const progressRef = useRef<{ done: number; total: number }>({ done: 0, total: 0 })
   const [reviews, setReviews] = useState<NearMissRecord[]>([])
@@ -223,12 +253,6 @@ export function MuseApp() {
     const id = setInterval(() => setToasts((queue) => expireToasts(queue)), 250)
     return () => clearInterval(id)
   }, [])
-
-  useEffect(() => {
-    if (!busy && downloadPhase === "idle") return
-    const id = setInterval(() => setClock(Date.now()), 80)
-    return () => clearInterval(id)
-  }, [busy, downloadPhase])
 
   useEffect(() => {
     if (downloadPhase !== "success" && downloadPhase !== "error") return
@@ -384,7 +408,10 @@ export function MuseApp() {
         setStatus(note)
         setTick((value) => value + 1)
       } else {
-        setError(recoverStatus(cause instanceof Error ? cause.message : String(cause)))
+        const message = recoverStatus(cause instanceof Error ? cause.message : String(cause))
+        setError(message)
+        // The status strip is one truncating line; the toast wraps, so the recovery step is always readable.
+        notify({ kind: "error", title: `${label} failed`, detail: message })
         setStatus("Ready")
       }
     } finally {
@@ -398,14 +425,14 @@ export function MuseApp() {
     paths: string[],
     each: (path: string) => Promise<string | void>,
     verb: string,
-    undo?: { kind: "relocate"; room: Room } | { kind: "trash" },
+    undoable?: boolean,
   ) => {
     if (!session) return
     await act(label, async () => {
       let ok = 0
       let fail = 0
+      let firstFailure: string | undefined
       const relocated: { path: string; room: Room }[] = []
-      const trashed: { original: string; trashed: string }[] = []
       for (const path of paths) {
         const track = session.cache.byPath(path)
         const previousRoom = track?.room
@@ -415,24 +442,20 @@ export function MuseApp() {
           if (typeof dest === "string") {
             retargetPlayback(path, dest)
             setQueue((current) => retargetQueue(current, path, dest))
-            if (undo?.kind === "relocate" && previousRoom) relocated.push({ path: dest, room: previousRoom })
+            if (undoable && previousRoom) relocated.push({ path: dest, room: previousRoom })
           }
-        } catch {
+        } catch (cause) {
           fail += 1
+          firstFailure ??= bulkFailureDetail(track ?? null, path, cause)
         }
       }
-      if (undo?.kind === "relocate") undoRelocate.current = relocated
-      if (undo?.kind === "trash") undoRestore.current = trashed
       const title = summarizeBulk(verb, ok, fail)
       notify({
-        kind: fail && !ok ? "error" : "success",
+        // Any failure is an error toast: it stays, and it names the track and the way back.
+        kind: fail ? "error" : "success",
         title,
-        action:
-          undo?.kind === "relocate" && relocated.length
-            ? { label: "Undo", id: "undo-relocate" }
-            : undo?.kind === "trash" && trashed.length
-              ? { label: "Undo", id: "undo-trash" }
-              : undefined,
+        detail: firstFailure,
+        action: relocated.length ? { label: "Undo", id: stashUndo({ kind: "relocate", items: relocated }) } : undefined,
       })
       return title
     })
@@ -495,7 +518,7 @@ export function MuseApp() {
     resizeDrag.current = {
       kind,
       startX: x,
-      startW: kind === "sidebar" ? sidebarWidthRef.current : inspectorWidthRef.current,
+      startW: kind === "sidebar" ? Math.min(sidebarWidthRef.current, sidebarMax) : inspectorWidthRef.current,
     }
     setResizing(true)
   }
@@ -507,7 +530,7 @@ export function MuseApp() {
       drag.startW,
       x - drag.startX,
       drag.kind === "sidebar" ? SIDEBAR_MIN : INSPECTOR_MIN,
-      drag.kind === "sidebar" ? SIDEBAR_MAX : INSPECTOR_MAX,
+      drag.kind === "sidebar" ? sidebarMax : INSPECTOR_MAX,
       drag.kind === "inspector",
     )
     if (drag.kind === "sidebar") setSidebarWidth(next)
@@ -519,6 +542,23 @@ export function MuseApp() {
     resizeDrag.current = null
     setResizing(false)
     persistWidths(sidebarWidthRef.current, inspectorWidthRef.current)
+  }
+
+  /** Keyboard resize: one discrete step, persisted at once like a drag's mouse-up. */
+  const stepResize = (kind: "sidebar" | "inspector", deltaX: number) => {
+    const sidebar = kind === "sidebar" ? applyResize(Math.min(sidebarWidthRef.current, sidebarMax), deltaX, SIDEBAR_MIN, sidebarMax) : sidebarWidthRef.current
+    const inspector =
+      kind === "inspector" ? applyResize(inspectorWidthRef.current, deltaX, INSPECTOR_MIN, INSPECTOR_MAX, true) : inspectorWidthRef.current
+    setSidebarWidth(sidebar)
+    setInspectorWidth(inspector)
+    persistWidths(sidebar, inspector)
+  }
+
+  /** A release outside the window never reaches us; the first move with no button held ends the drag there. */
+  const dragScrub = (x: number, pressedButton: number | undefined) => {
+    if (!scrubMove.current) return
+    if (pressedButton == null) scrubEnd.current?.()
+    else scrubMove.current(x)
   }
 
   const coverFor = (path: string | null | undefined) => {
@@ -614,6 +654,7 @@ export function MuseApp() {
     await act("Moving to Trash", async () => {
       let ok = 0
       let fail = 0
+      let firstFailure: string | undefined
       const restored: { original: string; trashed: string }[] = []
       let nextQueue = queue
       for (const path of paths) {
@@ -624,19 +665,20 @@ export function MuseApp() {
           nextQueue = dropQueuePath(nextQueue, path)
           restored.push({ original: path, trashed: result.trashedPath })
           ok += 1
-        } catch {
+        } catch (cause) {
           fail += 1
+          firstFailure ??= bulkFailureDetail(session.cache.byPath(path) ?? null, path, cause)
         }
       }
       if (lostCurrent) applyStep(advanceQueue(nextQueue, isPlayable))
       else setQueue(nextQueue)
-      undoRestore.current = restored
       applySelection(emptySelection())
       const title = summarizeBulk("Moved to Trash", ok, fail)
       notify({
-        kind: fail && !ok ? "error" : "success",
+        kind: fail ? "error" : "success",
         title,
-        action: restored.length ? { label: "Undo", id: "undo-trash" } : undefined,
+        detail: firstFailure,
+        action: restored.length ? { label: "Undo", id: stashUndo({ kind: "trash", items: restored }) } : undefined,
       })
       return title
     })
@@ -694,38 +736,36 @@ export function MuseApp() {
     }
     if (id === "dj-on") {
       const eligible = tracks.filter((track) => track.processed && track.room !== "dj").map((track) => track.path)
-      await runOnPaths("Moving DJ library", eligible, (path) => session.setDjLibrary(path, true), "Added to DJ", {
-        kind: "relocate",
-        room: "collection",
-      })
+      await runOnPaths("Moving DJ library", eligible, (path) => session.setDjLibrary(path, true), "Added to DJ", true)
       return
     }
     if (id === "dj-off") {
       const eligible = tracks.filter((track) => track.room === "dj").map((track) => track.path)
-      await runOnPaths("Moving DJ library", eligible, (path) => session.setDjLibrary(path, false), "Removed from DJ", {
-        kind: "relocate",
-        room: "dj",
-      })
+      await runOnPaths("Moving DJ library", eligible, (path) => session.setDjLibrary(path, false), "Removed from DJ", true)
       return
     }
     if (id === "cold") {
       const eligible = tracks.filter((track) => track.room !== "cold").map((track) => track.path)
-      await runOnPaths("Moving to cold storage", eligible, (path) => session.moveToCold(path), "Moved to cold storage", {
-        kind: "relocate",
-        room: "inbox",
-      })
+      await runOnPaths("Moving to cold storage", eligible, (path) => session.moveToCold(path), "Moved to cold storage", true)
       return
     }
     if (id === "trash") {
-      setTrashAsk(requestTrashConfirmMany(paths))
+      // The confirm lives in the inspector on the anchor track. Anchor it there and
+      // make sure it is on screen, or a Trash from the menu, bar, or ⌘K looks dead.
+      const anchor = selectedPath && paths.includes(selectedPath) ? selectedPath : paths[0]
+      if (!anchor) return
+      setTrashAsk({ ...requestTrashConfirmMany(paths), path: anchor })
+      if (!inspectorOpen) setInspector(true)
     }
   }
 
   const undoToast = async (toast: Toast) => {
-    if (!session) return
-    if (toast.action?.id === "undo-trash" && undoRestore.current) {
-      const items = undoRestore.current
-      undoRestore.current = null
+    if (!session || !toast.action) return
+    const undo = undos.current.get(toast.action.id)
+    if (!undo) return
+    undos.current.delete(toast.action.id)
+    if (undo.kind === "trash") {
+      const items = undo.items
       await act("Restoring", async () => {
         for (const item of items) {
           const restored = await session.restoreFromTrash(item.original, item.trashed)
@@ -735,20 +775,35 @@ export function MuseApp() {
         notify({ kind: "success", title: items.length === 1 ? "Restored from Trash" : `Restored ${items.length} files` })
         return "Restored"
       })
+      return
     }
-    if (toast.action?.id === "undo-relocate" && undoRelocate.current) {
-      const items = undoRelocate.current
-      undoRelocate.current = null
-      await act("Undoing move", async () => {
-        for (const item of items) {
-          const dest = await session.relocateToRoom(item.path, item.room)
-          retargetPlayback(item.path, dest)
-          setQueue((current) => retargetQueue(current, item.path, dest))
-        }
-        notify({ kind: "success", title: "Move undone" })
-        return "Undone"
-      })
-    }
+    const items = undo.items
+    await act("Undoing move", async () => {
+      for (const item of items) {
+        const dest = await session.relocateToRoom(item.path, item.room)
+        retargetPlayback(item.path, dest)
+        setQueue((current) => retargetQueue(current, item.path, dest))
+      }
+      notify({ kind: "success", title: "Move undone" })
+      return "Undone"
+    })
+  }
+
+  const startDownload = () => {
+    if (!session) return
+    setDownloadPhase(nextActionPhase(downloadPhase, "start"))
+    void act("Downloading", async (signal) => {
+      try {
+        const result = await session.ingest(ingestUrl.trim(), signal)
+        setIngestUrl("")
+        setDownloadPhase(nextActionPhase("processing", "succeed"))
+        notify({ kind: "success", title: formatIngestStatus(result) })
+        return formatIngestStatus(result)
+      } catch (cause) {
+        setDownloadPhase(nextActionPhase("processing", isJobCancelled(cause) ? "cancel" : "fail"))
+        throw cause
+      }
+    })
   }
 
   const runPalette = async (id: string) => {
@@ -849,13 +904,17 @@ export function MuseApp() {
       onMouseMove={(event) => {
         if (event.x == null) return
         if (resizeDrag.current) moveResize(event.x)
-        else scrubMove.current?.(event.x)
+        else dragScrub(event.x, event.pressedButton)
       }}
       onMouseUp={() => {
+        // Pointer vs keyboard focus is decided here and in onKeyDown. Not onMouseDown: a root
+        // mouse-down handler in gpuix swallows presses meant for rows in the virtual list.
+        setFocusModality("pointer")
         if (resizeDrag.current) endResize()
         else scrubEnd.current?.()
       }}
       onKeyDown={(event) => {
+        if (isNavigationKey(event.key ?? event.keyChar ?? "", event.modifiers)) setFocusModality("keyboard")
         const command = interpretKey(event.key ?? event.keyChar ?? "", event.modifiers, {
           typing: typing > 0,
           chrome: chromeFocused,
@@ -870,13 +929,16 @@ export function MuseApp() {
           if (paletteOpen) setPaletteOpen(false)
           else if (nowPlayingOpen) setNowPlayingOpen(false)
           else if (menu) setMenu(null)
+          else if (sortOpen) setSortOpen(false)
           else if (dirtyAsk) {
             setDirtyAsk(null)
             afterDirty.current = null
           } else if (trashAsk) setTrashAsk(null)
           else if (toasts.length) setToasts((queue) => queue.slice(0, -1))
-          else setSortOpen(false)
         } else if (paletteOpen) {
+          return
+        } else if ((menu || sortOpen) && command.type !== "play-pause") {
+          // An open menu owns arrows and Enter (its own handler runs first); the list must not move under it.
           return
         } else if (command.type === "play-pause") {
           toggleOrStart(selected?.playable ? selected.path : nowPlaying)
@@ -908,10 +970,11 @@ export function MuseApp() {
       tabIndex={0}
       autoFocus
     >
+      <div style={{ position: "relative", display: "flex", flexDirection: "row", height: "100%", flexShrink: 0 }}>
       <VStack
         gap="sm"
         style={{
-          width: sidebarWidth,
+          width: sidebarShown,
           flexShrink: 0,
           height: "100%",
           backgroundColor: color.sidebar,
@@ -949,7 +1012,13 @@ export function MuseApp() {
         ))}
       </VStack>
       <div style={{ width: stroke.hairline, height: "100%", backgroundColor: color.divider, flexShrink: 0 }} />
-      <ResizeHandle label="Resize sidebar" onDragStart={(x) => beginResize("sidebar", x)} />
+      <ResizeHandle
+        label="Resize sidebar"
+        edge="right"
+        onDragStart={(x) => beginResize("sidebar", x)}
+        onStep={(deltaX) => stepResize("sidebar", deltaX)}
+      />
+      </div>
 
       <div style={{ flexGrow: 1, minWidth: 0, height: "100%", display: "flex", flexDirection: "column" }}>
         {!session ? (
@@ -1069,28 +1138,17 @@ export function MuseApp() {
                         value={ingestUrl}
                         placeholder="yt-dlp / SoundCloud URL"
                         onChange={setIngestUrl}
+                        onSubmit={() => {
+                          if (!busy && downloadPhase !== "processing" && ingestUrlLooksValid(ingestUrl)) startDownload()
+                        }}
                         onFocusChange={markTyping}
                       />
                     </div>
+                    {/* Identify is the room's one filled action; Download is secondary. */}
                     <Button
+                      variant="outline"
                       disabled={busy || downloadPhase === "processing" || !ingestUrlLooksValid(ingestUrl)}
-                      onClick={() => {
-                        setDownloadPhase(nextActionPhase(downloadPhase, "start"))
-                        void act("Downloading", async (signal) => {
-                          try {
-                            const result = await session.ingest(ingestUrl.trim(), signal)
-                            setIngestUrl("")
-                            setDownloadPhase(nextActionPhase("processing", "succeed"))
-                            notify({ kind: "success", title: formatIngestStatus(result) })
-                            return formatIngestStatus(result)
-                          } catch (cause) {
-                            setDownloadPhase(
-                              nextActionPhase("processing", isJobCancelled(cause) ? "cancel" : "fail"),
-                            )
-                            throw cause
-                          }
-                        })
-                      }}
+                      onClick={startDownload}
                     >
                       {actionLabel(downloadPhase)}
                     </Button>
@@ -1140,44 +1198,61 @@ export function MuseApp() {
                   }
                 />
               ) : null}
+              {/* Same box as TrackRow (inset, column widths, trailing "…" slot) so columns line up.
+                  Rows carry a 1px transparent side border for the focus ring; the header has none,
+                  so it adds that pixel back to its padding. */}
               <HStack
-                gap="md"
+                gap="none"
                 style={{
                   height: measure.controlSm,
                   minHeight: measure.controlSm,
                   maxHeight: measure.controlSm,
-                  paddingLeft: GAP.md,
-                  paddingRight: GAP.lg,
+                  paddingRight: ROW_TRAIL + stroke.hairline,
                   flexShrink: 0,
-                  borderWidth: stroke.hairline,
+                  borderTopWidth: stroke.hairline,
+                  borderBottomWidth: stroke.hairline,
                   borderColor: color.border,
                 }}
               >
-                <div style={{ width: measure.thumb, flexShrink: 0 }} />
-                <Txt tone="tertiary" size="micro" style={{ flexGrow: 1 }}>
-                  Name
-                </Txt>
-                <Txt tone="tertiary" size="micro" style={{ width: measure.durationCol, flexShrink: 0 }}>
-                  Time
-                </Txt>
-                <Txt tone="tertiary" size="micro" style={{ width: measure.badgeCol, flexShrink: 0 }}>
-                  Quality
-                </Txt>
+                <HStack
+                  gap="md"
+                  grow
+                  style={{ minWidth: 0, paddingLeft: EDGE_INSET, paddingRight: GAP.lg }}
+                >
+                  <div style={{ width: measure.thumb, flexShrink: 0 }} />
+                  {/* ElevenLabs UI table head: font-medium labels, numbers right-aligned over their column. */}
+                  <Txt tone="tertiary" size="caption" weight="medium" style={{ flexGrow: 1 }}>
+                    Name
+                  </Txt>
+                  <Txt
+                    tone="tertiary"
+                    size="caption"
+                    weight="medium"
+                    style={{ width: measure.durationCol, flexShrink: 0, textAlign: "right" }}
+                  >
+                    Time
+                  </Txt>
+                  <Txt
+                    tone="tertiary"
+                    size="caption"
+                    weight="medium"
+                    style={{ width: measure.badgeCol, flexShrink: 0, paddingLeft: QUALITY_GUTTER }}
+                  >
+                    Quality
+                  </Txt>
+                </HStack>
+                <div style={{ width: measure.iconSm, flexShrink: 0 }} />
               </HStack>
               <SelectionBar
                 count={selection.paths.length}
                 busy={busy}
-                canProcess={selectedTracks.some((track) => track.playable && !track.processed && track.room === "inbox")}
-                canDjOn={selectedTracks.some((track) => track.processed && track.room !== "dj")}
-                canDjOff={selectedTracks.some((track) => track.room === "dj")}
-                canCold={selectedTracks.some((track) => track.room !== "cold")}
-                onIdentify={() => void performAction("identify", selection.paths)}
+                compact={mainWidth - (inspectorOpen ? inspectorWidth : 0) < SELECTION_BAR_FULL_MIN}
                 onPlayNext={() => void performAction("play-next", selection.paths)}
                 onAddQueue={() => void performAction("add-queue", selection.paths)}
-                onProcess={() => void performAction("process", selection.paths)}
-                onDjOn={() => void performAction("dj-on", selection.paths)}
-                onDjOff={() => void performAction("dj-off", selection.paths)}
-                onCold={() => void performAction("cold", selection.paths)}
+                onMore={(event) => {
+                  const anchor = selection.anchor ?? selection.paths[0]
+                  if (anchor) setMenu({ path: anchor, x: event?.x ?? 0, y: event?.y ?? 0 })
+                }}
                 onTrash={() => void performAction("trash", selection.paths)}
                 onClear={() => applySelectionGuarded(emptySelection())}
               />
@@ -1213,6 +1288,7 @@ export function MuseApp() {
                       index={listStart + offset}
                       selected={isSelected(selection, track.path)}
                       focused={track.path === selection.focus}
+                      ring={keyboardNav && track.path === selection.focus}
                       playing={track.path === nowPlaying && isPlaying}
                       coverSrc={coverFor(track.path)}
                       coverLoading={coverPending(track.path)}
@@ -1236,9 +1312,7 @@ export function MuseApp() {
               )}
             </div>
 
-            {inspectorOpen ? (
-              <ResizeHandle label="Resize inspector" onDragStart={(x) => beginResize("inspector", x)} />
-            ) : null}
+            <div style={{ position: "relative", display: "flex", flexDirection: "row", height: "100%", flexShrink: 0 }}>
             <Inspector
               open={inspectorOpen}
               width={inspectorWidth}
@@ -1304,11 +1378,24 @@ export function MuseApp() {
                 afterDirty.current = null
               }}
             />
+            {inspectorOpen ? (
+              <ResizeHandle
+                label="Resize inspector"
+                edge="left"
+                onDragStart={(x) => beginResize("inspector", x)}
+                onStep={(deltaX) => stepResize("inspector", deltaX)}
+              />
+            ) : null}
+            </div>
           </div>
         )}
 
         {session ? (
           <PlayerBar
+            compact={mainWidth < PLAYER_FULL_MIN}
+            cardMaxHeight={
+              windowHeight > 0 ? windowHeight - TITLEBAR_CLEARANCE - measure.player - measure.status - GAP.lg : undefined
+            }
             tracks={allTracks}
             coverSrc={coverFor(nowPlaying)}
             coverLoading={coverPending(nowPlaying)}
@@ -1327,6 +1414,15 @@ export function MuseApp() {
                 ),
               )
             }}
+            onStart={
+              selected?.playable
+                ? () => toggleOrStart(selected.path)
+                : queue.current
+                  ? () => applyStep({ queue, play: queue.current, ended: false })
+                  : queue.next.length
+                    ? () => applyStep(advanceQueue(queue, isPlayable))
+                    : undefined
+            }
             onPrev={() => applyStep(retreatQueue(queue, isPlayable))}
             onNext={() => applyStep(advanceQueue(queue, isPlayable))}
             onShuffle={() => setQueue(setShuffle(queue, !queue.shuffle))}
@@ -1353,15 +1449,16 @@ export function MuseApp() {
           style={{
             height: measure.status,
             minHeight: measure.status,
-            borderWidth: stroke.hairline,
+            borderTopWidth: stroke.hairline,
             borderColor: color.border,
-            paddingLeft: GAP.lg,
-            paddingRight: GAP.lg,
+            paddingLeft: EDGE_INSET,
+            paddingRight: EDGE_INSET,
           }}
         >
-          <ShimmerText active={busy && !error} nowMs={clock} tone={error ? "text" : "tertiary"}>
+          {/* Busy reads from the progress bar and Cancel, not a pulse: nothing here moves on its own. */}
+          <Txt tone={error ? "text" : "tertiary"} size="caption" truncate style={{ flexGrow: 1, minWidth: 0 }}>
             {statusAnnounce(error, statusFromToasts(toasts), status)}
-          </ShimmerText>
+          </Txt>
           {busy ? <ProgressBar done={progressRef.current.done} total={progressRef.current.total} /> : null}
           {busy ? (
             <Button size="sm" variant="ghost" onClick={() => abortRef.current?.abort()}>
@@ -1383,6 +1480,7 @@ export function MuseApp() {
             busy,
             inspectorOpen,
             playing: isPlaying,
+            shuffle: queue.shuffle,
             inboxCount: counts.inbox,
             selectedCount: selection.paths.length,
             selectedPlayable: Boolean(selected?.playable),
@@ -1398,20 +1496,18 @@ export function MuseApp() {
         />
       ) : null}
       {menu ? (
-        <div
-          style={{
-            position: "absolute",
-            left: menu.x > 8 ? menu.x : undefined,
-            right: menu.x > 8 ? undefined : measure.toastOffset,
-            top: menu.y > 8 ? menu.y : TITLEBAR_CLEARANCE + 120,
-          }}
+        <anchored
+          position={menu.x > 8 ? { x: menu.x, y: menu.y } : { x: 0, y: TITLEBAR_CLEARANCE + 120 }}
+          anchor="topLeft"
+          fit="switch"
+          snapMargin={GAP.sm}
         >
           <ActionMenu
             items={actionsForTracks(selectedTracks.length ? selectedTracks : selected ? [selected] : [])}
             onPick={(id) => void performAction(id as TrackActionId, selection.paths.length ? selection.paths : [menu.path])}
             onClose={() => setMenu(null)}
           />
-        </div>
+        </anchored>
       ) : null}
       {scrubbing || resizing ? (
         <div
@@ -1427,7 +1523,7 @@ export function MuseApp() {
           onMouseMove={(event) => {
             if (event.x == null) return
             if (resizeDrag.current) moveResize(event.x)
-            else scrubMove.current?.(event.x)
+            else dragScrub(event.x, event.pressedButton)
           }}
           onMouseUp={() => {
             if (resizeDrag.current) endResize()
@@ -1444,6 +1540,7 @@ function TrackRow({
   index,
   selected,
   focused,
+  ring,
   playing,
   coverSrc,
   coverLoading,
@@ -1455,6 +1552,8 @@ function TrackRow({
   index: number
   selected: boolean
   focused: boolean
+  /** Keyboard cursor ring; a clicked row shows only its fill. */
+  ring: boolean
   playing: boolean
   coverSrc: string | null
   coverLoading?: boolean
@@ -1463,6 +1562,8 @@ function TrackRow({
   onMenu: (x: number, y: number) => void
 }) {
   void index
+  /** Set by the cover's own click so the row's double-click does not toggle playback a second time. */
+  const coverClick = useRef(false)
   const title = trackTitle(track)
   const artist = trackArtistLine(track)
   const quality = formatQualityBadge(track)
@@ -1478,16 +1579,21 @@ function TrackRow({
         alignItems: "center",
         overflow: "hidden",
         flexShrink: 0,
+        position: "relative",
+        paddingRight: ROW_TRAIL,
         backgroundColor: fill,
+        // Transparent until keyboard-focused, so the accent ring never shifts the row's content.
         borderWidth: stroke.hairline,
-        borderColor: focused ? color.accent : color.divider,
+        borderColor: ring ? color.accent : "transparent",
         hover: { backgroundColor: selected || focused ? fill : color.overlay },
       }}
     >
       <div
         onClick={(event) => {
+          const fromCover = coverClick.current
+          coverClick.current = false
           onSelect(event)
-          if ((event.clickCount ?? 1) >= 2 && track.playable) onPlay()
+          if (!fromCover && (event.clickCount ?? 1) >= 2 && track.playable) onPlay()
         }}
         onAuxClick={(event) => {
           if (event.isRightClick) {
@@ -1499,15 +1605,17 @@ function TrackRow({
           flexGrow: 1,
           minWidth: 0,
           height: measure.row,
-          paddingLeft: GAP.md,
+          paddingLeft: EDGE_INSET - stroke.hairline,
           paddingRight: GAP.lg,
           ...stackStyle({ direction: "row", gap: "md", align: "center" }),
         }}
       >
         <div
           testId={playing ? "Pause" : "Play"}
-          onClick={() => {
-            if (track.playable) onPlay()
+          onClick={(event) => {
+            coverClick.current = true
+            // One click plays; the second click of a double-click is the same gesture.
+            if (track.playable && (event.clickCount ?? 1) === 1) onPlay()
           }}
           style={{
             width: measure.thumb,
@@ -1530,27 +1638,52 @@ function TrackRow({
             gap: 1,
           }}
         >
-          <Txt tone={playing ? "accent" : "text"} size="body" weight="medium" truncate>
-            {title}
-          </Txt>
+          <HStack gap="xs" style={{ minWidth: 0 }}>
+            {/* Shape, not hue: the playing row must read without color, and accent text fails on a focused row. */}
+            {playing ? <Icon name="volume" color={color.accent} size={12} /> : null}
+            <Txt tone="text" size="body" weight="medium" truncate>
+              {title}
+            </Txt>
+          </HStack>
           {(() => {
             const meta = [artist || null, track.playable ? null : "Unplayable"].filter(Boolean).join(" · ")
             return meta ? (
-              <Txt tone="tertiary" size="micro" truncate>
+              <Txt tone="tertiary" size="caption" truncate>
                 {meta}
               </Txt>
             ) : null
           })()}
         </div>
-        <Txt tone="tertiary" size="micro" mono style={{ width: measure.durationCol, flexShrink: 0 }}>
+        <Txt tone="tertiary" size="caption" mono style={{ width: measure.durationCol, flexShrink: 0, textAlign: "right" }}>
           {formatDuration(track.durationSecs)}
         </Txt>
-        <QualityBadge label={quality} />
+        {/* A list column, not a badge: ElevenLabs history tables print the format as plain muted text. */}
+        <Txt tone="tertiary" size="caption" truncate style={{ width: measure.badgeCol, flexShrink: 0, paddingLeft: QUALITY_GUTTER }}>
+          {quality}
+        </Txt>
       </div>
       {selected || focused ? (
-        <IconButton name="more" size="sm" label="Track actions" onClick={() => onMenu(0, 0)} />
+        <IconButton
+          name="more"
+          size="sm"
+          label="Track actions"
+          onClick={(event) => onMenu(event?.x ?? 0, event?.y ?? 0)}
+        />
       ) : (
         <div style={{ width: measure.iconSm, height: measure.iconSm, flexShrink: 0 }} />
+      )}
+      {ring ? null : (
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            bottom: 0,
+            width: "100%",
+            height: stroke.hairline,
+            backgroundColor: color.divider,
+            pointerEvents: "none",
+          }}
+        />
       )}
     </div>
   )
@@ -1798,19 +1931,21 @@ function Inspector({
           </SectionCard>
           <SectionCard
             compact
-            title="Remove"
+            title={
+              trashAsk?.path === selected.path
+                ? bulkTrashTitle(trashAsk.paths.length, selected.path.split("/").at(-1))
+                : "Move to Trash"
+            }
             description={
-              trashAsk?.paths.length
-                ? trashAsk.paths.length === 1
-                  ? `${selected.path.split("/").at(-1)} leaves the library and is not cold-stored. You can restore it from the Trash. Muse will not permanently delete it.`
-                  : `Move ${trashAsk.paths.length} files to Trash? They leave the library and are not cold-stored. Muse will not permanently delete them.`
-                : "Send the file to the Trash. Confirm first — Muse will not permanently delete it."
+              trashAsk?.path === selected.path
+                ? bulkTrashDetail(trashAsk.paths.length)
+                : "For a file you judge unplayable. It goes to the Trash after you confirm — Muse never deletes it permanently."
             }
             actions={
               trashAsk?.path === selected.path ? (
                 <>
                   <Button variant="outline" disabled={busy} onClick={onCancelTrash}>
-                    Keep file
+                    {trashAsk.paths.length === 1 ? "Keep file" : "Keep files"}
                   </Button>
                   <Button variant="destructive" disabled={busy} onClick={onConfirmTrash}>
                     Move to Trash
@@ -1818,7 +1953,7 @@ function Inspector({
                 </>
               ) : (
                 <Button variant="destructive" disabled={busy} onClick={onAskTrash}>
-                  Mark unplayable…
+                  Move to Trash…
                 </Button>
               )
             }
@@ -1890,6 +2025,9 @@ function SetupPane({
           value={settings.vaultPath ?? ""}
           placeholder="/Users/you/Music/Muse"
           onChange={(vaultPath) => setSettings({ ...settings, vaultPath })}
+          onSubmit={() => {
+            if (!busy && settings.vaultPath?.trim()) void onOpen(settings.vaultPath.trim())
+          }}
           onFocusChange={onTyping}
         />
         {pickHint ? (
@@ -2017,7 +2155,7 @@ function SettingsPane({
         title="Metadata system"
         description="Empty by default. Fields live in the vault under .muse/, keyed by acoustic identity — not beside the wavs."
         actions={
-          <Button disabled={busy} onClick={onAddField}>
+          <Button disabled={busy || !newFieldKey.trim()} onClick={onAddField}>
             Add field
           </Button>
         }
@@ -2060,8 +2198,20 @@ function SettingsPane({
             </div>
           ))
         )}
-        <TextField label="Field key" value={newFieldKey} onChange={setNewFieldKey} onFocusChange={onTyping} />
-        <TextField label="Field label" value={newFieldLabel} onChange={setNewFieldLabel} onFocusChange={onTyping} />
+        <TextField
+          label="Field key"
+          value={newFieldKey}
+          onChange={setNewFieldKey}
+          onSubmit={() => !busy && newFieldKey.trim() && onAddField()}
+          onFocusChange={onTyping}
+        />
+        <TextField
+          label="Field label"
+          value={newFieldLabel}
+          onChange={setNewFieldLabel}
+          onSubmit={() => !busy && newFieldKey.trim() && onAddField()}
+          onFocusChange={onTyping}
+        />
       </SectionCard>
       )}
     </Page>

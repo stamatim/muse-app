@@ -26,7 +26,8 @@ function FieldShell({
         borderRadius: radius.md,
         backgroundColor: color.raised,
         borderWidth: stroke.hairline,
-        borderColor: focused ? color.accent : color.border,
+        // borderInput is 3:1 on cards, where field and card share the `raised` fill (WCAG 1.4.11).
+        borderColor: focused ? color.accent : color.borderInput,
         overflow: "hidden",
       }}
     >
@@ -39,12 +40,14 @@ function FieldInput({
   value,
   placeholder,
   onChange,
+  onSubmit,
   onFocus,
   onBlur,
 }: {
   value: string
   placeholder?: string
   onChange: (value: string) => void
+  onSubmit?: () => void
   onFocus: () => void
   onBlur: () => void
 }) {
@@ -53,6 +56,7 @@ function FieldInput({
       value={value}
       placeholder={placeholder}
       onChange={(event) => onChange(event.value ?? "")}
+      onSubmit={onSubmit ? () => onSubmit() : undefined}
       onFocus={onFocus}
       onBlur={onBlur}
       theme={{ caret: color.accent }}
@@ -72,12 +76,15 @@ export function TextField({
   value,
   placeholder,
   onChange,
+  onSubmit,
   onFocusChange,
 }: {
   label: string
   value: string
   placeholder?: string
   onChange: (value: string) => void
+  /** Return in the field runs the form's primary action. */
+  onSubmit?: () => void
   onFocusChange?: (focused: boolean) => void
 }) {
   const [focused, setFocused] = useState(false)
@@ -87,7 +94,7 @@ export function TextField({
   }
   return (
     <VStack gap="sm">
-      <Txt tone="tertiary" size="micro" weight="semibold">
+      <Txt tone="tertiary" size="caption" weight="semibold">
         {label}
       </Txt>
       <FieldShell focused={focused}>
@@ -95,6 +102,7 @@ export function TextField({
           value={value}
           placeholder={placeholder}
           onChange={onChange}
+          onSubmit={onSubmit}
           onFocus={() => set(true)}
           onBlur={() => set(false)}
         />
@@ -121,7 +129,7 @@ export function SearchField({
   }
   return (
     <VStack gap="sm" grow>
-      <Txt tone="tertiary" size="micro" weight="semibold">
+      <Txt tone="tertiary" size="caption" weight="semibold">
         Search
       </Txt>
       <FieldShell focused={focused}>

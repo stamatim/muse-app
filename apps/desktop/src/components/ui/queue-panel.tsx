@@ -1,5 +1,7 @@
 import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
+import { useChromeFocus } from "../../chrome-focus.ts"
+import { focusBorder } from "../../focus-style.ts"
 import { GAP } from "../../layout.ts"
 import { color, measure, radius, stroke } from "../../theme.ts"
 import { Button } from "./button.tsx"
@@ -46,15 +48,16 @@ export function QueuePanel({
         </Txt>
       ) : null}
 
+      {/* The count is the cue for rows below the card's scroll edge. */}
       <Txt size="caption" weight="semibold" style={{ paddingTop: GAP.sm }}>
-        Next up
+        {upcoming.length > 0 ? `Next up · ${upcoming.length}` : "Next up"}
       </Txt>
       {upcoming.length === 0 ? (
         <Txt tone="tertiary" size="caption">
           The rest of this list plays after the current track. Play Next and Add to Queue land here.
         </Txt>
       ) : (
-        <VStack gap="xs" style={{ maxHeight: 240, overflow: "scroll" }}>
+        <VStack gap="xs">
           {upcoming.map((path, index) => {
             const track = lookup(path)
             const title = track ? trackTitle(track) : path.split("/").at(-1) || path
@@ -73,18 +76,7 @@ export function QueuePanel({
                   hover: { backgroundColor: color.overlay },
                 }}
               >
-                <div style={{ flexGrow: 1, minWidth: 0 }} onClick={() => onPlayIndex?.(index)}>
-                  <VStack gap="none" style={{ gap: 1 }}>
-                    <Txt size="body" truncate>
-                      {title}
-                    </Txt>
-                    {artist ? (
-                      <Txt tone="tertiary" size="micro" truncate>
-                        {artist}
-                      </Txt>
-                    ) : null}
-                  </VStack>
-                </div>
+                <QueueTitle title={title} artist={artist} onPlay={() => onPlayIndex?.(index)} />
                 <IconButton
                   name="chevronUp"
                   size="sm"
@@ -107,5 +99,34 @@ export function QueuePanel({
       )}
       <div style={{ height: stroke.hairline, backgroundColor: color.border, flexShrink: 0 }} />
     </VStack>
+  )
+}
+
+/** Click or Enter jumps to this queued track. */
+function QueueTitle({ title, artist, onPlay }: { title: string; artist: string; onPlay: () => void }) {
+  const chrome = useChromeFocus()
+  return (
+    <div
+      tabIndex={0}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
+      onClick={onPlay}
+      onKeyDown={(event) => {
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (key === "enter") onPlay()
+      }}
+      style={{ flexGrow: 1, minWidth: 0, borderRadius: radius.sm, cursor: "default", ...focusBorder(chrome.ring) }}
+    >
+      <VStack gap="none" style={{ gap: 1 }}>
+        <Txt size="body" truncate>
+          {title}
+        </Txt>
+        {artist ? (
+          <Txt tone="tertiary" size="micro" truncate>
+            {artist}
+          </Txt>
+        ) : null}
+      </VStack>
+    </div>
   )
 }

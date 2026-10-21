@@ -7,6 +7,7 @@ import {
   groupCommands,
   interpretPaletteKey,
   matchesQuery,
+  revealScrollY,
   stepIndex,
   type PaletteCommand,
   type PaletteContext,
@@ -88,5 +89,19 @@ describe("command palette", () => {
     const none: PaletteCommand[] = []
     expect(filterCommands(none, "x")).toEqual([])
     expect(groupCommands(none)).toEqual([])
+  })
+})
+
+describe("palette reveal", () => {
+  const view = { top: 100, height: 200 }
+  test("visible row does not scroll", () => {
+    expect(revealScrollY(0, { top: 120, height: 32 }, view)).toBeNull()
+  })
+  test("row below the fold scrolls down by the overflow", () => {
+    expect(revealScrollY(0, { top: 290, height: 32 }, view)).toBe(-22)
+  })
+  test("row above the fold scrolls back up, never past the top", () => {
+    expect(revealScrollY(-50, { top: 80, height: 32 }, view)).toBe(-30)
+    expect(revealScrollY(-10, { top: 60, height: 32 }, view)).toBe(0)
   })
 })

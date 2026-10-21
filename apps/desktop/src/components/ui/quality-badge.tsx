@@ -11,17 +11,18 @@ export function QualityBadge({ label }: { label: string }) {
         paddingLeft: GAP.sm,
         paddingRight: GAP.sm,
         borderRadius: radius.sm,
-        backgroundColor: label ? color.overlay : "transparent",
         borderWidth: label ? stroke.hairline : 0,
         borderColor: color.border,
         display: "flex",
         alignItems: "center",
         justifyContent: "flex-end",
         flexShrink: 0,
+        // Sits inside the clickable track row.
+        pointerEvents: "none",
       }}
     >
       {label ? (
-        <Txt tone="secondary" size="micro" weight="medium" truncate>
+        <Txt tone="secondary" size="caption" weight="medium" truncate>
           {label}
         </Txt>
       ) : null}

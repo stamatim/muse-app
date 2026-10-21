@@ -1,5 +1,7 @@
 import { motion as Motion } from "@gpuix/react"
 
+import { useChromeFocus } from "../../chrome-focus.ts"
+import { focusBorder } from "../../focus-style.ts"
 import { GAP } from "../../layout.ts"
 import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
 import { dismissToast, pauseToasts, resumeToasts, type Toast } from "../../toast-queue.ts"
@@ -28,7 +30,7 @@ export function Toaster({
       style={{
         position: "absolute",
         right: measure.toastOffset,
-        bottom: measure.player + measure.playerWrap + measure.status + GAP.md,
+        bottom: measure.player + measure.status + GAP.md,
         width: measure.toast,
       }}
     >
@@ -56,34 +58,24 @@ export function Toaster({
           }}
         >
           <VStack gap="none" grow style={{ gap: 2 }}>
-            <Txt size="body" weight="medium" truncate>
+            {/* Wrap, never truncate: error toasts end in the recovery step, the part an ellipsis would cut. */}
+            <Txt size="body" weight="medium">
               {toast.title}
             </Txt>
             {toast.detail ? (
-              <Txt tone="tertiary" size="caption" truncate>
+              <Txt tone="tertiary" size="caption">
                 {toast.detail}
               </Txt>
             ) : null}
             {toast.action ? (
-              <div
-                testId={`toast-action-${toast.action.id}`}
-                tabIndex={0}
-                onClick={() => onAction(toast)}
-                onKeyDown={(event) => {
-                  const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-                  if (key === "enter") onAction(toast)
+              <ToastAction
+                id={toast.action.id}
+                label={toast.action.label}
+                onRun={() => {
+                  onChange(dismissToast(toasts, toast.id))
+                  onAction(toast)
                 }}
-                style={{
-                  alignSelf: "flex-start",
-                  paddingTop: GAP.xs,
-                  cursor: "default",
-                  hover: { opacity: motion.hoverOpacity },
-                }}
-              >
-                <Txt tone="accent" size="caption" weight="medium">
-                  {toast.action.label}
-                </Txt>
-              </div>
+              />
             ) : null}
           </VStack>
           <IconButton
@@ -96,5 +88,35 @@ export function Toaster({
         </Motion.div>
       ))}
     </VStack>
+  )
+}
+
+/** Undo-style text action. Runs once, then the toast goes away. */
+function ToastAction({ id, label, onRun }: { id: string; label: string; onRun: () => void }) {
+  const chrome = useChromeFocus()
+  return (
+    <div
+      testId={`toast-action-${id}`}
+      tabIndex={0}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
+      onClick={onRun}
+      onKeyDown={(event) => {
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (key === "enter") onRun()
+      }}
+      style={{
+        alignSelf: "flex-start",
+        marginTop: GAP.xs,
+        borderRadius: radius.sm,
+        cursor: "default",
+        hover: { opacity: motion.hoverOpacity },
+        ...focusBorder(chrome.ring),
+      }}
+    >
+      <Txt tone="accent" size="caption" weight="medium">
+        {label}
+      </Txt>
+    </div>
   )
 }

@@ -1,5 +1,5 @@
-import type { StyleDesc } from "@gpuix/react"
-import { Children, type ReactNode } from "react"
+import type { PublicInstance, StyleDesc } from "@gpuix/react"
+import { Children, type ReactNode, type Ref } from "react"
 
 import {
   stackStyle,
@@ -20,6 +20,7 @@ export function Stack({
   grow,
   divider,
   testId,
+  ref,
   style,
   onClick,
   onMouseEnter,
@@ -34,6 +35,7 @@ export function Stack({
   grow?: boolean
   divider?: boolean
   testId?: string
+  ref?: Ref<PublicInstance>
   style?: StyleDesc
   onClick?: () => void
   onMouseEnter?: () => void
@@ -42,6 +44,7 @@ export function Stack({
   const items = divider ? withDividers(children, direction) : children
   return (
     <div
+      ref={ref}
       testId={testId}
       onClick={onClick}
       onMouseEnter={onMouseEnter}

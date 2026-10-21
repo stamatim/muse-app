@@ -12,14 +12,19 @@ export const color = {
   overlayStrong: "#FFFFFF24",
   border: "#FFFFFF1F",
   borderStrong: "#FFFFFF33",
+  /** Field and switch edges: 3:1 against `raised` (WCAG 1.4.11). */
+  borderInput: "#FFFFFF54",
   divider: "#1A1A1A",
   text: "#F5F5F5",
   secondary: "#A3A3A3",
-  tertiary: "#737373",
+  /** 4.5:1 on every surface it is painted on, down to a focused row (`overlayStrong` on canvas). */
+  tertiary: "#949494",
   muted: "#525252",
   inverse: "#000000",
   stripe: "#FFFFFF0A",
   rowSelected: "#FFFFFF14",
+  /** On-state fill for toggling icon buttons (Shuffle, Repeat): 3:1 against `raised`, so state is not hue alone. */
+  activeFill: "#FFFFFF54",
   accent: ACCENT,
   accentMuted: "#007BFF33",
   accentSubtle: "#007BFF1A",
@@ -108,8 +113,8 @@ export const motion = {
 export const measure = {
   /** Dense toolbar chips and compact icon hits. */
   controlSm: 32,
-  /** Standard text buttons and fields in sidebars and settings. */
-  control: 40,
+  /** Standard text buttons and fields. ElevenLabs UI `h-9`. */
+  control: 36,
   iconSm: 32,
   icon: 36,
   row: 48,
@@ -127,6 +132,8 @@ export const measure = {
   fileWave: 36,
   durationCol: 56,
   seekTime: 52,
+  /** The scrub track never collapses below this; narrower chrome gives way first. */
+  seekTrackMin: 120,
   badgeCol: 108,
   visualizer: 96,
   visMini: 56,

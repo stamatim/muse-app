@@ -2,7 +2,7 @@ import { motion as Motion } from "@gpuix/react"
 import { useState } from "react"
 
 import type { IconName } from "../../icons.ts"
-import { setChromeFocused } from "../../chrome-focus.ts"
+import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { innerSize, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "../../press-paint.ts"
 import { color, measure, radius } from "../../theme.ts"
@@ -23,22 +23,29 @@ export function IconButton({
   onClick,
   size = "md",
   tone = "ghost",
+  square,
   disabled,
 }: {
   name: IconName
   /** Accessible name. gpuix has no ARIA tree; also the automation testId. */
   label: string
-  onClick?: () => void
+  /** Pointer clicks pass the event (for anchoring a menu); Enter passes nothing. */
+  onClick?: (event?: { x?: number; y?: number }) => void
   size?: IconButtonSize
   tone?: "ghost" | "accent" | "muted" | "active"
+  /** Square corners, for chrome that is drawn without rounding (the player toolbar). */
+  square?: boolean
   disabled?: boolean
 }) {
   const box = boxes[size]
   const fill =
-    tone === "accent" ? color.accent : tone === "muted" ? color.overlay : tone === "active" ? color.overlayStrong : "transparent"
-  const iconColor = tone === "accent" ? color.onAccent : tone === "active" ? color.accent : color.secondary
-  const [focused, setFocused] = useState(false)
+    tone === "accent" ? color.accent : tone === "muted" ? color.overlay : tone === "active" ? color.activeFill : "transparent"
+  // On is a 3:1 fill plus a lighter glyph, not a hue swap: Shuffle and Repeat must read without color.
+  const iconColor = tone === "accent" ? color.onAccent : tone === "active" ? color.text : color.secondary
+  const chrome = useChromeFocus()
   const press = usePress(disabled)
+  /** Tracked on the outer hit box: the painted layer opts out of hits, so it cannot hover itself. */
+  const [hovered, setHovered] = useState(false)
   const reduced = prefersReducedMotion()
   const inset = pressInset(press.pressed, Boolean(disabled), reduced)
   const painted = innerSize(box.box, inset)
@@ -46,14 +53,8 @@ export function IconButton({
     <div
       testId={label}
       tabIndex={disabled ? undefined : 0}
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onKeyDown={(event) => {
         if (disabled) return
         press.onKeyDown(event)
@@ -63,7 +64,11 @@ export function IconButton({
       onKeyUp={press.onKeyUp}
       onMouseDown={disabled ? undefined : press.onMouseDown}
       onMouseUp={press.onMouseUp}
-      onMouseLeave={press.onMouseLeave}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => {
+        setHovered(false)
+        press.onMouseLeave()
+      }}
       onClick={disabled ? undefined : onClick}
       style={{
         width: box.box,
@@ -75,7 +80,7 @@ export function IconButton({
         alignItems: "center",
         justifyContent: "center",
         cursor: "default",
-        ...focusBorder(focused),
+        ...focusBorder(chrome.ring, "transparent", square ? 0 : radius.full),
       }}
     >
       <Motion.div
@@ -87,12 +92,13 @@ export function IconButton({
         }}
         transition={pressTransition(reduced)}
         style={{
-          borderRadius: radius.full,
-          backgroundColor: fill,
+          borderRadius: square ? 0 : radius.full,
+          backgroundColor: hovered && !disabled && tone !== "accent" && tone !== "active" ? color.overlay : fill,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          hover: disabled ? undefined : { backgroundColor: tone === "accent" ? color.accent : color.overlay },
+          // A painted child blocks hits to its clickable parent in gpuix. The outer div owns the click.
+          pointerEvents: "none",
         }}
       >
         <Icon name={name} color={iconColor} size={box.icon} />

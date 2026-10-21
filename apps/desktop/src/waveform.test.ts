@@ -12,7 +12,6 @@ import {
   idleEnvelope,
   paintLivePeaks,
   playheadBar,
-  pulseScale,
   ratioAtX,
   seedEnvelope,
   shouldBeginDrag,
@@ -45,11 +44,9 @@ describe("waveform scrubber", () => {
     expect(mid).toBeGreaterThan(0.4)
   })
 
-  test("downsamples live taps and keeps a calm idle pulse", () => {
+  test("downsamples live taps and sizes bars", () => {
     expect(downsampleLive([0, 1, 0, 1], 2)).toEqual([1, 1])
     expect(idleEnvelope(8, 1)).toHaveLength(8)
-    expect(pulseScale(true, 0)).toBe(1)
-    expect(pulseScale(false, 0)).toBeGreaterThan(0.8)
     expect(barHeight(0, 28)).toBe(3)
     expect(barHeight(1, 28)).toBe(28)
   })

@@ -136,6 +136,48 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 | Motion on inspector / sort | **OK** | better-ui: no animation on frequent chrome. Instant is correct. |
 | Press + overlay motion | **Done** | Emil press emulated (1px inset + opacity, 140ms ease-out) on `Button` / `IconButton`. Menus, sort panel, toasts, and now-playing fade in. Palette, rows, tabs, sidebar stay instant. See `docs/motion.md`. gpuix still has no `transform`. |
 
+## Controls pass (verified in the gpuix test renderer)
+
+This pass drove the real `MuseApp` in `@gpuix/react/testing` against a throwaway vault (`MUSE_SETTINGS_PATH` points settings at it) and clicked or keyed every control. Findings marked **dead** did nothing on `main`.
+
+| # | What | Where | Fix |
+| --- | --- | --- | --- |
+| 37 | **Dead:** filled buttons (default / outline), accent + active icon buttons (Play pill, Shuffle/Repeat when on), row cover art | `Button`, `IconButton` press layer, `CoverArt`, `QualityBadge`, `Toggle` | gpuix blocks hits behind any element that paints a fill or is positioned — including its own clickable parent. Decorative layers now set `pointerEvents: "none"`. Hover moved to the outer hit box. `controls-hit.test.tsx` clicks every control. |
+| 38 | **Dead:** click-to-seek | `SeekBar` fill, waveform and playhead layers (positioned) | Same fix; `pointerEvents` does not inherit, so each layer opts out |
+| 39 | Undo on an older toast undid the newest move | `undoRelocate` / `undoRestore` single refs | Undo payload keyed per toast; Undo dismisses its toast |
+| 40 | Trash… from menu / selection bar / ⌘K showed nothing when the inspector was closed or the anchor was not the first path | `performAction("trash")` | Confirm anchors on the selection anchor and opens the inspector |
+| 41 | Enter on a menu item, toast Undo, or queue row also played the selected track; arrows in a menu moved the list and closed the menu | Key events bubble; no `stopPropagation` | Menus own keys while open; focusables use `useChromeFocus` (also releases on unmount) |
+| 42 | Row menu was keyboard-dead; Sort menu could open but not pick; Settings tabs not focusable | `ActionMenu`, `SortMenu`, `Segmented` | Arrow / Home / End / Enter; Space stays play/pause |
+| 43 | Double-click on a cover played then paused | `TrackRow` | Cover click plays once |
+| 44 | Row `…` menu opened at a fixed spot; right-click near edges ran off-window | `menu` overlay | `<anchored>` at the pointer, flips to fit |
+| 45 | Time / Quality headers 32px right of their columns | Column header row | Trailing slot matches the row `…` slot |
+| 46 | Idle player said “Nothing playing” twice; Play disabled with a playable track selected | `PlayerBar` | One line; Play starts the selection or the restored queue |
+| 47 | Toasts read “Moved to cold storage 1 track”, “Nothing to identified” | `summarizeBulk` | “1 track moved to cold storage”, “Nothing to change” |
+| 48 | Return in Ingest URL / Vault / field key did nothing; Add field enabled with no key | Fields | `onSubmit` runs the form action; Add field disabled until a key |
+| 49 | ⌘K arrowing past the fold lost the highlight; hints at 2.8:1 | `CommandPalette` | Scroll active row into view; hints tertiary |
+| 50 | Volume ignored drag; splitters showed an arrow cursor | `VolumeScrub`, `ResizeHandle` | Drag tracks; `col-resize` cursor |
+
+**Still open.** `layout-contract.test.tsx` measures the open Sort trigger at 30px, not 32 (also on `main`). The freedesktop trash tests fail on macOS (also on `main`).
+
+## Cross-discipline review pass (better-interface)
+
+| # | What | Where | Fix |
+| --- | --- | --- | --- |
+| 51 | `tertiary` failed 4.5:1 everywhere (4.18:1 canvas, 2.90:1 focused row) | `theme.ts` | `#949494`; `theme.test.ts` computes every text and edge pair |
+| 52 | Shuffle / Repeat on and the playing row read by hue alone | `IconButton` `active`, `TrackRow` | `activeFill` (3:1) + text glyph; speaker icon on the playing row |
+| 53 | Shimmer, paused "breath" and silent pulse ran forever and ignored Reduce motion | `ShimmerText` (removed), `bar-visualizer.ts` | Static bars; `prefersReducedMotion` reads the macOS setting |
+| 54 | Splitters were pointer-drag only | `ResizeHandle` | Focusable; ← / → step 16px |
+| 55 | Seek track collapsed to 0px at a 1024px window; chevron clipped at 900 | `PlayerBar`, `SeekBar`, `app.tsx` | Compact toolbar, 120px track floor, sidebar clamp, window `minWidth` / `minHeight` |
+| 56 | Selection bar clipped Clear at 1280×800 | `SelectionBar` | Queue + Trash + Clear, rest in "More actions" (the row menu) |
+| 57 | Expanded now-playing pushed the list out (521px with 8 queued) | `PlayerBar`, `QueuePanel` | Card floats over the list, capped to the window, one scroller, "Next up · n" |
+| 58 | Partial bulk failures toasted as success and named nothing | `runOnPaths`, `performTrash` | Error toast with the first failing track and its recovery |
+| 59 | Toasts truncated the recovery line | `Toaster`, `act` | Toasts wrap; job errors also toast |
+| 60 | One Trash action, four names; selection bar labels drifted | Inspector, `SelectionBar` | "Move to Trash…" everywhere; confirm titles name the file |
+| 61 | Two filled actions on Inbox; field and switch edges 1.5:1; 11px labels and status | `library-app.tsx`, `field.tsx`, `toggle.tsx` | Download outline; `borderInput`; caption size |
+| 62 | Every click drew a square accent box (focus ring on the square hit area, no `:focus-visible`) | `chrome-focus.ts`, `focus-style.ts`, all focusable controls, `TrackRow` | Rings paint only after keyboard navigation (root reports pointer vs nav keys); ring radius follows the painted shape. Text fields keep their focus border |
+
+**Still host work.** gpuix exposes no accessibility tree, so VoiceOver reads nothing. The `label` / `testId` props are ready to feed AccessKit names once gpuix publishes nodes.
+
 ---
 
 ## What the owner should check by hand on macOS
@@ -204,7 +246,7 @@ Computed from `theme.ts` against `color.canvas` `#0A0A0A`:
 | --- | --- | --- |
 | `text` `#F5F5F5` on canvas | ~18.5:1 | Passes 4.5:1 |
 | `secondary` `#A3A3A3` on canvas | ~8.5:1 | Passes |
-| `tertiary` `#737373` on canvas | ~4.6:1 | Barely AA for body; OK for captions |
+| `tertiary` `#949494` on canvas / raised / focused row | 6.5 / 6.0 / 4.5:1 | Passes. Was `#737373` (4.18:1 on canvas, 2.90:1 on a focused row); `theme.test.ts` now computes every pair |
 | `muted` `#525252` on canvas | ~2.8:1 | Fails 4.5:1 — do not use for essential text. Inspector identity used this; now secondary |
 | `text` on `raised` `#161616` | ~16.5:1 | Passes |
 | White label on `#007BFF` | ~3.2:1 | Fails 4.5:1 for small text; play icon is large / graphic (3:1 UI). Left as brand; do not put 13px text on the fill |

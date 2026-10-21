@@ -1,6 +1,5 @@
-import { useState } from "react"
 
-import { setChromeFocused } from "../../chrome-focus.ts"
+import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { stackStyle } from "../../layout.ts"
 import { color, motion, radius } from "../../theme.ts"
@@ -17,19 +16,13 @@ export function Toggle({
   disabled?: boolean
   onChange: (value: boolean) => void
 }) {
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
   return (
     <div
       tabIndex={disabled ? undefined : 0}
       testId={label}
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onKeyDown={(event) => {
         if (disabled) return
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
@@ -41,7 +34,7 @@ export function Toggle({
         cursor: "default",
         opacity: disabled ? motion.disabledOpacity : 1,
         borderRadius: radius.md,
-        ...focusBorder(focused),
+        ...focusBorder(chrome.ring),
       }}
     >
       <div
@@ -51,11 +44,13 @@ export function Toggle({
           borderRadius: radius.full,
           paddingLeft: 2,
           paddingRight: 2,
-          backgroundColor: on ? color.accent : color.overlayStrong,
+          backgroundColor: on ? color.accent : color.borderInput,
           display: "flex",
           flexDirection: "row",
           alignItems: "center",
           justifyContent: on ? "flex-end" : "flex-start",
+          // The switch track is paint; the labelled row owns the click.
+          pointerEvents: "none",
         }}
       >
         <div

@@ -1,3 +1,4 @@
+import { useGpuix, type PublicInstance } from "@gpuix/react"
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import {
@@ -5,6 +6,7 @@ import {
   filterCommands,
   groupCommands,
   interpretPaletteKey,
+  revealScrollY,
   stepIndex,
   type PaletteCommand,
 } from "../../command-palette.ts"
@@ -39,6 +41,26 @@ export function CommandPalette({
   }, [visible.length])
 
   useEffect(() => () => onTypingRef.current?.(false), [])
+
+  const { renderer } = useGpuix()
+  const listRef = useRef<PublicInstance>(null)
+  const activeRef = useRef<PublicInstance>(null)
+  useEffect(() => {
+    const host = renderer as {
+      getElementBounds?: (id: number) => number[] | null
+      getScrollOffset?: (id: number) => number[] | null
+      scrollTo?: (id: number, x: number, y: number) => void
+    }
+    const list = listRef.current?.id
+    const row = activeRef.current?.id
+    if (list == null || row == null || !host.getElementBounds || !host.scrollTo) return
+    const view = host.getElementBounds(list)
+    const box = host.getElementBounds(row)
+    if (!view || !box) return
+    const currentY = host.getScrollOffset?.(list)?.[1] ?? 0
+    const next = revealScrollY(currentY, { top: box[1]!, height: box[3]! }, { top: view[1]!, height: view[3]! })
+    if (next != null) host.scrollTo(list, 0, next)
+  }, [selected?.id, renderer])
 
   const run = (id?: string) => {
     const next = id ?? selected?.id
@@ -128,7 +150,7 @@ export function CommandPalette({
             }}
           />
         </HStack>
-        <VStack gap="none" grow style={{ overflow: "scroll", paddingTop: GAP.xs, paddingBottom: GAP.xs }}>
+        <VStack ref={listRef} gap="none" grow style={{ overflow: "scroll", paddingTop: GAP.xs, paddingBottom: GAP.xs }}>
           {visible.length === 0 ? (
             <VStack gap="none" align="center" style={{ paddingTop: GAP["2xl"], paddingBottom: GAP["2xl"] }}>
               <Txt tone="tertiary" size="body">
@@ -151,6 +173,7 @@ export function CommandPalette({
                   return (
                     <HStack
                       key={item.id}
+                      ref={active ? activeRef : undefined}
                       testId={`palette-${item.id}`}
                       gap="sm"
                       onClick={() => run(item.id)}
@@ -169,7 +192,7 @@ export function CommandPalette({
                         {item.title}
                       </Txt>
                       {item.hint ? (
-                        <Txt tone="muted" size="micro" mono>
+                        <Txt tone="tertiary" size="micro" mono>
                           {item.hint}
                         </Txt>
                       ) : null}

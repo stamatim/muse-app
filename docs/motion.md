@@ -40,7 +40,7 @@ Emil: if the user will see it 100+ times a day, do not animate. `apple-design` /
 | ⌘K palette | Instant | Raycast / Emil: never animate the palette |
 | Action menu / sort panel | Opacity 0 → 1, 160ms ease-out | Occasional overlay. Cannot scale from 0.95 or set transform-origin |
 | Toasts | Same fade in; stack is a `VStack` gap | Sonner-style scale stack needs transform. Exit is instant (no presence) |
-| Now-playing expand | Fade in, 160ms | Occasional. Size stays instant so the pill does not reflow mid-gesture |
+| Now-playing expand | Fade in, 160ms | Occasional. Floats over the list (no layout reflow); size stays instant |
 | Inspector / sidebar | Instant | Drag is 1:1 (`apple-design`). Show/hide is frequent chrome |
 | Segmented tabs | Instant | High-frequency; no measured indicator slide without transform |
 | Player pill | Instant | Always on screen; press on its buttons only |
@@ -49,7 +49,9 @@ Never animate from scale 0 (and we cannot scale anyway). Overlay enter is opacit
 
 ## Reduced motion
 
-gpuix does not expose `prefers-reduced-motion`. Opt in with `MUSE_REDUCED_MOTION=1` (or `true`). Then press is opacity-only and overlays skip the fade (`initial={false}`).
+gpuix does not expose `prefers-reduced-motion`, so `prefersReducedMotion()` reads macOS **Settings → Accessibility → Display → Reduce motion** (`defaults read com.apple.universalaccess reduceMotion`) once at launch; a change applies on relaunch. `MUSE_REDUCED_MOTION=1` (or `true`) forces it on anywhere. Then press is opacity-only, overlays skip the fade (`initial={false}`), and the visualizer stops following the live spectrum.
+
+Nothing moves on its own: paused and silent visualizer bars hold still, and busy status is a progress bar plus Cancel, not a pulse (WCAG 2.2.2).
 
 ## Tests
 

@@ -1,6 +1,13 @@
 import { render } from "@gpuix/react"
 
 import { MuseApp } from "./src/library-app.tsx"
+import { SIDEBAR_MIN } from "./src/pane-resize.ts"
+import { PLAYER_COMPACT_MIN } from "./src/player-bar.tsx"
+
+/** Narrowest window where the compact player toolbar still fits beside the narrowest sidebar. */
+const MIN_WIDTH = SIDEBAR_MIN + 1 + PLAYER_COMPACT_MIN
+/** Room header, column head, a few rows, player and status strip. */
+const MIN_HEIGHT = 600
 
 const isEntryPoint =
   typeof Bun !== "undefined" ? Bun.isStandaloneExecutable || Bun.main === import.meta.path : false
@@ -14,6 +21,8 @@ if (isEntryPoint) {
     appName: "Muse",
     width: 1280,
     height: 800,
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
     titlebarTransparent: true,
     windowBackground: process.platform === "darwin" ? "blurred" : "opaque",
     trafficLightX: 16,

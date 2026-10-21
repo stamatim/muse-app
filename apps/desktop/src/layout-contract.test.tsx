@@ -4,7 +4,7 @@ import { measure, radius, type } from "./theme.ts"
 
 describe("control layout contract", () => {
   test("form controls are 40px / 14px; sort trigger stays 32px; cards are 12px", () => {
-    expect(measure.control).toBe(40)
+    expect(measure.control).toBe(36)
     expect(measure.controlSm).toBe(32)
     expect(type.size.bodyLg).toBe(14)
     expect(measure.waveformHit).toBe(44)
@@ -71,11 +71,11 @@ describe("control layout contract", () => {
     }
     if (save) {
       const bounds = root.renderer.getElementBounds(save.id)
-      if (bounds) expect(bounds[3]).toBe(40)
+      if (bounds) expect(bounds[3]).toBe(measure.control)
     }
     if (paths) {
       const bounds = root.renderer.getElementBounds(paths.id)
-      if (bounds) expect(bounds[3]).toBe(40)
+      if (bounds) expect(bounds[3]).toBe(measure.control)
     }
     root.unmount()
   })

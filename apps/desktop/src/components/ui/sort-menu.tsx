@@ -1,7 +1,7 @@
 import { useState } from "react"
 import type { TrackSort } from "@muse/domain"
 
-import { setChromeFocused } from "../../chrome-focus.ts"
+import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { motion as Motion } from "@gpuix/react"
 
@@ -45,8 +45,18 @@ export function SortMenu({
   onSortBy: (value: TrackSort) => void
   onSortDir: (value: "asc" | "desc") => void
 }) {
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
   const enter = overlayEnter(prefersReducedMotion())
+  /** Key rows then direction rows, in paint order, for arrow-key travel. */
+  const rows = [
+    ...SORT_KEYS.map((entry) => ({ checked: sortBy === entry.id, pick: () => onSortBy(entry.id) })),
+    ...DIRS.map((entry) => ({ checked: sortDir === entry.id, pick: () => onSortDir(entry.id) })),
+  ]
+  const [active, setActive] = useState(-1)
+  const openMenu = () => {
+    setActive(Math.max(0, rows.findIndex((row) => row.checked)))
+    onOpenChange(true)
+  }
   return (
     <div
       onMouseDownOutside={() => {
@@ -63,20 +73,23 @@ export function SortMenu({
       <div
         testId="sort-menu"
         tabIndex={0}
-        onFocus={() => {
-          setFocused(true)
-          setChromeFocused(true)
-        }}
-        onBlur={() => {
-          setFocused(false)
-          setChromeFocused(false)
-        }}
+        onFocus={chrome.onFocus}
+        onBlur={chrome.onBlur}
         onKeyDown={(event) => {
           const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-          if (key === "enter" || key === "space" || key === " ") onOpenChange(!open)
-          if (key === "escape") onOpenChange(false)
+          // Space stays the window play / pause key, so Enter opens and picks.
+          if (!open) {
+            if (key === "enter" || key === "down") openMenu()
+            return
+          }
+          if (key === "down") setActive((current) => Math.min(rows.length - 1, current + 1))
+          else if (key === "up") setActive((current) => Math.max(0, current - 1))
+          else if (key === "enter") {
+            rows[active]?.pick()
+            onOpenChange(false)
+          } else if (key === "escape") onOpenChange(false)
         }}
-        onClick={() => onOpenChange(!open)}
+        onClick={() => (open ? onOpenChange(false) : openMenu())}
         style={{
           ...stackStyle({ direction: "row", gap: "xs", align: "center" }),
           height: measure.controlSm,
@@ -89,7 +102,7 @@ export function SortMenu({
           backgroundColor: open ? color.overlayStrong : "transparent",
           overflow: "hidden",
           cursor: "default",
-          ...focusBorder(focused || open),
+          ...focusBorder(chrome.ring),
           hover: { backgroundColor: color.overlay },
         }}
       >
@@ -122,11 +135,13 @@ export function SortMenu({
             ...stackStyle({ direction: "column", gap: "none" }),
           }}
         >
-          {SORT_KEYS.map((entry) => (
+          {SORT_KEYS.map((entry, index) => (
             <SortMenuItem
               key={entry.id}
               label={entry.label}
               checked={sortBy === entry.id}
+              active={active === index}
+              onHover={() => setActive(index)}
               onClick={() => {
                 onSortBy(entry.id)
                 onOpenChange(false)
@@ -144,11 +159,13 @@ export function SortMenu({
               flexShrink: 0,
             }}
           />
-          {DIRS.map((entry) => (
+          {DIRS.map((entry, index) => (
             <SortMenuItem
               key={entry.id}
               label={entry.label}
               checked={sortDir === entry.id}
+              active={active === SORT_KEYS.length + index}
+              onHover={() => setActive(SORT_KEYS.length + index)}
               onClick={() => {
                 onSortDir(entry.id)
                 onOpenChange(false)
@@ -165,16 +182,21 @@ export function SortMenu({
 function SortMenuItem({
   label,
   checked,
+  active,
+  onHover,
   onClick,
 }: {
   label: string
   checked: boolean
+  active: boolean
+  onHover: () => void
   onClick: () => void
 }) {
   return (
     <div
       testId={`sort-${label}`}
       onClick={onClick}
+      onMouseEnter={onHover}
       style={{
         height: measure.controlSm,
         minHeight: measure.controlSm,
@@ -185,7 +207,7 @@ function SortMenuItem({
         paddingRight: GAP.md,
         overflow: "hidden",
         cursor: "default",
-        hover: { backgroundColor: color.overlay },
+        backgroundColor: active ? color.overlay : "transparent",
       }}
     >
       <Txt

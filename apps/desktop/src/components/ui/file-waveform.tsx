@@ -33,6 +33,8 @@ export function FileWaveform({
             flexGrow: 1,
             height: Math.max(2, Math.round(magnitude * height)),
             backgroundColor: barPlayed(index, bars.length, progress) ? color.accent : color.muted,
+            // Each bar is a fill; without this they eat clicks meant for the seek bar.
+            pointerEvents: "none",
           }}
         />
       ))}

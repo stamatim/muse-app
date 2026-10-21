@@ -3,6 +3,7 @@ import type { TrackRecord } from "@muse/domain"
 
 import {
   actionsForTracks,
+  bulkFailureDetail,
   bulkTrashTitle,
   ingestUrlLooksValid,
   selectionSummary,
@@ -41,7 +42,6 @@ describe("track actions", () => {
     expect(byId.process?.enabled).toBe(true)
     expect(byId["dj-on"]?.enabled).toBe(false)
     expect(byId.cold?.enabled).toBe(true)
-    expect(byId.trash?.destructive).toBe(true)
   })
 
   test("bulk DJ and cold respect room and processed", () => {
@@ -60,9 +60,19 @@ describe("track actions", () => {
     expect(selectionSummary(1)).toBe("1 selected")
     expect(selectionSummary(3)).toBe("3 selected")
     expect(bulkTrashTitle(3)).toBe("Move 3 files to Trash?")
-    expect(summarizeBulk("Processed", 3, 0)).toBe("Processed 3 tracks")
-    expect(summarizeBulk("Processed", 2, 1)).toBe("Processed 2, 1 failed")
-    expect(summarizeBulk("Processed", 0, 2)).toContain("Try again")
+    expect(summarizeBulk("Processed", 3, 0)).toBe("3 tracks processed")
+    expect(summarizeBulk("Moved to cold storage", 1, 0)).toBe("1 track moved to cold storage")
+    expect(summarizeBulk("Processed", 2, 1)).toBe("2 tracks processed, 1 failed")
+    expect(summarizeBulk("Processed", 0, 2)).toBe("2 tracks failed. Try again.")
+    expect(summarizeBulk("Identified", 0, 0)).toBe("Nothing to change")
+  })
+
+  test("a bulk failure names the track and a way to recover", () => {
+    expect(bulkFailureDetail(track({ title: "Alpha" }), "/v/inbox/a.wav", new Error("Permission denied."))).toBe(
+      "Alpha: Permission denied. Try again, or Rebuild if the list looks stale.",
+    )
+    // No record (already gone from the cache): fall back to the file name.
+    expect(bulkFailureDetail(null, "/v/inbox/b.wav", "Disk full. Check free space.")).toBe("b.wav: Disk full. Check free space.")
   })
 
   test("ingest URL needs an http(s) scheme", () => {

@@ -19,6 +19,12 @@ export const GAP: Record<GapToken, number> = {
   "2xl": space[6],
 }
 
+/**
+ * The main column's left and right spine: pane header, track table, player toolbar and
+ * status bar all start their content this far from the pane edge (the `pane` container padding).
+ */
+export const EDGE_INSET = GAP.xl
+
 export const ALIGN: Record<AlignToken, string> = {
   start: "flex-start",
   center: "center",

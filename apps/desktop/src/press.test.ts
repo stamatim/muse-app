@@ -35,9 +35,11 @@ describe("press paint and overlay enter", () => {
   })
 
   test("reduced motion is opt-in via env and drops enter fade", () => {
-    expect(prefersReducedMotion({})).toBe(false)
-    expect(prefersReducedMotion({ MUSE_REDUCED_MOTION: "1" })).toBe(true)
-    expect(prefersReducedMotion({ MUSE_REDUCE_MOTION: "true" })).toBe(true)
+    expect(prefersReducedMotion({}, false)).toBe(false)
+    expect(prefersReducedMotion({ MUSE_REDUCED_MOTION: "1" }, false)).toBe(true)
+    expect(prefersReducedMotion({ MUSE_REDUCE_MOTION: "true" }, false)).toBe(true)
+    // The macOS Reduce motion setting turns it on without the env var.
+    expect(prefersReducedMotion({}, true)).toBe(true)
     const live = overlayEnter(false)
     expect(live.initial).toEqual({ opacity: 0 })
     expect(live.animate.opacity).toBe(1)

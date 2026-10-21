@@ -16,6 +16,7 @@ export type PaletteContext = {
   busy: boolean
   inspectorOpen: boolean
   playing: boolean
+  shuffle?: boolean
   inboxCount: number
   selectedCount: number
   selectedPlayable: boolean
@@ -138,7 +139,7 @@ export const buildPaletteCommands = (ctx: PaletteContext): PaletteCommand[] => [
   {
     id: "queue-shuffle",
     group: "Playback",
-    title: "Shuffle",
+    title: ctx.shuffle ? "Turn shuffle off" : "Turn shuffle on",
     keywords: ["random"],
   },
   {
@@ -220,3 +221,20 @@ export const buildPaletteCommands = (ctx: PaletteContext): PaletteCommand[] => [
     enabled: ctx.selectedCount > 0 && !ctx.busy,
   },
 ]
+
+/**
+ * Scroll offset (gpuix convention: 0 or negative y) that keeps a row inside the
+ * viewport. `row` and `view` are window-space [top, height]. Returns null when the
+ * row is already fully visible.
+ */
+export const revealScrollY = (
+  currentY: number,
+  row: { top: number; height: number },
+  view: { top: number; height: number },
+): number | null => {
+  const below = row.top + row.height - (view.top + view.height)
+  if (below > 0) return currentY - below
+  const above = view.top - row.top
+  if (above > 0) return Math.min(0, currentY + above)
+  return null
+}

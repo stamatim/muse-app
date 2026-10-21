@@ -6,11 +6,31 @@ export const PRESS_TARGET_SCALE = 0.97
 /** 1px per side ≈ 0.95 on a 40px control — closest even-pixel stand-in for 0.97. */
 export const PRESS_INSET = 1
 
+let systemReduce: boolean | null = null
+
+/**
+ * macOS Settings → Accessibility → Display → Reduce motion. gpuix does not expose
+ * `prefers-reduced-motion`, so read the defaults key once; a change applies on relaunch.
+ */
+export const systemReducedMotion = (): boolean => {
+  if (systemReduce != null) return systemReduce
+  systemReduce = false
+  if (typeof process === "undefined" || process.platform !== "darwin" || typeof Bun === "undefined") return systemReduce
+  try {
+    const read = Bun.spawnSync(["defaults", "read", "com.apple.universalaccess", "reduceMotion"])
+    systemReduce = read.exitCode === 0 && read.stdout.toString().trim() === "1"
+  } catch {
+    // No defaults binary or no access: keep motion, the env override still works.
+  }
+  return systemReduce
+}
+
 export const prefersReducedMotion = (
   env: Record<string, string | undefined> = typeof process === "undefined" ? {} : process.env,
+  system: boolean = systemReducedMotion(),
 ): boolean => {
   const raw = env.MUSE_REDUCED_MOTION ?? env.MUSE_REDUCE_MOTION
-  return raw === "1" || raw === "true"
+  return raw === "1" || raw === "true" || system
 }
 
 export const pressOpacity = (pressed: boolean, disabled: boolean, hovered = false): number => {
