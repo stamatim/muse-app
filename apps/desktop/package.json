@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@gpuix/react": "^0.7.0",
+    "@gpuix/native": "0.8.0",
+    "@gpuix/react": "0.8.0",
     "@muse/domain": "workspace:*",
     "@muse/identity": "workspace:*",
     "@muse/player": "workspace:*",
@@ -22,6 +23,6 @@
     "typescript": "^5.9.2"
   },
   "optionalDependencies": {
-    "@gpuix/native-darwin-arm64": "0.7.0"
+    "@gpuix/native-darwin-arm64": "0.8.0"
   }
 }

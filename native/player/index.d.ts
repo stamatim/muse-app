@@ -9,6 +9,7 @@ export declare class NativePlayer {
   stop(): void
   seek(seconds: number): void
   setVolume(volume: number): void
+  setSpeed(speed: number): void
   consume(frames: number): void
   snapshot(): JsPlayerSnapshot
   requestFilePeaks(path: string): void
@@ -26,6 +27,7 @@ export interface JsPlayerSnapshot {
   outputSampleRate: number
   outputHost: string
   volume: number
+  speed: number
   visualizer: JsVisFrame
   error?: string
   filePeaks?: Array<number>

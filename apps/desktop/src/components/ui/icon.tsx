@@ -1,4 +1,5 @@
 import type { IconName } from "../../icons.ts"
+import { passthrough } from "../../hit.ts"
 import { ICONS } from "../../icons.ts"
 
 export function Icon({
@@ -10,5 +11,5 @@ export function Icon({
   size?: number
   color: string
 }) {
-  return <svg source={ICONS[name]} style={{ width: size, height: size, color }} />
+  return <svg source={ICONS[name]} style={{ ...passthrough, width: size, height: size, color }} />
 }

@@ -4,7 +4,7 @@ Whole-app review against the skills on `main` (`431706f`) and the product direct
 
 **Base.** PR #16 and PR #17 are merged. This work branches from current `main`.
 
-**Stack.** gpuix React on gpui. No DOM, no CSS, no AccessKit tree on the React side. `StyleDesc` supports `hover` / `active`, `tabIndex`, `onFocus` / `onBlur`, `onMouseDownOutside`, and `onAuxClick`. It does not support `transform`, `font-variant-numeric`, or `:focus-visible`.
+**Stack.** gpuix React on gpui. No DOM, no CSS. gpuix 0.8 exposes AccessKit through `role` and `aria-*` (`aria-label`, `aria-description`, `aria-expanded`, `aria-selected`, `aria-valuetext`, `aria-level`). `StyleDesc` supports `hover` / `active`, `tabIndex`, `onFocus` / `onBlur`, `onMouseDownOutside`, and `onAuxClick`. It does not support `transform`, `font-variant-numeric`, or `:focus-visible`. Focus rings are a hairline `--ring` border (`color.ring`).
 
 **Convention docs found.** `docs/requirements/*`, ADRs, `theme.ts` tokens. No CONTRIBUTING / Storybook.
 
@@ -39,7 +39,7 @@ Read every `SKILL.md` under `.agents/skills/` (none under `.cursor/skills/`):
 | Circular playhead / waveform seek | Owner video + later PRs; Kit Slider if it fits | Solid bar already on main; Kit Slider not added (existing gpuix React app) |
 | Press scale `0.96` (`better-ui`) | gpuix has no `transform` | Keep opacity press (`motion.activeOpacity`) |
 | `font-variant-numeric: tabular-nums` | gpuix has no OpenType feature API | Mono face on times and counts |
-| Native `<button>` / ARIA | gpuix host has no button role | `testId` / `label`, `tabIndex`, visible focus, keyboard path |
+| Native `<button>` / ARIA | gpuix 0.8 AccessKit roles | `role` + `aria-label` / selected / expanded / valuetext on chrome; `testId` stays for tests |
 | Kit `DropdownMenu` / rem helpers | Scoped fix in an existing gpuix app; Muse already owns `space` / `measure` | Do not add `gpui_kit`; do not migrate px tokens to rem in this PR |
 | `apple-design` / `emil-design-eng` “only say I’m ready” | User asked to audit and implement | Follow the user task and `better-interface` |
 | Undo instead of confirm (`apple-design` Agency, `better-writing`) | FR-309 / ADR-0011: confirm before Trash | Confirm Trash (required), then Undo toast to restore |
@@ -127,7 +127,7 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 | Inbox URL validation | **Done** | Download stays disabled until `http(s)://…`. |
 | Job cancel | **Done** | AbortSignal through Identify, Rebuild, and Download (kills yt-dlp). Cancel in the status strip. Aborted jobs toast `Identify cancelled · n/m` and do not swap a failed rebuild. |
 | Near-miss review UI | **Done** | Persist pending pairs in `.muse/near-misses.yaml`. Inbox card: candidate pair, similarity, reason. Same work (keeper rules), Keep both, Dismiss. Reviewed pairs do not re-flag. |
-| AccessKit / real roles | **Plan only** | gpuix React still has no tree. Keep `label` / `tabIndex` / visible focus / status announce. Host work: expose AccessKit roles for button, menu, dialog, and status. Until then VoiceOver will not read Muse. |
+| AccessKit / real roles | **Done** | Desktop on `@gpuix/react` / `@gpuix/native` 0.8.0. Play/pause, next/prev, scrubber, volume, track rows, queue, inspector, settings, tabs, menus, palette, and status expose roles, names, and values. Focused chrome keeps Space/arrows. A `role="status"` node announces now-playing. |
 | Virtualize + rem zoom | **Deferred** | apple-design / GPUI Kit prefer rem. better-ui says keep project tokens. User asked to leave rem zoom deferred; px `space` / `measure` stay. |
 | Layout primitives | **Done** | `Container` / `Stack` / `Spacer` drive page, pane, section, compact, and chrome padding. Gap tokens `xs`–`2xl` map to the 4px `space` scale. See `docs/layout.md`. |
 | Play queue | **Done** | Pure `play-queue.ts` model. Play Next / Add to Queue in row `…`, right-click, bulk bar, and ⌘K. Previous/Next follow list order (sort/search). Shuffle + repeat (off/all/one) on the player. Queue lives in the expanded now-playing card: Now playing + Next up, move up/down, remove, Clear. Auto-advance on natural end (engine has no preload, so the next file loads immediately). Persist in `settings.json`. Missing/unplayable paths are pruned and skipped. |
@@ -135,6 +135,7 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 | Adopt GPUI Kit | **Deferred** | Skill: ask first. User left this deferred. |
 | Motion on inspector / sort | **OK** | better-ui: no animation on frequent chrome. Instant is correct. |
 | Press + overlay motion | **Done** | Emil press emulated (1px inset + opacity, 140ms ease-out) on `Button` / `IconButton`. Menus, sort panel, toasts, and now-playing fade in. Palette, rows, tabs, sidebar stay instant. See `docs/motion.md`. gpuix still has no `transform`. |
+| Click + scroll after #32 | **Done** | GPUI does not bubble. Press-inset paint stole hits; idle `"transparent"` rows had no hitbox; Settings/inspector used unbounded or two-axis overflow. See [design-language.md](./design-language.md). |
 
 ## Controls pass (verified in the gpuix test renderer)
 
@@ -213,10 +214,10 @@ This pass drove the real `MuseApp` in `@gpuix/react/testing` against a throwaway
 24. Shuffle and Repeat (off → all → one) on the player pill. Repeat one replays the current file. Repeat all wraps the list that was playing.
 25. Let a track finish — the next file loads immediately (no gapless preload; the engine is still one file at a time).
 26. Quit and relaunch — queue, shuffle, and repeat persist. A missing or unplayable queued file is skipped, not selected.
-27. Tokens stay monochrome + `#007BFF`. Shuffle/repeat use the accent tone only when on.
+27. Tokens follow the Stamati design system. Shuffle/repeat use `IconButton` `active` (secondary fill) when on; play uses `primary`.
 
 ### From the full-file waveform pass
-28. Play a track — the solid 10px bar stays; a dim peak shape fills in after a beat. Played portion is `#007BFF`. The 2px playhead and click/drag seek are unchanged.
+28. Play a track — the solid 10px bar stays; a dim peak shape fills in after a beat. Played portion is `--primary`. The 2px playhead and click/drag seek are unchanged.
 29. Expand now playing — a taller read-only waveform appears above the queue. It is not a second scrubber.
 30. Seek while peaks are still loading — the current solid fill is there; peaks replace it when ready, without a jump in the playhead.
 31. A damaged or tiny silent file keeps the solid bar (no empty scribble).
@@ -236,6 +237,22 @@ This pass drove the real `MuseApp` in `@gpuix/react/testing` against a throwaway
 41. Expand now playing — the card fades in; the pill does not animate its height.
 42. `MUSE_REDUCED_MOTION=1` — press is opacity only; overlays appear without a fade.
 
+### From the playback-speed pass
+43. The player has a `1×` chip after volume. Click cycles 0.5–2; shift-click (or Home) returns to 1×. Non-1× uses the secondary fill with readable foreground text, not `--accent` as text.
+44. At 2× the same file finishes in about half the wall-clock time and sounds higher. Pitch is not preserved (no time-stretch in the engine). See [playback.md](./playback.md).
+45. Quit and relaunch — the last speed is still selected.
+
+### From the usability / color pass
+46. Click every control: sidebar rooms, Sort, search, Rebuild/Identify/Download, list row, cover play, row `…`, inspector Save / Play / toggles / Trash, Settings tabs and Browse, ⌘K rows, toasts, player transport, volume, speed chip. The press-inset shrink must not swallow the click.
+47. Scroll a long Inbox list, a long inspector, Settings with many fields, a long queue, and a long ⌘K result list. Wheel over a filled button inside the pane still scrolls the pane. Nested scrollers should not fight.
+48. Selected row is a blue wash (`fill.selection`), not the same gray as hover. Menus sit slightly above cards. Muted captions stay readable on the player pill.
+
+### From the player-bar redesign
+53. Layout is three groups: art + title/artist on the left, shuffle / prev / play (40px) / next / repeat over a wide seek in the center, volume / speed / queue / inspector on the right. Hits are ≥32px. Transport uses `IconButton` from the usability pass.
+54. Drag the seek from the first pixel of the track to the last; the playhead follows the pointer (painted bounds, not chrome insets). Drag off the bar — window capture still scrubs. Release commits. Hover shows a time chip. Remaining is `-m:ss`.
+55. Space on Play pauses. ← / → on the focused seek skip 10s; on volume they change the level. `MUSE_REDUCED_MOTION=1` keeps press as opacity only.
+56. Queue toggle opens the now-playing card. Inspector toggle opens the metadata pane. Cover art is 40px.
+
 ---
 
 ## Contrast (declared tokens, not painted)
@@ -252,3 +269,10 @@ Computed from `theme.ts` against `color.canvas` `#0A0A0A`:
 | White label on `#007BFF` | ~3.2:1 | Fails 4.5:1 for small text; play icon is large / graphic (3:1 UI). Left as brand; do not put 13px text on the fill |
 
 Painted contrast is **Not verified**.
+
+### From the AccessKit pass
+48. Tab through sidebar, inspector toggle, Sort, search, settings tabs, player (cover, prev, play/pause, next, seek, volume, shuffle, repeat, now-playing chevron). Each shows a `--ring` hairline while focused.
+49. With Play focused, Space pauses; with volume focused, ← / → change volume and VoiceOver reads the percent. Unfocused window Space still toggles play.
+50. VoiceOver: play a track — “Now playing {title}, {artist}”. Pause — “Paused …”. Change track — the status node updates.
+51. Track list: arrows move the focused row; VoiceOver names title, artist, time, and Unplayable when it applies. Row `…` is “Track actions”.
+52. Expand now playing — queue rows, Play {title}, move/remove, Clear. Settings tabs: ← / → / Home / End.

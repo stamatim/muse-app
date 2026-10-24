@@ -1,13 +1,14 @@
-import { useState } from "react"
 import type { TrackSort } from "@muse/domain"
-
-import { useChromeFocus } from "../../chrome-focus.ts"
-import { focusBorder } from "../../focus-style.ts"
 import { motion as Motion } from "@gpuix/react"
 
+import { a11y, isActivateKey } from "../../a11y.ts"
+import { useChromeFocus } from "../../chrome-focus.ts"
+import { focusBorder } from "../../focus-style.ts"
+import { capturePointer, hitBox } from "../../hit.ts"
 import { GAP, stackStyle } from "../../layout.ts"
 import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
-import { color, measure, radius, stroke } from "../../theme.ts"
+import { color, fill, measure, radius, stroke } from "../../theme.ts"
+import { Divider } from "./divider.tsx"
 import { Icon } from "./icon.tsx"
 import { Txt } from "./txt.tsx"
 
@@ -47,16 +48,6 @@ export function SortMenu({
 }) {
   const chrome = useChromeFocus()
   const enter = overlayEnter(prefersReducedMotion())
-  /** Key rows then direction rows, in paint order, for arrow-key travel. */
-  const rows = [
-    ...SORT_KEYS.map((entry) => ({ checked: sortBy === entry.id, pick: () => onSortBy(entry.id) })),
-    ...DIRS.map((entry) => ({ checked: sortDir === entry.id, pick: () => onSortDir(entry.id) })),
-  ]
-  const [active, setActive] = useState(-1)
-  const openMenu = () => {
-    setActive(Math.max(0, rows.findIndex((row) => row.checked)))
-    onOpenChange(true)
-  }
   return (
     <div
       onMouseDownOutside={() => {
@@ -71,25 +62,17 @@ export function SortMenu({
       }}
     >
       <div
+        {...a11y({ role: "button", "aria-label": "Sort", "aria-expanded": open })}
         testId="sort-menu"
         tabIndex={0}
         onFocus={chrome.onFocus}
         onBlur={chrome.onBlur}
         onKeyDown={(event) => {
           const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-          // Space stays the window play / pause key, so Enter opens and picks.
-          if (!open) {
-            if (key === "enter" || key === "down") openMenu()
-            return
-          }
-          if (key === "down") setActive((current) => Math.min(rows.length - 1, current + 1))
-          else if (key === "up") setActive((current) => Math.max(0, current - 1))
-          else if (key === "enter") {
-            rows[active]?.pick()
-            onOpenChange(false)
-          } else if (key === "escape") onOpenChange(false)
+          if (isActivateKey(key)) onOpenChange(!open)
+          if (key === "escape") onOpenChange(false)
         }}
-        onClick={() => (open ? onOpenChange(false) : openMenu())}
+        onClick={() => onOpenChange(!open)}
         style={{
           ...stackStyle({ direction: "row", gap: "xs", align: "center" }),
           height: measure.controlSm,
@@ -99,17 +82,18 @@ export function SortMenu({
           paddingLeft: GAP.md,
           paddingRight: GAP.sm,
           borderRadius: radius.md,
-          backgroundColor: open ? color.overlayStrong : "transparent",
+          ...hitBox,
+          backgroundColor: open ? color.secondary : color.background,
           overflow: "hidden",
           cursor: "default",
           ...focusBorder(chrome.ring),
-          hover: { backgroundColor: color.overlay },
+          hover: { backgroundColor: color.accent },
         }}
       >
-        <Txt tone={open ? "text" : "tertiary"} size="caption" weight="medium" style={{ whiteSpace: "nowrap" }}>
+        <Txt tone={open ? "foreground" : "muted"} size="caption" weight="medium" style={{ whiteSpace: "nowrap" }}>
           Sort
         </Txt>
-        <Icon name="chevronDown" color={open ? color.text : color.tertiary} size={14} />
+        <Icon name="chevronDown" color={open ? color.foreground : color.mutedForeground} size={14} />
       </div>
       {open ? (
         <Motion.div
@@ -123,56 +107,46 @@ export function SortMenu({
             width: SORT_MENU_WIDTH,
           }}
         >
-        <div
-          testId="sort-menu-panel"
-          style={{
-            paddingTop: GAP.xs,
-            paddingBottom: GAP.xs,
-            borderRadius: radius.md,
-            backgroundColor: color.raised,
-            borderWidth: stroke.hairline,
-            borderColor: color.borderStrong,
-            ...stackStyle({ direction: "column", gap: "none" }),
-          }}
-        >
-          {SORT_KEYS.map((entry, index) => (
-            <SortMenuItem
-              key={entry.id}
-              label={entry.label}
-              checked={sortBy === entry.id}
-              active={active === index}
-              onHover={() => setActive(index)}
-              onClick={() => {
-                onSortBy(entry.id)
-                onOpenChange(false)
-              }}
-            />
-          ))}
           <div
+            {...a11y({ role: "menu", "aria-label": "Sort tracks" })}
+            testId="sort-menu-panel"
             style={{
-              height: stroke.hairline,
-              marginTop: GAP.xs,
-              marginBottom: GAP.xs,
-              marginLeft: GAP.md,
-              marginRight: GAP.md,
-              backgroundColor: color.border,
-              flexShrink: 0,
+              ...capturePointer,
+              paddingTop: GAP.xs,
+              paddingBottom: GAP.xs,
+              borderRadius: radius.lg,
+              backgroundColor: fill.raised,
+              borderWidth: stroke.hairline,
+              borderColor: color.border,
+              ...stackStyle({ direction: "column", gap: "none" }),
             }}
-          />
-          {DIRS.map((entry, index) => (
-            <SortMenuItem
-              key={entry.id}
-              label={entry.label}
-              checked={sortDir === entry.id}
-              active={active === SORT_KEYS.length + index}
-              onHover={() => setActive(SORT_KEYS.length + index)}
-              onClick={() => {
-                onSortDir(entry.id)
-                onOpenChange(false)
-              }}
-            />
-          ))}
-        </div>
+          >
+            {SORT_KEYS.map((entry) => (
+              <SortMenuItem
+                key={entry.id}
+                label={entry.label}
+                checked={sortBy === entry.id}
+                onClick={() => {
+                  onSortBy(entry.id)
+                  onOpenChange(false)
+                }}
+              />
+            ))}
+            <div style={{ paddingLeft: GAP.md, paddingRight: GAP.md, paddingTop: GAP.xs, paddingBottom: GAP.xs }}>
+              <Divider />
+            </div>
+            {DIRS.map((entry) => (
+              <SortMenuItem
+                key={entry.id}
+                label={entry.label}
+                checked={sortDir === entry.id}
+                onClick={() => {
+                  onSortDir(entry.id)
+                  onOpenChange(false)
+                }}
+              />
+            ))}
+          </div>
         </Motion.div>
       ) : null}
     </div>
@@ -182,22 +156,27 @@ export function SortMenu({
 function SortMenuItem({
   label,
   checked,
-  active,
-  onHover,
   onClick,
 }: {
   label: string
   checked: boolean
-  active: boolean
-  onHover: () => void
   onClick: () => void
 }) {
+  const chrome = useChromeFocus()
   return (
     <div
+      {...a11y({ role: "menuitemradio", "aria-label": label, "aria-selected": checked })}
       testId={`sort-${label}`}
+      tabIndex={0}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onClick={onClick}
-      onMouseEnter={onHover}
+      onKeyDown={(event) => {
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (isActivateKey(key)) onClick()
+      }}
       style={{
+        ...hitBox,
         height: measure.controlSm,
         minHeight: measure.controlSm,
         maxHeight: measure.controlSm,
@@ -206,12 +185,14 @@ function SortMenuItem({
         paddingLeft: GAP.md,
         paddingRight: GAP.md,
         overflow: "hidden",
+        backgroundColor: fill.raised,
         cursor: "default",
-        backgroundColor: active ? color.overlay : "transparent",
+        ...focusBorder(chrome.ring),
+        hover: { backgroundColor: color.accent },
       }}
     >
       <Txt
-        tone="text"
+        tone="foreground"
         size="body"
         weight={checked ? "medium" : "regular"}
         truncate
@@ -229,7 +210,7 @@ function SortMenuItem({
           justifyContent: "center",
         }}
       >
-        {checked ? <Icon name="check" color={color.text} size={14} /> : null}
+        {checked ? <Icon name="check" color={color.foreground} size={14} /> : null}
       </div>
     </div>
   )

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { color, measure } from "../../theme.ts"
-import { ratioFromPointer } from "../../scrubber.ts"
+import { asPaintedBox, ratioFromPointer } from "../../scrubber.ts"
 import { SeekBar } from "./seek-bar.tsx"
 
 const flushReact = async () => {
@@ -56,9 +56,9 @@ describe("seek bar painted bounds", () => {
       root.renderer.flush()
       const track = root.renderer.findByTestId("seek-track")
       expect(track).toBeTruthy()
-      const box = track ? root.renderer.getElementBounds(track.id) : null
-      expect(box && box[2] > 80).toBe(true)
-      return { root, seeks, move, up, box: { left: box![0], width: box![2] }, y: box![1] + box![3] / 2 }
+      const box = track ? asPaintedBox(root.renderer.getElementBounds(track.id)) : null
+      expect(box && box.width > 80).toBe(true)
+      return { root, seeks, move, up, box: { left: box!.x, width: box!.width }, y: box!.y + box!.height / 2 }
     }
 
     const click = async (layout: ReturnType<typeof measureLayout>, ratio: number) => {
@@ -114,9 +114,9 @@ describe("seek bar painted bounds", () => {
     root.renderer.flush()
     const track = root.renderer.findByTestId("seek-track")
     if (track) {
-      const box = root.renderer.getElementBounds(track.id)
+      const box = asPaintedBox(root.renderer.getElementBounds(track.id))
       if (box) {
-        root.renderer.nativeSimulateMouseMove(box[0] + box[2] * 0.4, box[1] + box[3] / 2)
+        root.renderer.nativeSimulateMouseMove(box.x + box.width * 0.4, box.y + box.height / 2)
         root.renderer.dispatchNativeEvents()
         await flushReact()
         root.renderer.flush()
@@ -153,13 +153,13 @@ describe("seek bar painted bounds", () => {
         root.renderer.flush()
         await flushReact()
       }
-      const box = root.renderer.getElementBounds(root.renderer.findByTestId("seek-track")!.id)!
+      const box = asPaintedBox(root.renderer.getElementBounds(root.renderer.findByTestId("seek-track")!.id))!
       let missed = 0
-      for (let x = box[0]! + 1; x < box[0]! + box[2]! - 1; x += 7) {
+      for (let x = box.x + 1; x < box.x + box.width - 1; x += 7) {
         for (const dy of [-16, 0, 16]) {
           const before = seeks.length
-          root.renderer.nativeSimulateMouseDown(x, box[1]! + box[3]! / 2 + dy)
-          root.renderer.nativeSimulateMouseUp(x, box[1]! + box[3]! / 2 + dy)
+          root.renderer.nativeSimulateMouseDown(x, box.y + box.height / 2 + dy)
+          root.renderer.nativeSimulateMouseUp(x, box.y + box.height / 2 + dy)
           if (seeks.length === before) missed += 1
         }
       }
@@ -195,9 +195,9 @@ describe("seek bar painted bounds", () => {
       root.renderer.flush()
       await flushReact()
     }
-    const box = root.renderer.getElementBounds(root.renderer.findByTestId("seek-track")!.id)!
-    const y = box[1]! + box[3]! / 2
-    const at = (ratio: number) => box[0]! + box[2]! * ratio
+    const box = asPaintedBox(root.renderer.getElementBounds(root.renderer.findByTestId("seek-track")!.id))!
+    const y = box.y + box.height / 2
+    const at = (ratio: number) => box.x + box.width * ratio
     root.renderer.nativeSimulateMouseDown(at(0.2), y)
     await flushReact()
     render(20) // playback tick mid-drag

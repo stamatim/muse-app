@@ -2,10 +2,11 @@ import { render } from "@gpuix/react"
 
 import { MuseApp } from "./src/library-app.tsx"
 import { SIDEBAR_MIN } from "./src/pane-resize.ts"
-import { PLAYER_COMPACT_MIN } from "./src/player-bar.tsx"
+import { PLAYER_MIN } from "./src/player-chrome.ts"
+import { SIDEBAR_EDGE } from "./src/pane-resize.ts"
 
-/** Narrowest window where the compact player toolbar still fits beside the narrowest sidebar. */
-const MIN_WIDTH = SIDEBAR_MIN + 1 + PLAYER_COMPACT_MIN
+/** Narrowest window where the player bar still fits beside the narrowest sidebar. */
+const MIN_WIDTH = SIDEBAR_MIN + SIDEBAR_EDGE + PLAYER_MIN
 /** Room header, column head, a few rows, player and status strip. */
 const MIN_HEIGHT = 600
 

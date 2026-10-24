@@ -65,8 +65,8 @@ describe("waveform scrubber", () => {
   })
 
   test("maps window x across the full waveform from floating player chrome", () => {
-    expect(WAVEFORM_INSET_LEFT).toBe(673)
-    expect(WAVEFORM_INSET_RIGHT).toBe(192)
+    expect(WAVEFORM_INSET_LEFT).toBe(485)
+    expect(WAVEFORM_INSET_RIGHT).toBe(276)
     expect(WAVEFORM_INSET_LEFT).toBeGreaterThan(measure.sidebar)
     expect(WAVEFORM_INSET_RIGHT).toBeGreaterThan(80)
     const geo = waveformGeometry(1280)

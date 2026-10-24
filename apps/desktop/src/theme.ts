@@ -1,57 +1,88 @@
-/** Design tokens for the gpuix UI. Dark, monochrome, one accent. */
+/** Muse theme. Values come from the Stamati design system; gpuix paints hex, not CSS. */
 
-export const ACCENT = "#007BFF"
+import { dsHex, dsMotionMs, dsRadiusRem } from "./theme.generated.ts"
+
+/** Muse is a dark desktop app. Light tokens ship in `dsHex.light` for a later appearance switch. */
+export const appearance = "dark" as const
+
+const hex = dsHex[appearance]
+
+/** 16px root, matching the design-system rem scale. */
+const ROOT_PX = 16
+const radiusBase = dsRadiusRem * ROOT_PX
 
 export const color = {
-  black: "#000000",
-  white: "#FFFFFF",
-  canvas: "#0A0A0A",
-  sidebar: "#000000",
-  raised: "#161616",
-  overlay: "#FFFFFF14",
-  overlayStrong: "#FFFFFF24",
-  border: "#FFFFFF1F",
-  borderStrong: "#FFFFFF33",
-  /** Field and switch edges: 3:1 against `raised` (WCAG 1.4.11). */
-  borderInput: "#FFFFFF54",
-  divider: "#1A1A1A",
-  text: "#F5F5F5",
-  secondary: "#A3A3A3",
-  /** 4.5:1 on every surface it is painted on, down to a focused row (`overlayStrong` on canvas). */
-  tertiary: "#949494",
-  muted: "#525252",
-  inverse: "#000000",
-  stripe: "#FFFFFF0A",
-  rowSelected: "#FFFFFF14",
-  /** On-state fill for toggling icon buttons (Shuffle, Repeat): 3:1 against `raised`, so state is not hue alone. */
-  activeFill: "#FFFFFF54",
-  accent: ACCENT,
-  accentMuted: "#007BFF33",
-  accentSubtle: "#007BFF1A",
-  onAccent: "#FFFFFF",
-} as const
+  background: hex.background,
+  foreground: hex.foreground,
+  card: hex.card,
+  cardForeground: hex["card-foreground"],
+  popover: hex.popover,
+  popoverForeground: hex["popover-foreground"],
+  primary: hex.primary,
+  primaryForeground: hex["primary-foreground"],
+  /** Surface — hover/secondary fill. Not body text. */
+  secondary: hex.secondary,
+  secondaryForeground: hex["secondary-foreground"],
+  /** Surface — muted band. Not body text. */
+  muted: hex.muted,
+  mutedForeground: hex["muted-foreground"],
+  /** Surface — hover wash. Not a brand hue. */
+  accent: hex.accent,
+  accentForeground: hex["accent-foreground"],
+  destructive: hex.destructive,
+  borderSubtle: hex["border-subtle"],
+  border: hex.border,
+  borderStrong: hex["border-strong"],
+  separator: hex.separator,
+  input: hex.input,
+  ring: hex.ring,
+  sidebar: hex.sidebar,
+  sidebarForeground: hex["sidebar-foreground"],
+  sidebarPrimary: hex["sidebar-primary"],
+  sidebarPrimaryForeground: hex["sidebar-primary-foreground"],
+  sidebarAccent: hex["sidebar-accent"],
+  sidebarAccentForeground: hex["sidebar-accent-foreground"],
+  sidebarBorder: hex["sidebar-border"],
+  sidebarRing: hex["sidebar-ring"],
+  invert: hex.invert,
+  invertForeground: hex["invert-foreground"],
+  invertMutedForeground: hex["invert-muted-foreground"],
+  chart: {
+    1: hex["chart-1"],
+    2: hex["chart-2"],
+    3: hex["chart-3"],
+    4: hex["chart-4"],
+    5: hex["chart-5"],
+  },
+  tag: {
+    success: hex["tag-success"],
+    warning: hex["tag-warning"],
+    error: hex["tag-error"],
+    light: hex["tag-light"],
+    medium: hex["tag-medium"],
+    heavy: hex["tag-heavy"],
+    soft: hex["tag-soft"],
+    rigid: hex["tag-rigid"],
+    selection: hex["tag-selection"],
+    nudge: hex["tag-nudge"],
+    buzz: hex["tag-buzz"],
+  },
 
-/**
- * @deprecated Prefer `color`. Kept so existing screens can migrate incrementally.
- * Names map onto the monochrome + accent palette (no leftover terracotta).
- */
-export const C = {
-  canvas: color.canvas,
-  sidebar: color.sidebar,
-  raised: color.raised,
-  overlay: color.overlay,
-  overlayStrong: color.overlayStrong,
-  border: color.border,
-  sidebarBorder: color.divider,
-  text: color.text,
-  secondary: color.secondary,
-  tertiary: color.tertiary,
-  ghost: color.muted,
-  accent: color.accent,
-  accentDim: color.accentMuted,
-  onAccent: color.onAccent,
-  danger: color.white,
-  ok: color.secondary,
+  /** @deprecated Role aliases for screens that still use the old Muse names. */
+  canvas: hex.background,
+  text: hex.foreground,
+  raised: hex.card,
+  overlay: hex.accent,
+  overlayStrong: hex.secondary,
+  divider: hex.separator,
+  tertiary: hex["muted-foreground"],
+  inverse: hex["primary-foreground"],
+  stripe: hex.muted,
+  rowSelected: hex.accent,
+  onAccent: hex["primary-foreground"],
+  onPrimary: hex["primary-foreground"],
+  white: hex.foreground,
+  black: hex.background,
 } as const
 
 export const space = {
@@ -75,7 +106,7 @@ export const type = {
     micro: 11,
     caption: 12,
     body: 13,
-    bodyLg: 14, // standard control labels / buttons
+    bodyLg: 14,
     title: 16,
     heading: 20,
     display: 28,
@@ -89,9 +120,13 @@ export const type = {
 } as const
 
 export const radius = {
-  sm: 4,
-  md: 8,
-  lg: 12,
+  sm: Math.round(radiusBase * 0.6),
+  md: Math.round(radiusBase * 0.8),
+  lg: Math.round(radiusBase),
+  xl: Math.round(radiusBase * 1.4),
+  "2xl": Math.round(radiusBase * 1.8),
+  "3xl": Math.round(radiusBase * 2.2),
+  "4xl": Math.round(radiusBase * 2.6),
   full: 999,
 } as const
 
@@ -100,21 +135,25 @@ export const stroke = {
 } as const
 
 export const motion = {
-  duration: 0.16,
+  duration: dsMotionMs.sidebarRevealOpen / 1000,
   pressDuration: 0.14,
   enterDuration: 0.16,
   exitDuration: 0.12,
   ease: "easeOut" as const,
   hoverOpacity: 0.88,
   activeOpacity: 0.76,
-  disabledOpacity: 0.38,
+  disabledOpacity: 0.5,
+  buttonMs: 150,
+  sidebarRevealOpen: dsMotionMs.sidebarRevealOpen,
+  sidebarRevealClose: dsMotionMs.sidebarRevealClose,
 }
 
 export const measure = {
-  /** Dense toolbar chips and compact icon hits. */
+  /** Dense toolbar chips and compact icon hits. DS `sm` / `icon-sm` = 32. */
   controlSm: 32,
-  /** Standard text buttons and fields. ElevenLabs UI `h-9`. */
-  control: 36,
+  /** Fields and `lg` buttons. DS default button is 36 (`h-9`). */
+  control: 40,
+  button: 36,
   iconSm: 32,
   icon: 36,
   row: 48,
@@ -126,9 +165,7 @@ export const measure = {
   cover: 120,
   waveform: 22,
   waveformHit: 44,
-  /** Visual height of the solid seek track. Hover does not change this. */
   seek: 10,
-  /** Read-only full-file waveform in the expanded now-playing card. */
   fileWave: 36,
   durationCol: 56,
   seekTime: 52,
@@ -145,7 +182,6 @@ export const measure = {
   toast: 320,
   toastOffset: 16,
   menu: 220,
-  /** Inner floating player pill. */
   player: 64,
   playerWrap: 8,
   playerCover: 32,
@@ -162,8 +198,8 @@ export function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value))
 }
 
-function hexChannel(hex: string, index: number): number {
-  const raw = hex.startsWith("#") ? hex.slice(1) : hex
+function hexChannel(hexColor: string, index: number): number {
+  const raw = hexColor.startsWith("#") ? hexColor.slice(1) : hexColor
   const pair = raw.length === 3 ? `${raw[index]}${raw[index]}` : raw.slice(index * 2, index * 2 + 2)
   return Number.parseInt(pair, 16)
 }
@@ -173,15 +209,61 @@ export function mixRgb(a: string, b: string, t: number): string {
   const p = clamp01(t)
   const mix = (index: number) =>
     Math.round(hexChannel(a, index) + (hexChannel(b, index) - hexChannel(a, index)) * p)
-  const hex = (value: number) =>
-    Math.max(0, Math.min(255, value)).toString(16).padStart(2, "0").toUpperCase()
-  return `#${hex(mix(0))}${hex(mix(1))}${hex(mix(2))}`
+  const toHex = (value: number) =>
+    Math.max(0, Math.min(255, value)).toString(16).padStart(2, "0")
+  return `#${toHex(mix(0))}${toHex(mix(1))}${toHex(mix(2))}`
 }
 
-/** Visualizer tone: quiet gray → white, then accent at high energy. */
+/**
+ * gpuix has no alpha. Approximate `color-mix` / `/n` fills the web registry uses.
+ * `amount` is the share of `tint` over `surface`.
+ */
+export function wash(surface: string, tint: string, amount: number): string {
+  return mixRgb(surface, tint, amount)
+}
+
+export const fill = {
+  primaryHover: wash(color.primary, color.background, 0.2),
+  secondaryHover: wash(color.secondary, color.foreground, 0.08),
+  destructive: wash(color.background, color.destructive, 0.2),
+  destructiveHover: wash(color.background, color.destructive, 0.3),
+  input: wash(color.background, color.input, 0.3),
+  inputHover: wash(color.background, color.input, 0.5),
+  /** Selected row. Chromatic — one emphasis in the list, not a second primary button. */
+  selection: wash(color.background, color.sidebarPrimary, 0.22),
+  /**
+   * Popover / menu / toast above `--card`. `--popover` hex equals `--card`;
+   * gpuix has no alpha, so a 6% foreground wash is the raised step.
+   */
+  raised: wash(color.card, color.foreground, 0.06),
+  /** Idle list row. Solid so GPUI hit-tests it; matches the canvas. */
+  rowIdle: color.background,
+}
+
+/** @deprecated Prefer `color` / `fill`. Kept so leftover `C.*` imports still compile. */
+export const C = {
+  canvas: color.canvas,
+  sidebar: color.sidebar,
+  raised: color.raised,
+  overlay: color.overlay,
+  overlayStrong: color.overlayStrong,
+  border: color.border,
+  sidebarBorder: color.sidebarBorder,
+  text: color.text,
+  secondary: color.mutedForeground,
+  tertiary: color.mutedForeground,
+  ghost: color.mutedForeground,
+  accent: color.primary,
+  accentDim: fill.selection,
+  onAccent: color.onPrimary,
+  danger: color.destructive,
+  ok: color.tag.success,
+} as const
+
+/** Visualizer tone: muted → foreground, then primary at high energy. One hue family. */
 export function visColor(intensity: number): string {
   const t = clamp01(intensity)
-  const base = mixRgb(color.muted, color.white, 0.18 + t * 0.82)
+  const base = mixRgb(color.mutedForeground, color.foreground, 0.18 + t * 0.82)
   if (t < 0.62) return base
-  return mixRgb(base, color.accent, (t - 0.62) / 0.38)
+  return mixRgb(base, color.primary, (t - 0.62) / 0.38)
 }

@@ -1,6 +1,7 @@
-
+import { a11y, isActivateKey } from "../../a11y.ts"
 import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
+import { hitBox, passthrough } from "../../hit.ts"
 import { stackStyle } from "../../layout.ts"
 import { color, motion, radius } from "../../theme.ts"
 import { Txt } from "./txt.tsx"
@@ -19,17 +20,18 @@ export function Toggle({
   const chrome = useChromeFocus()
   return (
     <div
+      {...a11y({ role: "switch", "aria-label": label, "aria-selected": on })}
       tabIndex={disabled ? undefined : 0}
       testId={label}
       onFocus={chrome.onFocus}
       onBlur={chrome.onBlur}
       onKeyDown={(event) => {
         if (disabled) return
-        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-        if (key === "enter") onChange(!on)
+        if (isActivateKey(event.key ?? event.keyChar ?? "")) onChange(!on)
       }}
       onClick={disabled ? undefined : () => onChange(!on)}
       style={{
+        ...hitBox,
         ...stackStyle({ direction: "row", gap: "md", align: "center" }),
         cursor: "default",
         opacity: disabled ? motion.disabledOpacity : 1,
@@ -39,26 +41,26 @@ export function Toggle({
     >
       <div
         style={{
-          width: 36,
-          height: 20,
+          ...passthrough,
+          width: 32,
+          height: 18,
           borderRadius: radius.full,
           paddingLeft: 2,
           paddingRight: 2,
-          backgroundColor: on ? color.accent : color.borderInput,
+          backgroundColor: on ? color.primary : color.input,
           display: "flex",
           flexDirection: "row",
           alignItems: "center",
           justifyContent: on ? "flex-end" : "flex-start",
-          // The switch track is paint; the labelled row owns the click.
-          pointerEvents: "none",
         }}
       >
         <div
           style={{
-            width: 16,
-            height: 16,
+            ...passthrough,
+            width: 14,
+            height: 14,
             borderRadius: radius.full,
-            backgroundColor: on ? color.onAccent : color.text,
+            backgroundColor: on ? color.primaryForeground : color.foreground,
           }}
         />
       </div>

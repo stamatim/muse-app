@@ -9,7 +9,8 @@
       "name": "muse-desktop",
       "version": "0.1.0",
       "dependencies": {
-        "@gpuix/react": "^0.7.0",
+        "@gpuix/native": "0.8.0",
+        "@gpuix/react": "0.8.0",
         "@muse/domain": "workspace:*",
         "@muse/identity": "workspace:*",
         "@muse/player": "workspace:*",
@@ -22,7 +23,7 @@
         "typescript": "^5.9.2",
       },
       "optionalDependencies": {
-        "@gpuix/native-darwin-arm64": "0.7.0",
+        "@gpuix/native-darwin-arm64": "0.8.0",
       },
     },
     "native/identity": {
@@ -60,15 +61,15 @@
 
     "@emnapi/wasi-threads": ["@emnapi/wasi-threads@1.2.1", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-uTII7OYF+/Mes/MrcIOYp5yOtSMLBWSIoLPpcgwipoiKbli6k322tcoFsxoIIxPDqW01SQGAgko4EzZi2BNv2w=="],
 
-    "@gpuix/native": ["@gpuix/native@0.7.0", "", { "optionalDependencies": { "@gpuix/native-darwin-arm64": "0.7.0", "@gpuix/native-linux-x64-gnu": "0.7.0", "@gpuix/native-win32-x64-msvc": "0.7.0" } }, "sha512-nyYTs+edJ4aztXltcwkRzbmFwVEHcP0r4OmnHfvufbM/m+vOISkAZOMGw7F8QmDd0x/PPHUTCTVi76U5VBal8Q=="],
+    "@gpuix/native": ["@gpuix/native@0.8.0", "", { "optionalDependencies": { "@gpuix/native-darwin-arm64": "0.8.0", "@gpuix/native-linux-x64-gnu": "0.8.0", "@gpuix/native-win32-x64-msvc": "0.8.0" } }, "sha512-8a/6svRiTSHbEHCDARiX/Fq7KS8pewtY93P1BDfY/fCwyzJicVG13KOOfRRYqPPDzyT+HZ8OpNyA2bWe5k9hQg=="],
 
-    "@gpuix/native-darwin-arm64": ["@gpuix/native-darwin-arm64@0.7.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-ZnAdAqoL60tZH+u4sJKWSY4Cx9cfsFxtqkgMoD39FdMSAgtXhg5b6qHaSltBrc7VMs5z8cVxxI9fK9KR+LjTNg=="],
+    "@gpuix/native-darwin-arm64": ["@gpuix/native-darwin-arm64@0.8.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-qMRgk7aEhrgTwvOyhgrkvuVDtBYF5GseQyH1cboHVClcNgh9cAUCsMnJpY1rPnrHaD/S6Rfn9bFaMpyQEvsfcg=="],
 
-    "@gpuix/native-linux-x64-gnu": ["@gpuix/native-linux-x64-gnu@0.7.0", "", { "os": "linux", "cpu": "x64" }, "sha512-jch73oOMDX5kr+Qe6SjFQ7jroCnjgo42cYEVQ8UonWLOVxRIhXo0InJEgLk70HJ9bgNkKXwBSoqBTXBpG/Xgng=="],
+    "@gpuix/native-linux-x64-gnu": ["@gpuix/native-linux-x64-gnu@0.8.0", "", { "os": "linux", "cpu": "x64" }, "sha512-2cdD7PRqaGSltV83bHgAKOwLkPY5+OKncCQyBh/NKBN5+onjYHZ2LbHRsotWNarhzHCobgMaIr2vXmimeLklYQ=="],
 
-    "@gpuix/native-win32-x64-msvc": ["@gpuix/native-win32-x64-msvc@0.7.0", "", { "os": "win32", "cpu": "x64" }, "sha512-NTJPEmyU2Cxn+nejY7H8f7htZS3WVz79ek+R7gnAlFtASKvPaUtUYCKHrhAb1HToxqVm7cvaKf3ZxjY3ej4BCw=="],
+    "@gpuix/native-win32-x64-msvc": ["@gpuix/native-win32-x64-msvc@0.8.0", "", { "os": "win32", "cpu": "x64" }, "sha512-Hs8ocB9Lta93lqsbHGaLYbGBX8popxomkq1TH3XeIKkGfheSI8bAOgztO+rDQC8U05eUnNEMkVFeYysFrvnsrw=="],
 
-    "@gpuix/react": ["@gpuix/react@0.7.0", "", { "dependencies": { "@gpuix/native": "^0.7.0", "eventsource-parser": "^4.1.0", "react-reconciler": "^0.31.0", "zod": "^4.4.3" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0" } }, "sha512-L8lL/OmFkL0DI9Cip13kbdnOo2tNTvboHu01O4Qyph/LAb8og0BSs3QAzeG1vUBddZNFysAQlbhjWPBNCOke+g=="],
+    "@gpuix/react": ["@gpuix/react@0.8.0", "", { "dependencies": { "@gpuix/native": "^0.8.0", "eventsource-parser": "^4.1.0", "react-reconciler": "^0.31.0", "zod": "^4.4.3" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0" } }, "sha512-brJuiYTH2lYbbSAzuqUMzAp/JfC8oytQ+jFhKzj7TVgkS3bBleco8Tp6B78DXlYYLbVadTncWBQlJAbWAwF9ow=="],
 
     "@inquirer/ansi": ["@inquirer/ansi@2.0.8", "", {}, "sha512-WpQM+Ti6Z40EFwwt+uL2p4UabT+W179zHp6HhLVOzfbwnVn05IPO/eXIZXGNqcT1jbQ15SujNLzQ39k4QPPxBQ=="],
 

@@ -2,7 +2,7 @@
 
 Muse lays out with a small set of shared components. Spacing comes from the 4px `space` scale in `theme.ts`. Do not invent ad-hoc gaps or paddings when a token exists.
 
-**Base.** This document lands on the play-queue + waveform stack (`cursor/full-file-waveform-ebae`), not yet merged `main`.
+**Base.** Color, radius, and component chrome live in [design-language.md](./design-language.md). This file is the layout contract.
 
 ## Tokens
 

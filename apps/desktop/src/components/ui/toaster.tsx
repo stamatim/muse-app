@@ -1,11 +1,12 @@
 import { motion as Motion } from "@gpuix/react"
 
-import { useChromeFocus } from "../../chrome-focus.ts"
-import { focusBorder } from "../../focus-style.ts"
+import { capturePointer, hitBox } from "../../hit.ts"
 import { GAP } from "../../layout.ts"
+import { PLAYER_STACK } from "../../player-chrome.ts"
 import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
 import { dismissToast, pauseToasts, resumeToasts, type Toast } from "../../toast-queue.ts"
-import { color, measure, motion, radius, stroke } from "../../theme.ts"
+import { a11y, isActivateKey } from "../../a11y.ts"
+import { color, fill, measure, motion, radius, stroke } from "../../theme.ts"
 import { IconButton } from "./icon-button.tsx"
 import { HStack, VStack } from "./stack.tsx"
 import { Txt } from "./txt.tsx"
@@ -28,9 +29,10 @@ export function Toaster({
       onMouseEnter={() => onChange(pauseToasts(toasts))}
       onMouseLeave={() => onChange(resumeToasts(toasts))}
       style={{
+        ...capturePointer,
         position: "absolute",
         right: measure.toastOffset,
-        bottom: measure.player + measure.status + GAP.md,
+        bottom: PLAYER_STACK + measure.status + GAP.md,
         width: measure.toast,
       }}
     >
@@ -52,9 +54,9 @@ export function Toaster({
             paddingLeft: GAP.md,
             paddingRight: GAP.sm,
             borderRadius: radius.md,
-            backgroundColor: color.raised,
+            backgroundColor: fill.raised,
             borderWidth: stroke.hairline,
-            borderColor: toast.kind === "error" ? color.borderStrong : color.border,
+            borderColor: toast.kind === "error" ? color.destructive : color.border,
           }}
         >
           <VStack gap="none" grow style={{ gap: 2 }}>
@@ -63,19 +65,31 @@ export function Toaster({
               {toast.title}
             </Txt>
             {toast.detail ? (
-              <Txt tone="tertiary" size="caption">
+              <Txt tone="muted" size="caption">
                 {toast.detail}
               </Txt>
             ) : null}
             {toast.action ? (
-              <ToastAction
-                id={toast.action.id}
-                label={toast.action.label}
-                onRun={() => {
-                  onChange(dismissToast(toasts, toast.id))
-                  onAction(toast)
+              <div
+                {...a11y({ role: "button", "aria-label": toast.action.label })}
+                testId={`toast-action-${toast.action.id}`}
+                tabIndex={0}
+                onClick={() => onAction(toast)}
+                onKeyDown={(event) => {
+                  if (isActivateKey(event.key ?? event.keyChar ?? "")) onAction(toast)
                 }}
-              />
+                style={{
+                  ...hitBox,
+                  alignSelf: "flex-start",
+                  paddingTop: GAP.xs,
+                  cursor: "default",
+                  hover: { opacity: motion.hoverOpacity },
+                }}
+              >
+                <Txt tone="primary" size="caption" weight="medium">
+                  {toast.action.label}
+                </Txt>
+              </div>
             ) : null}
           </VStack>
           <IconButton
@@ -88,35 +102,5 @@ export function Toaster({
         </Motion.div>
       ))}
     </VStack>
-  )
-}
-
-/** Undo-style text action. Runs once, then the toast goes away. */
-function ToastAction({ id, label, onRun }: { id: string; label: string; onRun: () => void }) {
-  const chrome = useChromeFocus()
-  return (
-    <div
-      testId={`toast-action-${id}`}
-      tabIndex={0}
-      onFocus={chrome.onFocus}
-      onBlur={chrome.onBlur}
-      onClick={onRun}
-      onKeyDown={(event) => {
-        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-        if (key === "enter") onRun()
-      }}
-      style={{
-        alignSelf: "flex-start",
-        marginTop: GAP.xs,
-        borderRadius: radius.sm,
-        cursor: "default",
-        hover: { opacity: motion.hoverOpacity },
-        ...focusBorder(chrome.ring),
-      }}
-    >
-      <Txt tone="accent" size="caption" weight="medium">
-        {label}
-      </Txt>
-    </div>
   )
 }

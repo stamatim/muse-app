@@ -47,7 +47,7 @@ export function SelectionBar({
         paddingRight: GAP.lg,
         borderWidth: stroke.hairline,
         borderColor: color.border,
-        backgroundColor: color.raised,
+        backgroundColor: color.card,
         flexShrink: 0,
       }}
     >

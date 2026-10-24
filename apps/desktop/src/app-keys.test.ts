@@ -38,10 +38,11 @@ describe("app keys", () => {
     expect(interpretKey("a", { ctrl: true }, true)).toBeNull()
   })
 
-  test("focused chrome keeps Space as play and leaves arrows to the control", () => {
-    expect(interpretKey("space", {}, { typing: false, chrome: true })).toEqual({ type: "play-pause" })
+  test("focused chrome leaves Space and arrows to the control", () => {
+    expect(interpretKey("space", {}, { typing: false, chrome: true })).toBeNull()
     expect(interpretKey("left", {}, { typing: false, chrome: true })).toBeNull()
     expect(interpretKey("enter", {}, { typing: false, chrome: true })).toBeNull()
+    expect(interpretKey("space", {}, { typing: false, chrome: false })).toEqual({ type: "play-pause" })
   })
 
   test("seekTarget clamps to the loaded duration", () => {

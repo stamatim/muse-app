@@ -50,7 +50,7 @@ export function BarVisualizer({
               width: barW,
               height: px,
               borderRadius: radius.full,
-              backgroundColor: mode === "wave" ? visColor(value) : color.overlayStrong,
+              backgroundColor: mode === "wave" ? visColor(value) : color.secondary,
               flexShrink: 0,
             }}
           />

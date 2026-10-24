@@ -1,24 +1,21 @@
 import { motion as Motion } from "@gpuix/react"
-import { useState } from "react"
 
+import { a11y, isActivateKey } from "../../a11y.ts"
 import { useChromeFocus } from "../../chrome-focus.ts"
+import { focusBorder } from "../../focus-style.ts"
+import { capturePointer, hitBox } from "../../hit.ts"
 import { GAP, stackStyle } from "../../layout.ts"
-import { stepEnabled } from "../../menu-nav.ts"
 import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
-import { color, measure, motion, radius, stroke } from "../../theme.ts"
+import { color, fill, measure, motion, radius, stroke } from "../../theme.ts"
 import { Txt } from "./txt.tsx"
 
 export type MenuItem = {
   id: string
   label: string
   enabled?: boolean
+  destructive?: boolean
 }
 
-/**
- * Row action menu. Takes keyboard focus when it opens so Up / Down / Home / End
- * walk the enabled items and Enter picks one. Chrome focus keeps those keys from
- * also moving the track list underneath.
- */
 export function ActionMenu({
   items,
   onPick,
@@ -29,70 +26,84 @@ export function ActionMenu({
   onClose: () => void
 }) {
   const enter = overlayEnter(prefersReducedMotion())
-  const chrome = useChromeFocus()
-  const enabled = items.map((item) => item.enabled !== false)
-  const [active, setActive] = useState(() => stepEnabled(enabled, -1, 1))
-  const pick = (index: number) => {
-    const item = items[index]
-    if (!item || item.enabled === false) return
-    onPick(item.id)
-    onClose()
-  }
   return (
     <Motion.div initial={enter.initial} animate={enter.animate} transition={enter.transition} style={{ width: measure.menu }}>
+      <div
+        {...a11y({ role: "menu", "aria-label": "Track actions" })}
+        testId="action-menu"
+        onMouseDownOutside={onClose}
+        style={{
+          ...capturePointer,
+          ...stackStyle({ direction: "column", gap: "none" }),
+          width: measure.menu,
+          maxHeight: 320,
+          overflowY: "scroll",
+          minHeight: 0,
+          paddingTop: GAP.xs,
+          paddingBottom: GAP.xs,
+          borderRadius: radius.lg,
+          backgroundColor: fill.raised,
+          borderWidth: stroke.hairline,
+          borderColor: color.border,
+        }}
+      >
+        {items.map((item) => (
+          <MenuRow key={item.id} item={item} onPick={onPick} onClose={onClose} />
+        ))}
+      </div>
+    </Motion.div>
+  )
+}
+
+function MenuRow({
+  item,
+  onPick,
+  onClose,
+}: {
+  item: MenuItem
+  onPick: (id: string) => void
+  onClose: () => void
+}) {
+  const chrome = useChromeFocus()
+  const disabled = item.enabled === false
+  return (
     <div
-      testId="action-menu"
-      tabIndex={0}
-      autoFocus
+      {...a11y({ role: "menuitem", "aria-label": item.label })}
+      testId={`menu-${item.id}`}
+      tabIndex={disabled ? undefined : 0}
       onFocus={chrome.onFocus}
       onBlur={chrome.onBlur}
-      onMouseDownOutside={onClose}
+      onClick={() => {
+        if (disabled) return
+        onPick(item.id)
+        onClose()
+      }}
       onKeyDown={(event) => {
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-        if (key === "down") setActive((current) => stepEnabled(enabled, current, 1))
-        else if (key === "up") setActive((current) => stepEnabled(enabled, current, -1))
-        else if (key === "home") setActive(stepEnabled(enabled, -1, 1))
-        else if (key === "end") setActive(stepEnabled(enabled, enabled.length, -1))
-        else if (key === "enter") pick(active)
-        else if (key === "escape") onClose()
+        if (isActivateKey(key) && !disabled) {
+          onPick(item.id)
+          onClose()
+        }
+        if (key === "escape") onClose()
       }}
       style={{
-        ...stackStyle({ direction: "column", gap: "none" }),
-        width: measure.menu,
-        paddingTop: GAP.xs,
-        paddingBottom: GAP.xs,
-        borderRadius: radius.md,
-        backgroundColor: color.raised,
-        borderWidth: stroke.hairline,
-        borderColor: color.borderStrong,
+        ...hitBox,
+        ...stackStyle({ direction: "row", gap: "sm", align: "center" }),
+        height: measure.controlSm,
+        minHeight: measure.controlSm,
+        maxHeight: measure.controlSm,
+        paddingLeft: GAP.md,
+        paddingRight: GAP.md,
+        backgroundColor: fill.raised,
+        opacity: disabled ? motion.disabledOpacity : 1,
+        cursor: "default",
+        ...focusBorder(chrome.ring),
+        hover: disabled ? undefined : { backgroundColor: color.accent },
       }}
     >
-      {items.map((item, index) => (
-        <div
-          key={item.id}
-          testId={`menu-${item.id}`}
-          onClick={() => pick(index)}
-          onMouseEnter={() => {
-            if (item.enabled !== false) setActive(index)
-          }}
-          style={{
-            ...stackStyle({ direction: "row", gap: "sm", align: "center" }),
-            height: measure.controlSm,
-            minHeight: measure.controlSm,
-            maxHeight: measure.controlSm,
-            paddingLeft: GAP.md,
-            paddingRight: GAP.md,
-            opacity: item.enabled === false ? motion.disabledOpacity : 1,
-            backgroundColor: index === active && item.enabled !== false ? color.overlay : "transparent",
-            cursor: "default",
-          }}
-        >
-          <Txt tone="text" size="body" truncate>
-            {item.label}
-          </Txt>
-        </div>
-      ))}
+      <Txt tone={item.destructive ? "destructive" : "foreground"} size="body" truncate>
+        {item.label}
+      </Txt>
     </div>
-    </Motion.div>
   )
 }

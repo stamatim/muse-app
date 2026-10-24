@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react"
 
+import { a11y } from "../../a11y.ts"
 import { GAP } from "../../layout.ts"
-import { color, measure, radius, stroke, type } from "../../theme.ts"
+import { color, fill, measure, radius, stroke, type } from "../../theme.ts"
 import { Icon } from "./icon.tsx"
 import { HStack, VStack } from "./stack.tsx"
 import { Txt } from "./txt.tsx"
@@ -24,10 +25,9 @@ function FieldShell({
         paddingLeft: GAP.md,
         paddingRight: GAP.md,
         borderRadius: radius.md,
-        backgroundColor: color.raised,
+        backgroundColor: fill.input,
         borderWidth: stroke.hairline,
-        // borderInput is 3:1 on cards, where field and card share the `raised` fill (WCAG 1.4.11).
-        borderColor: focused ? color.accent : color.borderInput,
+        borderColor: focused ? color.ring : color.input,
         overflow: "hidden",
       }}
     >
@@ -43,6 +43,7 @@ function FieldInput({
   onSubmit,
   onFocus,
   onBlur,
+  ariaLabel,
 }: {
   value: string
   placeholder?: string
@@ -50,22 +51,24 @@ function FieldInput({
   onSubmit?: () => void
   onFocus: () => void
   onBlur: () => void
+  ariaLabel?: string
 }) {
   return (
     <input
+      {...a11y({ role: ariaLabel === "Search" ? "searchbox" : "textbox", "aria-label": ariaLabel })}
       value={value}
       placeholder={placeholder}
       onChange={(event) => onChange(event.value ?? "")}
       onSubmit={onSubmit ? () => onSubmit() : undefined}
       onFocus={onFocus}
       onBlur={onBlur}
-      theme={{ caret: color.accent }}
+      theme={{ caret: color.ring }}
       style={{
         flexGrow: 1,
         minWidth: 0,
         fontSize: type.size.bodyLg,
         fontFamily: type.family,
-        color: color.text,
+        color: color.foreground,
       }}
     />
   )
@@ -94,13 +97,14 @@ export function TextField({
   }
   return (
     <VStack gap="sm">
-      <Txt tone="tertiary" size="caption" weight="semibold">
+      <Txt tone="muted" size="micro" weight="semibold">
         {label}
       </Txt>
       <FieldShell focused={focused}>
         <FieldInput
           value={value}
           placeholder={placeholder}
+          ariaLabel={label}
           onChange={onChange}
           onSubmit={onSubmit}
           onFocus={() => set(true)}
@@ -129,14 +133,15 @@ export function SearchField({
   }
   return (
     <VStack gap="sm" grow>
-      <Txt tone="tertiary" size="caption" weight="semibold">
+      <Txt tone="muted" size="micro" weight="semibold">
         Search
       </Txt>
       <FieldShell focused={focused}>
-        <Icon name="search" color={color.tertiary} />
+        <Icon name="search" color={color.mutedForeground} />
         <FieldInput
           value={value}
           placeholder={placeholder}
+          ariaLabel="Search"
           onChange={onChange}
           onFocus={() => set(true)}
           onBlur={() => set(false)}

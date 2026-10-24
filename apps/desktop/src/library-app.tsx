@@ -21,6 +21,7 @@ import {
   type TrackSort,
 } from "@muse/domain"
 
+import { a11y, trackRowLabel } from "./a11y.ts"
 import { actionLabel, nextActionPhase, shouldClearFeedback, type ActionPhase } from "./action-state.ts"
 import { interpretKey, seekTarget } from "./app-keys.ts"
 import { isNavigationKey, setFocusModality, useChromeFocused, useKeyboardModality } from "./chrome-focus.ts"
@@ -65,6 +66,8 @@ import {
 } from "./empty-copy.ts"
 import { coverMime, coverPickHint, isCoverFile, pickCoverFile } from "./file-picker.ts"
 import { copyText, revealPath } from "./host-actions.ts"
+import { Divider } from "./components/ui/divider.tsx"
+import { ListRow } from "./components/ui/list-row.tsx"
 import { SidebarRow } from "./components/ui/sidebar-row.tsx"
 import { Toggle } from "./components/ui/toggle.tsx"
 import { Txt } from "./components/ui/txt.tsx"
@@ -104,6 +107,7 @@ import {
   INSPECTOR_MIN,
   resolveInspectorWidth,
   resolveSidebarWidth,
+  SIDEBAR_EDGE,
   SIDEBAR_MAX,
   SIDEBAR_MIN,
 } from "./pane-resize.ts"
@@ -129,14 +133,18 @@ import {
   type PlayQueue,
   type QueueStep,
 } from "./play-queue.ts"
-import { PLAYER_COMPACT_MIN, PLAYER_FULL_MIN, PlayerBar } from "./player-bar.tsx"
+import { clampSpeed } from "./playback-speed.ts"
+import { PlayerBar } from "./player-bar.tsx"
+import { PLAYER_MIN } from "./player-chrome.ts"
 import { player, retargetPlayback, stopIfPlaying, togglePlayback, tryPlayPath } from "./player-runtime.ts"
 import { formatProgress, inboxRefreshNote, INBOX_REFRESH_MS, nextStatusAfterRefresh } from "./job-status.ts"
 import { loadAppSettings, MuseSession, openSession, saveAppSettings } from "./runtime.ts"
 import { Container } from "./components/ui/container.tsx"
 import { HStack, VStack } from "./components/ui/stack.tsx"
+import { capturePointer, hitBox } from "./hit.ts"
 import { EDGE_INSET, GAP, stackStyle } from "./layout.ts"
-import { color, measure, radius, space, stroke, TITLEBAR_CLEARANCE } from "./theme.ts"
+import { paneColumn, scrollY, scrollYGrow } from "./scroll.ts"
+import { color, fill, measure, radius, space, stroke, TITLEBAR_CLEARANCE } from "./theme.ts"
 
 type View = Room | "settings"
 
@@ -207,12 +215,12 @@ export function MuseApp() {
   const { width: windowWidth, height: windowHeight } = useWindowSize()
   /** The first read can land before the window has a size; do not clamp to a phantom 0px window. */
   const sized = windowWidth > 0
-  /** The sidebar may never squeeze the player below its compact toolbar. */
+  /** The sidebar may never squeeze the player bar below the width it fits in. */
   const sidebarMax = sized
-    ? Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, windowWidth - stroke.hairline - PLAYER_COMPACT_MIN))
+    ? Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, windowWidth - SIDEBAR_EDGE - PLAYER_MIN))
     : SIDEBAR_MAX
   const sidebarShown = Math.min(sidebarWidth, sidebarMax)
-  const mainWidth = sized ? windowWidth - sidebarShown - stroke.hairline : Number.POSITIVE_INFINITY
+  const mainWidth = sized ? windowWidth - sidebarShown - SIDEBAR_EDGE : Number.POSITIVE_INFINITY
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false)
   const [downloadPhase, setDownloadPhase] = useState<ActionPhase>("idle")
@@ -281,6 +289,7 @@ export function MuseApp() {
       setSidebarWidth(resolveSidebarWidth(loaded.sidebarWidth))
       setInspectorWidth(resolveInspectorWidth(loaded.inspectorWidth))
       setQueue(restoreQueue(loaded.queue, () => true))
+      player.setSpeed(clampSpeed(loaded.playbackSpeed))
       setQueueReady(true)
       if (loaded.vaultPath) {
         try {
@@ -964,19 +973,19 @@ export function MuseApp() {
         flexDirection: "row",
         height: "100%",
         position: "relative",
-        backgroundColor: color.canvas,
-        selectionColor: color.accentMuted,
+        backgroundColor: color.background,
+        selectionColor: fill.selection,
       }}
       tabIndex={0}
       autoFocus
     >
-      <div style={{ position: "relative", display: "flex", flexDirection: "row", height: "100%", flexShrink: 0 }}>
       <VStack
         gap="sm"
         style={{
           width: sidebarShown,
           flexShrink: 0,
           height: "100%",
+          minHeight: 0,
           backgroundColor: color.sidebar,
           paddingTop: TITLEBAR_CLEARANCE,
           paddingLeft: GAP.md,
@@ -987,38 +996,38 @@ export function MuseApp() {
           <Txt size="title" weight="bold">
             Muse
           </Txt>
-          <Txt tone="tertiary" size="micro">
+          <Txt tone="muted" size="micro">
             Workshop before the booth · ⌘K
           </Txt>
         </VStack>
-        {VIEWS.map((entry) => (
-          <SidebarRow
-            key={entry.id}
-            icon={entry.icon}
-            label={entry.label}
-            count={entry.id === "settings" ? undefined : counts[entry.id]}
-            active={view === entry.id}
-            onClick={() => {
-              const stays = entry.id !== "settings" && selected?.room === entry.id
-              guardThen(stays ? selectedPath : null, () => {
-                setView(entry.id)
-                setListStart(0)
-                setSortOpen(false)
-                setQuery("")
-                setMenu(null)
-              })
-            }}
-          />
-        ))}
+        <VStack gap="xs" role="navigation" aria-label="Library" style={scrollYGrow}>
+          {VIEWS.map((entry) => (
+            <SidebarRow
+              key={entry.id}
+              icon={entry.icon}
+              label={entry.label}
+              count={entry.id === "settings" ? undefined : counts[entry.id]}
+              active={view === entry.id}
+              onClick={() => {
+                const stays = entry.id !== "settings" && selected?.room === entry.id
+                guardThen(stays ? selectedPath : null, () => {
+                  setView(entry.id)
+                  setListStart(0)
+                  setSortOpen(false)
+                  setQuery("")
+                  setMenu(null)
+                })
+              }}
+            />
+          ))}
+        </VStack>
       </VStack>
-      <div style={{ width: stroke.hairline, height: "100%", backgroundColor: color.divider, flexShrink: 0 }} />
+      <Divider orientation="vertical" />
       <ResizeHandle
         label="Resize sidebar"
-        edge="right"
         onDragStart={(x) => beginResize("sidebar", x)}
         onStep={(deltaX) => stepResize("sidebar", deltaX)}
       />
-      </div>
 
       <div style={{ flexGrow: 1, minWidth: 0, height: "100%", display: "flex", flexDirection: "column" }}>
         {!session ? (
@@ -1065,8 +1074,8 @@ export function MuseApp() {
             onTyping={markTyping}
           />
         ) : (
-          <div style={{ flexGrow: 1, minHeight: 0, display: "flex", flexDirection: "row" }}>
-            <div style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+          <div style={{ ...paneColumn, flexDirection: "row" }}>
+            <div style={paneColumn}>
               <Container kind="pane" style={{ flexShrink: 0 }}>
                 <HStack gap="md">
                   <InspectorToggle open={inspectorOpen} onToggle={() => setInspector(!inspectorOpen)} />
@@ -1155,23 +1164,23 @@ export function MuseApp() {
                   </HStack>
                 ) : null}
                 {view === "inbox" && ingestUrl.trim() && !ingestUrlLooksValid(ingestUrl) ? (
-                  <Txt tone="tertiary" size="caption">
+                  <Txt tone="muted" size="caption">
                     {ingestUrlHint()}
                   </Txt>
                 ) : view === "inbox" ? (
-                  <Txt tone="tertiary" size="caption">
+                  <Txt tone="muted" size="caption">
                     Files dropped in Finder show up here. Identify to resolve keepers. A download is not identity.
                   </Txt>
                 ) : view === "collection" ? (
-                  <Txt tone="tertiary" size="caption">
+                  <Txt tone="muted" size="caption">
                     Processed keepers. Search and sort stay in this room.
                   </Txt>
                 ) : view === "dj" ? (
-                  <Txt tone="tertiary" size="caption">
+                  <Txt tone="muted" size="caption">
                     Tracks in the DJ folder. Toggle lives on a processed track.
                   </Txt>
                 ) : (
-                  <Txt tone="tertiary" size="caption">
+                  <Txt tone="muted" size="caption">
                     Same-format losers. They stay on disk.
                   </Txt>
                 )}
@@ -1198,50 +1207,29 @@ export function MuseApp() {
                   }
                 />
               ) : null}
-              {/* Same box as TrackRow (inset, column widths, trailing "…" slot) so columns line up.
-                  Rows carry a 1px transparent side border for the focus ring; the header has none,
-                  so it adds that pixel back to its padding. */}
               <HStack
-                gap="none"
+                gap="md"
                 style={{
                   height: measure.controlSm,
                   minHeight: measure.controlSm,
                   maxHeight: measure.controlSm,
-                  paddingRight: ROW_TRAIL + stroke.hairline,
+                  paddingLeft: GAP.md,
+                  paddingRight: GAP.lg,
                   flexShrink: 0,
-                  borderTopWidth: stroke.hairline,
-                  borderBottomWidth: stroke.hairline,
-                  borderColor: color.border,
+                  borderWidth: stroke.hairline,
+                  borderColor: color.borderSubtle,
                 }}
               >
-                <HStack
-                  gap="md"
-                  grow
-                  style={{ minWidth: 0, paddingLeft: EDGE_INSET, paddingRight: GAP.lg }}
-                >
-                  <div style={{ width: measure.thumb, flexShrink: 0 }} />
-                  {/* ElevenLabs UI table head: font-medium labels, numbers right-aligned over their column. */}
-                  <Txt tone="tertiary" size="caption" weight="medium" style={{ flexGrow: 1 }}>
-                    Name
-                  </Txt>
-                  <Txt
-                    tone="tertiary"
-                    size="caption"
-                    weight="medium"
-                    style={{ width: measure.durationCol, flexShrink: 0, textAlign: "right" }}
-                  >
-                    Time
-                  </Txt>
-                  <Txt
-                    tone="tertiary"
-                    size="caption"
-                    weight="medium"
-                    style={{ width: measure.badgeCol, flexShrink: 0, paddingLeft: QUALITY_GUTTER }}
-                  >
-                    Quality
-                  </Txt>
-                </HStack>
-                <div style={{ width: measure.iconSm, flexShrink: 0 }} />
+                <div style={{ width: measure.thumb, flexShrink: 0 }} />
+                <Txt tone="muted" size="micro" style={{ flexGrow: 1 }}>
+                  Name
+                </Txt>
+                <Txt tone="muted" size="micro" style={{ width: measure.durationCol, flexShrink: 0 }}>
+                  Time
+                </Txt>
+                <Txt tone="muted" size="micro" style={{ width: measure.badgeCol, flexShrink: 0 }}>
+                  Quality
+                </Txt>
               </HStack>
               <SelectionBar
                 count={selection.paths.length}
@@ -1273,6 +1261,7 @@ export function MuseApp() {
                 )
               ) : (
                 <virtual-list
+                  {...a11y({ role: "listbox", "aria-label": "Tracks" })}
                   itemCount={tracks.length}
                   windowStart={listStart}
                   estimatedItemHeight={measure.row}
@@ -1312,7 +1301,13 @@ export function MuseApp() {
               )}
             </div>
 
-            <div style={{ position: "relative", display: "flex", flexDirection: "row", height: "100%", flexShrink: 0 }}>
+            {inspectorOpen ? (
+              <ResizeHandle
+                label="Resize inspector"
+                onDragStart={(x) => beginResize("inspector", x)}
+                onStep={(deltaX) => stepResize("inspector", deltaX)}
+              />
+            ) : null}
             <Inspector
               open={inspectorOpen}
               width={inspectorWidth}
@@ -1378,21 +1373,11 @@ export function MuseApp() {
                 afterDirty.current = null
               }}
             />
-            {inspectorOpen ? (
-              <ResizeHandle
-                label="Resize inspector"
-                edge="left"
-                onDragStart={(x) => beginResize("inspector", x)}
-                onStep={(deltaX) => stepResize("inspector", deltaX)}
-              />
-            ) : null}
-            </div>
           </div>
         )}
 
         {session ? (
           <PlayerBar
-            compact={mainWidth < PLAYER_FULL_MIN}
             cardMaxHeight={
               windowHeight > 0 ? windowHeight - TITLEBAR_CLEARANCE - measure.player - measure.status - GAP.lg : undefined
             }
@@ -1403,7 +1388,9 @@ export function MuseApp() {
             upcoming={upcoming(queue)}
             shuffle={queue.shuffle}
             repeat={queue.repeat}
+            inspectorOpen={inspectorOpen}
             onToggleExpand={() => setNowPlayingOpen((open) => !open)}
+            onToggleInspector={() => setInspector(!inspectorOpen)}
             onReveal={() => {
               if (!nowPlaying) return
               void revealPath(nowPlaying).then((ok) =>
@@ -1441,22 +1428,26 @@ export function MuseApp() {
               scrubEnd.current = finish
               setScrubbing(Boolean(move))
             }}
+            speed={clampSpeed(settings.playbackSpeed)}
+            onSpeedChange={(next) => void persistSettings({ ...settings, playbackSpeed: next })}
           />
         ) : null}
 
         <HStack
           gap="sm"
+          role="status"
+          aria-label={statusAnnounce(error, statusFromToasts(toasts), status)}
           style={{
             height: measure.status,
             minHeight: measure.status,
-            borderTopWidth: stroke.hairline,
-            borderColor: color.border,
-            paddingLeft: EDGE_INSET,
-            paddingRight: EDGE_INSET,
+            borderWidth: stroke.hairline,
+            borderColor: color.borderSubtle,
+            paddingLeft: GAP.lg,
+            paddingRight: GAP.lg,
           }}
         >
           {/* Busy reads from the progress bar and Cancel, not a pulse: nothing here moves on its own. */}
-          <Txt tone={error ? "text" : "tertiary"} size="caption" truncate style={{ flexGrow: 1, minWidth: 0 }}>
+          <Txt tone={error ? "foreground" : "muted"} size="caption" truncate style={{ flexGrow: 1, minWidth: 0 }}>
             {statusAnnounce(error, statusFromToasts(toasts), status)}
           </Txt>
           {busy ? <ProgressBar done={progressRef.current.done} total={progressRef.current.total} /> : null}
@@ -1513,6 +1504,7 @@ export function MuseApp() {
         <div
           testId="seek-capture"
           style={{
+            ...capturePointer,
             position: "absolute",
             left: 0,
             top: 0,
@@ -1562,50 +1554,32 @@ function TrackRow({
   onMenu: (x: number, y: number) => void
 }) {
   void index
-  /** Set by the cover's own click so the row's double-click does not toggle playback a second time. */
-  const coverClick = useRef(false)
   const title = trackTitle(track)
   const artist = trackArtistLine(track)
   const quality = formatQualityBadge(track)
-  const fill = focused ? color.overlayStrong : selected ? color.rowSelected : "transparent"
   return (
-    <div
-      style={{
-        width: "100%",
-        alignSelf: "stretch",
-        height: measure.row,
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        overflow: "hidden",
-        flexShrink: 0,
-        position: "relative",
-        paddingRight: ROW_TRAIL,
-        backgroundColor: fill,
-        // Transparent until keyboard-focused, so the accent ring never shifts the row's content.
-        borderWidth: stroke.hairline,
-        borderColor: ring ? color.accent : "transparent",
-        hover: { backgroundColor: selected || focused ? fill : color.overlay },
+    <ListRow
+      selected={selected}
+      focused={focused}
+      ring={ring}
+      label={trackRowLabel(title, artist, formatDuration(track.durationSecs), track.playable)}
+      onClick={(event) => {
+        onSelect(event)
+        if ((event.clickCount ?? 1) >= 2 && track.playable) onPlay()
+      }}
+      onAuxClick={(event) => {
+        if (event.isRightClick) {
+          onSelect({ modifiers: undefined, clickCount: 1 })
+          onMenu(event.x ?? 0, event.y ?? 0)
+        }
       }}
     >
       <div
-        onClick={(event) => {
-          const fromCover = coverClick.current
-          coverClick.current = false
-          onSelect(event)
-          if (!fromCover && (event.clickCount ?? 1) >= 2 && track.playable) onPlay()
-        }}
-        onAuxClick={(event) => {
-          if (event.isRightClick) {
-            onSelect({ modifiers: undefined, clickCount: 1 })
-            onMenu(event.x ?? 0, event.y ?? 0)
-          }
-        }}
         style={{
           flexGrow: 1,
           minWidth: 0,
           height: measure.row,
-          paddingLeft: EDGE_INSET - stroke.hairline,
+          paddingLeft: GAP.md,
           paddingRight: GAP.lg,
           ...stackStyle({ direction: "row", gap: "md", align: "center" }),
         }}
@@ -1613,11 +1587,12 @@ function TrackRow({
         <div
           testId={playing ? "Pause" : "Play"}
           onClick={(event) => {
-            coverClick.current = true
+            onSelect({ clickCount: 1 })
             // One click plays; the second click of a double-click is the same gesture.
             if (track.playable && (event.clickCount ?? 1) === 1) onPlay()
           }}
           style={{
+            ...hitBox,
             width: measure.thumb,
             height: measure.thumb,
             flexShrink: 0,
@@ -1639,28 +1614,25 @@ function TrackRow({
           }}
         >
           <HStack gap="xs" style={{ minWidth: 0 }}>
-            {/* Shape, not hue: the playing row must read without color, and accent text fails on a focused row. */}
-            {playing ? <Icon name="volume" color={color.accent} size={12} /> : null}
-            <Txt tone="text" size="body" weight="medium" truncate>
+            {/* Shape, not hue: the playing row must read without color. */}
+            {playing ? <Icon name="volume" color={color.foreground} size={12} /> : null}
+            <Txt tone="foreground" size="body" weight="medium" truncate>
               {title}
             </Txt>
           </HStack>
           {(() => {
             const meta = [artist || null, track.playable ? null : "Unplayable"].filter(Boolean).join(" · ")
             return meta ? (
-              <Txt tone="tertiary" size="caption" truncate>
+              <Txt tone="muted" size="micro" truncate>
                 {meta}
               </Txt>
             ) : null
           })()}
         </div>
-        <Txt tone="tertiary" size="caption" mono style={{ width: measure.durationCol, flexShrink: 0, textAlign: "right" }}>
+        <Txt tone="muted" size="micro" mono style={{ width: measure.durationCol, flexShrink: 0 }}>
           {formatDuration(track.durationSecs)}
         </Txt>
-        {/* A list column, not a badge: ElevenLabs history tables print the format as plain muted text. */}
-        <Txt tone="tertiary" size="caption" truncate style={{ width: measure.badgeCol, flexShrink: 0, paddingLeft: QUALITY_GUTTER }}>
-          {quality}
-        </Txt>
+        <QualityBadge label={quality} />
       </div>
       {selected || focused ? (
         <IconButton
@@ -1672,20 +1644,7 @@ function TrackRow({
       ) : (
         <div style={{ width: measure.iconSm, height: measure.iconSm, flexShrink: 0 }} />
       )}
-      {ring ? null : (
-        <div
-          style={{
-            position: "absolute",
-            left: 0,
-            bottom: 0,
-            width: "100%",
-            height: stroke.hairline,
-            backgroundColor: color.divider,
-            pointerEvents: "none",
-          }}
-        />
-      )}
-    </div>
+    </ListRow>
   )
 }
 
@@ -1695,6 +1654,8 @@ function InspectorToggle({ open, onToggle }: { open: boolean; onToggle: () => vo
       name="panel"
       label={inspectorShortcutLabel(open)}
       tone={open ? "active" : "ghost"}
+      expanded={open}
+      selected={open}
       onClick={onToggle}
     />
   )
@@ -1778,9 +1739,9 @@ function Inspector({
         flexShrink: 0,
         height: "100%",
         borderWidth: stroke.hairline,
-        borderColor: color.border,
+        borderColor: color.sidebarBorder,
         paddingBottom: GAP.lg,
-        overflow: "scroll",
+        ...scrollY,
       }}
     >
       {!selected ? (
@@ -1811,6 +1772,7 @@ function Inspector({
             <div
               testId="cover-drop"
               onClick={onBrowseCover}
+              style={hitBox}
               onAuxClick={(event) => {
                 const path =
                   (event as { paths?: string[] }).paths?.[0] ??
@@ -1825,18 +1787,18 @@ function Inspector({
               {trackTitle(selected)}
             </Txt>
             {trackArtistLine(selected) ? (
-              <Txt tone="tertiary" size="caption" truncate>
+              <Txt tone="muted" size="caption" truncate>
                 {trackArtistLine(selected)}
               </Txt>
             ) : null}
             <HStack gap="sm">
               {source ? (
-                <Txt tone="tertiary" size="micro">
+                <Txt tone="muted" size="micro">
                   {source}
                 </Txt>
               ) : null}
               {selected.format ? (
-                <Txt tone="tertiary" size="micro">
+                <Txt tone="muted" size="micro">
                   {selected.format.toUpperCase()}
                 </Txt>
               ) : null}
@@ -1850,7 +1812,7 @@ function Inspector({
             actions={
               <>
                 {tagsDirty ? (
-                  <Txt tone="tertiary" size="micro">
+                  <Txt tone="muted" size="micro">
                     Unsaved
                   </Txt>
                 ) : null}
@@ -1905,11 +1867,11 @@ function Inspector({
               </Button>
             </HStack>
             {coverHint ? (
-              <Txt tone="tertiary" size="caption">
+              <Txt tone="muted" size="caption">
                 {coverHint}
               </Txt>
             ) : (
-              <Txt tone="tertiary" size="caption">
+              <Txt tone="muted" size="caption">
                 Browse or type a path. Drop an image onto the cover.
               </Txt>
             )}
@@ -2031,7 +1993,7 @@ function SetupPane({
           onFocusChange={onTyping}
         />
         {pickHint ? (
-          <Txt tone="tertiary" size="caption">
+          <Txt tone="muted" size="caption">
             {pickHint}
           </Txt>
         ) : null}
@@ -2145,7 +2107,7 @@ function SettingsPane({
           onFocusChange={onTyping}
         />
         {pickHint ? (
-          <Txt tone="tertiary" size="caption">
+          <Txt tone="muted" size="caption">
             {pickHint}
           </Txt>
         ) : null}
@@ -2161,7 +2123,7 @@ function SettingsPane({
         }
       >
         {schema.length === 0 ? (
-          <Txt tone="tertiary" size="body">
+          <Txt tone="muted" size="body">
             No custom fields yet. Add a key and label below, then Add field.
           </Txt>
         ) : (
@@ -2257,7 +2219,7 @@ function NearMissReview({
         }
       >
         {items.length > 1 ? (
-          <Txt tone="tertiary" size="caption">
+          <Txt tone="muted" size="caption">
             {items.length} to review
           </Txt>
         ) : null}

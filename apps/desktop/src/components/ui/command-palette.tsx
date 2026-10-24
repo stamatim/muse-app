@@ -10,8 +10,12 @@ import {
   stepIndex,
   type PaletteCommand,
 } from "../../command-palette.ts"
+import { a11y } from "../../a11y.ts"
+import { focusBorder } from "../../focus-style.ts"
+import { capturePointer, hitBox } from "../../hit.ts"
 import { GAP } from "../../layout.ts"
-import { color, measure, radius, stroke, type } from "../../theme.ts"
+import { scrollYGrow } from "../../scroll.ts"
+import { color, fill, measure, radius, stroke, type } from "../../theme.ts"
 import { HStack, VStack } from "./stack.tsx"
 import { Icon } from "./icon.tsx"
 import { Txt } from "./txt.tsx"
@@ -73,6 +77,7 @@ export function CommandPalette({
     <div
       testId="command-palette-layer"
       style={{
+        ...capturePointer,
         position: "absolute",
         left: 0,
         top: 0,
@@ -87,6 +92,8 @@ export function CommandPalette({
         testId="command-palette-backdrop"
         onMouseDown={onClose}
         style={{
+          ...capturePointer,
+          ...hitBox,
           position: "absolute",
           left: 0,
           top: 0,
@@ -95,6 +102,7 @@ export function CommandPalette({
         }}
       />
       <div
+        {...a11y({ role: "dialog", "aria-label": "Command palette" })}
         testId="command-palette"
         onKeyDown={(event) => {
           const command = interpretPaletteKey(event.key ?? event.keyChar ?? "")
@@ -107,10 +115,10 @@ export function CommandPalette({
           width: measure.palette,
           marginTop: measure.paletteTop,
           maxHeight: 420,
-          borderRadius: radius.lg,
-          backgroundColor: color.raised,
+          borderRadius: radius.xl,
+          backgroundColor: fill.raised,
           borderWidth: stroke.hairline,
-          borderColor: color.borderStrong,
+          borderColor: color.border,
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
@@ -128,8 +136,9 @@ export function CommandPalette({
             flexShrink: 0,
           }}
         >
-          <Icon name="search" color={color.tertiary} />
+          <Icon name="search" color={color.mutedForeground} />
           <input
+            {...a11y({ role: "searchbox", "aria-label": "Command search" })}
             testId="command-palette-input"
             value={query}
             placeholder="Jump to a room or run a command"
@@ -140,20 +149,27 @@ export function CommandPalette({
             }}
             onFocus={() => onTyping?.(true)}
             onBlur={() => onTyping?.(false)}
-            theme={{ caret: color.accent }}
+            theme={{ caret: color.ring }}
             style={{
               flexGrow: 1,
               minWidth: 0,
               fontSize: type.size.bodyLg,
               fontFamily: type.family,
-              color: color.text,
+              color: color.foreground,
             }}
           />
         </HStack>
-        <VStack ref={listRef} gap="none" grow style={{ overflow: "scroll", paddingTop: GAP.xs, paddingBottom: GAP.xs }}>
+        <VStack
+          ref={listRef}
+          gap="none"
+          grow
+          role="listbox"
+          aria-label="Commands"
+          style={{ ...scrollYGrow, paddingTop: GAP.xs, paddingBottom: GAP.xs }}
+        >
           {visible.length === 0 ? (
             <VStack gap="none" align="center" style={{ paddingTop: GAP["2xl"], paddingBottom: GAP["2xl"] }}>
-              <Txt tone="tertiary" size="body">
+              <Txt tone="muted" size="body">
                 No matching commands
               </Txt>
             </VStack>
@@ -161,7 +177,7 @@ export function CommandPalette({
             groups.map((group) => (
               <VStack key={group.group} gap="none" style={{ paddingTop: GAP.sm }}>
                 <Txt
-                  tone="tertiary"
+                  tone="muted"
                   size="micro"
                   weight="semibold"
                   style={{ paddingLeft: GAP.md, paddingRight: GAP.md, paddingBottom: GAP.xs }}
@@ -174,25 +190,31 @@ export function CommandPalette({
                     <HStack
                       key={item.id}
                       ref={active ? activeRef : undefined}
+                      role="option"
+                      aria-label={item.title}
+                      aria-selected={active}
                       testId={`palette-${item.id}`}
                       gap="sm"
                       onClick={() => run(item.id)}
                       style={{
+                        ...hitBox,
                         height: measure.controlSm,
                         minHeight: measure.controlSm,
                         maxHeight: measure.controlSm,
                         paddingLeft: GAP.md,
                         paddingRight: GAP.md,
-                        backgroundColor: active ? color.overlayStrong : "transparent",
+                        backgroundColor: active ? color.secondary : fill.raised,
                         cursor: "default",
-                        hover: { backgroundColor: active ? color.overlayStrong : color.overlay },
+                        borderRadius: radius.sm,
+                        ...focusBorder(active, "transparent"),
+                        hover: { backgroundColor: active ? color.secondary : color.accent },
                       }}
                     >
                       <Txt size="body" style={{ flexGrow: 1, minWidth: 0 }} truncate>
                         {item.title}
                       </Txt>
                       {item.hint ? (
-                        <Txt tone="tertiary" size="micro" mono>
+                        <Txt tone="muted" size="micro" mono>
                           {item.hint}
                         </Txt>
                       ) : null}

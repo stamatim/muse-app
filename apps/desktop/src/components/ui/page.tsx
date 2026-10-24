@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 
+import { scrollYGrow } from "../../scroll.ts"
 import { Container } from "./container.tsx"
 
 export function Page({
@@ -10,7 +11,7 @@ export function Page({
   maxWidth?: number
 }) {
   return (
-    <Container kind="page" maxWidth={maxWidth}>
+    <Container kind="page" maxWidth={maxWidth} style={scrollYGrow}>
       {children}
     </Container>
   )

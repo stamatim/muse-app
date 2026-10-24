@@ -1,5 +1,6 @@
 import { useState } from "react"
 
+import { isActivateKey } from "./a11y.ts"
 import { idlePress, isPressed, pressCancel, pressDown, pressUp } from "./press.ts"
 
 export function usePress(disabled?: boolean) {
@@ -11,10 +12,10 @@ export function usePress(disabled?: boolean) {
     onMouseUp: () => setState(pressUp()),
     onMouseLeave: () => setState(pressCancel()),
     onKeyDown: (event: { key?: string; keyChar?: string }) => {
-      if (key(event) === "enter") setState((current) => pressDown(current, disabled))
+      if (isActivateKey(key(event))) setState((current) => pressDown(current, disabled))
     },
     onKeyUp: (event: { key?: string; keyChar?: string }) => {
-      if (key(event) === "enter") setState(pressUp())
+      if (isActivateKey(key(event))) setState(pressUp())
     },
   }
 }

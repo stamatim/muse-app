@@ -2,39 +2,44 @@ import { motion as Motion, useGpuix, type PublicInstance } from "@gpuix/react"
 import { useEffect, useRef, useState } from "react"
 import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
+import { a11y, isActivateKey, nowPlayingAnnounce, volumeValueText } from "./a11y.ts"
 import { useChromeFocus } from "./chrome-focus.ts"
 import { BarVisualizer } from "./components/ui/bar-visualizer.tsx"
 import { Button } from "./components/ui/button.tsx"
 import { CoverArt } from "./components/ui/cover-art.tsx"
 import { FileWaveform } from "./components/ui/file-waveform.tsx"
-import { QueuePanel } from "./components/ui/queue-panel.tsx"
-import { focusBorder } from "./focus-style.ts"
 import { Icon } from "./components/ui/icon.tsx"
 import { IconButton } from "./components/ui/icon-button.tsx"
+import { QueuePanel } from "./components/ui/queue-panel.tsx"
 import { SeekBar } from "./components/ui/seek-bar.tsx"
 import { Txt } from "./components/ui/txt.tsx"
+import { inspectorShortcutLabel } from "./empty-copy.ts"
 import { peaksForPath } from "./file-peaks.ts"
+import { focusBorder } from "./focus-style.ts"
+import { hitBox, passthrough } from "./hit.ts"
+import { GAP, stackStyle } from "./layout.ts"
+import { clampSpeed, cycleSpeed, DEFAULT_SPEED, formatSpeed } from "./playback-speed.ts"
+import {
+  PLAYER_CONTROL,
+  PLAYER_COVER,
+  PLAYER_HEIGHT,
+  PLAYER_SIDE_LEFT,
+  PLAYER_SIDE_RIGHT,
+  PLAYER_SPEED_MIN,
+  PLAYER_TITLE,
+  PLAYER_VOLUME_ICON,
+  PLAYER_VOLUME_WIDTH,
+  PLAYER_WRAP,
+} from "./player-chrome.ts"
 import { repeatLabel, trackEnded, type RepeatMode } from "./play-queue.ts"
 import { player, requestFilePeaks, cancelFilePeaks, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
+import { innerSize, overlayEnter, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "./press-paint.ts"
 import { paintedTrackBounds, ratioFromPointer } from "./scrubber.ts"
-import { EDGE_INSET, GAP, stackStyle } from "./layout.ts"
-import { overlayEnter, prefersReducedMotion } from "./press-paint.ts"
-import { color, measure, radius, stroke } from "./theme.ts"
+import { color, measure, radius, stroke, type } from "./theme.ts"
+import { usePress } from "./use-press.ts"
 import { HStack, VStack } from "./components/ui/stack.tsx"
 
 const VOL_STEPS = 10
-const VOLUME_WIDTH = 72
-const VOLUME_ICON = 16
-
-/** Everything that never shrinks: transport, seek (times + its minimum track), volume cluster, cover. */
-const TRANSPORT = measure.icon * 2 + measure.play + GAP.sm * 2
-const VOLUME_CLUSTER = VOLUME_ICON + VOLUME_WIDTH + measure.iconSm * 3 + GAP.sm * 4
-const SEEK_MIN = measure.seekTime * 2 + GAP.sm * 2 + measure.seekTrackMin
-/** Narrowest main column the compact toolbar fits: cover only, no title, no mini visualizer. */
-export const PLAYER_COMPACT_MIN =
-  EDGE_INSET * 2 + GAP.lg * 3 + measure.playerCover + TRANSPORT + SEEK_MIN + VOLUME_CLUSTER
-/** Below this the title and mini visualizer give their room to the seek bar. */
-export const PLAYER_FULL_MIN = PLAYER_COMPACT_MIN + GAP.md + 80 + GAP.lg + measure.visMini
 
 export function PlayerBar({
   tracks,
@@ -44,9 +49,10 @@ export function PlayerBar({
   upcoming,
   shuffle,
   repeat,
+  inspectorOpen,
   onToggleExpand,
+  onToggleInspector,
   onReveal,
-  onStart,
   onPrev,
   onNext,
   onShuffle,
@@ -58,13 +64,15 @@ export function PlayerBar({
   onPlayingPath,
   onTrackEnded,
   onScrubDrag,
-  compact,
+  speed,
+  onSpeedChange,
+  onStart,
   cardMaxHeight,
 }: {
+  /** Play with nothing loaded: start the selected track or the queue. Absent = nothing to start. */
+  onStart?: () => void
   /** Tallest the floating now-playing card may be; it scrolls inside past this. */
   cardMaxHeight?: number
-  /** Main column is narrower than `PLAYER_FULL_MIN`: drop the title text and mini visualizer. */
-  compact?: boolean
   tracks: TrackRecord[]
   coverSrc?: string | null
   coverLoading?: boolean
@@ -72,10 +80,10 @@ export function PlayerBar({
   upcoming?: string[]
   shuffle?: boolean
   repeat?: RepeatMode
+  inspectorOpen?: boolean
   onToggleExpand?: () => void
+  onToggleInspector?: () => void
   onReveal?: () => void
-  /** Play with nothing loaded: start the selected track or the queue. Absent = nothing to start. */
-  onStart?: () => void
   onPrev?: () => void
   onNext?: () => void
   onShuffle?: () => void
@@ -87,6 +95,8 @@ export function PlayerBar({
   onPlayingPath?: (path: string | null, playing: boolean) => void
   onTrackEnded?: (path: string) => void
   onScrubDrag?: (handler: ((x: number) => void) | null, finish: (() => void) | null) => void
+  speed?: number
+  onSpeedChange?: (speed: number) => void
 }) {
   const [snap, setSnap] = useState<JsPlayerSnapshot>(() => player.snapshot())
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -112,7 +122,7 @@ export function PlayerBar({
 
   const track = tracks.find((entry) => entry.path === snap.path) ?? null
   const title = track ? trackTitle(track) : snap.path?.split("/").at(-1) || "Nothing playing"
-  const artist = track ? trackArtistLine(track) || "Unknown artist" : snap.path ? "Unknown artist" : ""
+  const artist = track ? trackArtistLine(track) || "Unknown artist" : snap.path ? "Unknown artist" : "Nothing playing"
   const duration = snap.durationSecs || track?.durationSecs || 0
   const loaded = Boolean(snap.path)
   const progress = duration > 0 ? Math.min(1, snap.positionSecs / duration) : 0
@@ -120,215 +130,211 @@ export function PlayerBar({
   const spectrum = snap.visualizer.spectrum
   const filePeaks = peaksForPath(snap.path, snap.filePeaksPath, snap.filePeaks)
   const expandEnter = overlayEnter(prefersReducedMotion())
+  const tempo = clampSpeed(speed ?? snap.speed ?? DEFAULT_SPEED)
+  const hasQueue = loaded || (upcoming?.length ?? 0) > 0
+
+  useEffect(() => {
+    player.setSpeed(tempo)
+  }, [tempo])
 
   return (
     <VStack
-      gap="none"
+      gap="sm"
       style={{
         flexShrink: 0,
+        paddingLeft: GAP.lg,
+        paddingRight: GAP.lg,
+        paddingTop: PLAYER_WRAP,
+        paddingBottom: PLAYER_WRAP,
         position: "relative",
-        backgroundColor: color.canvas,
+        backgroundColor: color.background,
       }}
     >
-      {expanded && (loaded || (upcoming?.length ?? 0) > 0) ? (
+      {expanded && hasQueue ? (
         <Motion.div
           initial={expandEnter.initial}
           animate={expandEnter.animate}
           transition={expandEnter.transition}
           // Floats over the list above the docked toolbar instead of taking layout height, so
           // opening it never squeezes the track list out of the window.
-          style={{
-            position: "absolute",
-            left: 0,
-            bottom: measure.player,
-            width: "100%",
-            paddingLeft: GAP.lg,
-            paddingRight: GAP.lg,
-            paddingTop: measure.playerWrap,
-            paddingBottom: measure.playerWrap,
-          }}
+          style={{ position: "absolute", left: GAP.lg, right: GAP.lg, bottom: PLAYER_HEIGHT + PLAYER_WRAP * 2 }}
         >
-        <div
-          testId="now-playing"
-          style={{
-            minHeight: measure.nowPlaying,
-            maxHeight: cardMaxHeight != null ? Math.max(measure.nowPlaying, cardMaxHeight - measure.playerWrap * 2) : undefined,
-            overflow: "scroll",
-            paddingTop: GAP.lg,
-            paddingBottom: GAP.lg,
-            paddingLeft: GAP.lg,
-            paddingRight: GAP.lg,
-            borderRadius: radius.lg,
-            backgroundColor: color.raised,
-            borderWidth: stroke.hairline,
-            borderColor: color.border,
-            ...stackStyle({ direction: "column", gap: "lg" }),
-          }}
-        >
-          <HStack gap="lg">
-            <CoverArt src={coverSrc} loading={coverLoading} size={measure.cover} radius={radius.md} />
-            <VStack gap="sm" grow>
-              <Txt size="title" weight="semibold" truncate>
-                {title}
-              </Txt>
-              <Txt tone="tertiary" size="caption" truncate>
-                {artist}
-                {silent ? " · silent output" : ""}
-              </Txt>
-              <BarVisualizer
-                testId="now-playing-visualizer"
-                spectrum={spectrum}
-                playing={snap.playing}
-                loaded={loaded}
-                nowMs={nowMs}
-                width={measure.visualizer}
-                height={48}
-              />
-              {filePeaks ? (
-                <FileWaveform
-                  testId="now-playing-waveform"
-                  peaks={filePeaks}
-                  progress={progress}
-                  height={measure.fileWave}
+          <div
+            testId="now-playing"
+            style={{
+              minHeight: measure.nowPlaying,
+              maxHeight: cardMaxHeight != null ? Math.max(measure.nowPlaying, cardMaxHeight - PLAYER_WRAP) : undefined,
+              overflowY: "scroll",
+              paddingTop: GAP.lg,
+              paddingBottom: GAP.lg,
+              paddingLeft: GAP.lg,
+              paddingRight: GAP.lg,
+              borderRadius: radius.lg,
+              backgroundColor: color.card,
+              borderWidth: stroke.hairline,
+              borderColor: color.borderSubtle,
+              ...stackStyle({ direction: "column", gap: "lg" }),
+            }}
+          >
+            <HStack gap="lg">
+              <CoverArt src={coverSrc} loading={coverLoading} size={measure.cover} radius={radius.md} />
+              <VStack gap="sm" grow>
+                <Txt size="title" weight="semibold" truncate>
+                  {title}
+                </Txt>
+                <Txt tone="muted" size="caption" truncate>
+                  {artist}
+                  {silent ? " · silent output" : ""}
+                </Txt>
+                <BarVisualizer
+                  testId="now-playing-visualizer"
+                  spectrum={spectrum}
+                  playing={snap.playing}
+                  loaded={loaded}
+                  nowMs={nowMs}
+                  width={measure.visualizer}
+                  height={48}
                 />
-              ) : null}
-              {onReveal ? (
-                <div style={{ alignSelf: "flex-start" }}>
-                  <Button size="sm" variant="outline" onClick={onReveal}>
-                    Reveal in Finder
-                  </Button>
-                </div>
-              ) : null}
-            </VStack>
-          </HStack>
-          <QueuePanel
-            now={track}
-            upcoming={upcoming ?? []}
-            lookup={(path) => tracks.find((entry) => entry.path === path) ?? null}
-            onPlayIndex={onQueueJump}
-            onMove={(index, delta) => onQueueMove?.(index, delta)}
-            onRemove={(index) => onQueueRemove?.(index)}
-            onClear={() => onQueueClear?.()}
-          />
-        </div>
+                {filePeaks ? (
+                  <FileWaveform
+                    testId="now-playing-waveform"
+                    peaks={filePeaks}
+                    progress={progress}
+                    height={measure.fileWave}
+                  />
+                ) : null}
+                {onReveal ? (
+                  <div style={{ alignSelf: "flex-start" }}>
+                    <Button size="sm" variant="outline" onClick={onReveal}>
+                      Reveal in Finder
+                    </Button>
+                  </div>
+                ) : null}
+              </VStack>
+            </HStack>
+            <QueuePanel
+              now={track}
+              upcoming={upcoming ?? []}
+              lookup={(path) => tracks.find((entry) => entry.path === path) ?? null}
+              onPlayIndex={onQueueJump}
+              onMove={(index, delta) => onQueueMove?.(index, delta)}
+              onRemove={(index) => onQueueRemove?.(index)}
+              onClear={() => onQueueClear?.()}
+            />
+          </div>
         </Motion.div>
       ) : null}
 
       <HStack
         gap="lg"
+        role="toolbar"
+        aria-label="Playback"
         style={{
-          height: measure.player,
-          minHeight: measure.player,
-          maxHeight: measure.player,
-          // Docked edge to edge: one line on top, content on the main column's spine.
-          paddingLeft: EDGE_INSET,
-          paddingRight: EDGE_INSET,
-          backgroundColor: color.raised,
-          borderTopWidth: stroke.hairline,
-          borderColor: color.border,
+          height: PLAYER_HEIGHT,
+          minHeight: PLAYER_HEIGHT,
+          maxHeight: PLAYER_HEIGHT,
+          paddingLeft: GAP.lg,
+          paddingRight: GAP.lg,
+          borderRadius: radius.lg,
+          backgroundColor: color.card,
+          borderWidth: stroke.hairline,
+          borderColor: color.borderSubtle,
+          alignItems: "center",
         }}
       >
-        {/* The title gives way first (shrinks, then drops in compact); the seek bar keeps its minimum track. */}
-        <div
-          style={{
-            maxWidth: measure.playerCover + GAP.md + measure.playerTitle,
-            flexShrink: 1,
-            flexGrow: 0,
-            ...stackStyle({ direction: "row", gap: "md", align: "center" }),
-            minWidth: measure.playerCover,
-          }}
-        >
-          <div testId="player-cover" onClick={loaded ? onToggleExpand : undefined} style={{ cursor: "default", flexShrink: 0 }}>
-            <CoverArt src={coverSrc} loading={coverLoading} size={measure.playerCover} radius={0} />
-          </div>
-          {compact ? null : (
-            <div style={{ maxWidth: measure.playerTitle, flexShrink: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
-              <Txt size="body" weight="medium" truncate>
-                {title}
-              </Txt>
-              {loaded ? (
-                <Txt tone="tertiary" size="micro" truncate>
-                  {artist}
-                  {silent ? " · silent output" : ""}
-                </Txt>
-              ) : null}
-            </div>
-          )}
-        </div>
-
-        {compact ? null : (
-          <BarVisualizer
-            spectrum={spectrum}
-            playing={snap.playing}
+        <HStack gap="sm" style={{ width: PLAYER_SIDE_LEFT, flexShrink: 0, minWidth: 0 }}>
+          <PlayerCoverButton
             loaded={loaded}
-            nowMs={nowMs}
-            width={measure.visMini}
-            height={measure.visMiniH}
+            expanded={Boolean(expanded)}
+            coverSrc={coverSrc}
+            coverLoading={coverLoading}
+            onToggle={onToggleExpand}
           />
-        )}
-
-        <HStack gap="sm" style={{ flexShrink: 0 }}>
-          {/* The transport cluster is round so it reads as one group; the rest of the toolbar stays square. */}
-          <IconButton
-            name="skipBack"
-            label="Previous"
-            tone="muted"
-            disabled={!loaded && !(upcoming?.length ?? 0)}
-            onClick={onPrev}
-          />
-          <IconButton
-            name={snap.playing ? "pause" : "play"}
-            label={snap.playing ? "Pause" : "Play"}
-            size="lg"
-            tone="accent"
-            disabled={!loaded && !onStart}
-            onClick={() => (loaded ? togglePlayback() : onStart?.())}
-          />
-          <IconButton
-            name="skipForward"
-            label="Next"
-            tone="muted"
-            disabled={!loaded && !(upcoming?.length ?? 0)}
-            onClick={onNext}
-          />
+          <div
+            {...a11y({
+              role: "status",
+              "aria-label": nowPlayingAnnounce(title, artist, snap.playing, loaded),
+            })}
+            testId="now-playing-status"
+            style={{ width: PLAYER_TITLE, flexShrink: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}
+          >
+            <Txt size="body" weight="medium" truncate>
+              {title}
+            </Txt>
+            <Txt tone="muted" size="micro" truncate>
+              {artist}
+              {silent ? " · silent output" : ""}
+            </Txt>
+          </div>
         </HStack>
 
-        <SeekBar
-          progress={progress}
-          duration={duration}
-          positionSecs={snap.positionSecs}
-          disabled={!snap.path || duration <= 0}
-          peaks={filePeaks}
-          onSeek={(ratio) => duration > 0 && player.seek(ratio * duration)}
-          onScrubDrag={onScrubDrag}
-        />
+        <VStack gap="xs" grow style={{ minWidth: 0, justifyContent: "center" }}>
+          <HStack gap="sm" justify="center" style={{ flexShrink: 0 }}>
+            <IconButton
+              name="shuffle"
+              label={shuffle ? "Shuffle on" : "Shuffle off"}
+              size="sm"
+              tone={shuffle ? "active" : "ghost"}
+              selected={Boolean(shuffle)}
+              onClick={onShuffle}
+            />
+            <IconButton name="skipBack" label="Previous" size="sm" disabled={!hasQueue} onClick={onPrev} />
+            <IconButton
+              name={snap.playing ? "pause" : "play"}
+              label={snap.playing ? "Pause" : "Play"}
+              size="lg"
+              tone="primary"
+              disabled={!loaded && !onStart}
+              onClick={() => (loaded ? togglePlayback() : onStart?.())}
+            />
+            <IconButton name="skipForward" label="Next" size="sm" disabled={!hasQueue} onClick={onNext} />
+            <IconButton
+              name={repeat === "one" ? "repeatOne" : "repeat"}
+              label={repeatLabel(repeat ?? "off")}
+              size="sm"
+              tone={repeat && repeat !== "off" ? "active" : "ghost"}
+              selected={Boolean(repeat && repeat !== "off")}
+              onClick={onRepeat}
+            />
+          </HStack>
+          <SeekBar
+            progress={progress}
+            duration={duration}
+            positionSecs={snap.positionSecs}
+            disabled={!snap.path || duration <= 0}
+            peaks={filePeaks}
+            onSeek={(ratio) => duration > 0 && player.seek(ratio * duration)}
+            onScrubDrag={onScrubDrag}
+          />
+        </VStack>
 
-        <HStack gap="sm" style={{ flexShrink: 0 }}>
-          <Icon name="volume" color={color.tertiary} size={VOLUME_ICON} />
-          <VolumeScrub value={snap.volume} onSeek={(ratio) => player.setVolume(ratio)} />
-          <IconButton
-            square
-            name="shuffle"
-            label={shuffle ? "Shuffle on" : "Shuffle off"}
-            size="sm"
-            tone={shuffle ? "active" : "ghost"}
-            onClick={onShuffle}
+        <HStack gap="sm" justify="end" style={{ width: PLAYER_SIDE_RIGHT, flexShrink: 0 }}>
+          <Icon name="volume" color={color.mutedForeground} size={PLAYER_VOLUME_ICON} />
+          <VolumeScrub value={snap.volume} onSeek={(ratio) => player.setVolume(ratio)} onScrubDrag={onScrubDrag} />
+          <SpeedChip
+            speed={tempo}
+            onChange={(next) => {
+              player.setSpeed(next)
+              onSpeedChange?.(next)
+            }}
           />
           <IconButton
-            square
-            name={repeat === "one" ? "repeatOne" : "repeat"}
-            label={repeatLabel(repeat ?? "off")}
-            size="sm"
-            tone={repeat && repeat !== "off" ? "active" : "ghost"}
-            onClick={onRepeat}
-          />
-          <IconButton
-            square
             name={expanded ? "chevronDown" : "chevronUp"}
-            label={expanded ? "Hide now playing" : "Show now playing"}
+            label={expanded ? "Hide queue" : "Show queue"}
             size="sm"
-            disabled={!loaded && !(upcoming?.length ?? 0)}
+            tone={expanded ? "active" : "ghost"}
+            disabled={!hasQueue}
+            expanded={Boolean(expanded)}
             onClick={onToggleExpand}
+          />
+          <IconButton
+            name="panel"
+            label={inspectorShortcutLabel(Boolean(inspectorOpen))}
+            size="sm"
+            tone={inspectorOpen ? "active" : "ghost"}
+            expanded={Boolean(inspectorOpen)}
+            selected={Boolean(inspectorOpen)}
+            onClick={onToggleInspector}
           />
         </HStack>
       </HStack>
@@ -336,12 +342,59 @@ export function PlayerBar({
   )
 }
 
+function PlayerCoverButton({
+  loaded,
+  expanded,
+  coverSrc,
+  coverLoading,
+  onToggle,
+}: {
+  loaded: boolean
+  expanded: boolean
+  coverSrc?: string | null
+  coverLoading?: boolean
+  onToggle?: () => void
+}) {
+  const chrome = useChromeFocus()
+  const label = expanded ? "Hide queue" : "Show queue"
+  return (
+    <div
+      testId="player-cover"
+      {...a11y({ role: "button", "aria-label": label, "aria-expanded": expanded })}
+      tabIndex={loaded ? 0 : undefined}
+      onFocus={() => {
+        if (loaded) chrome.onFocus()
+      }}
+      onBlur={chrome.onBlur}
+      onKeyDown={(event) => {
+        if (!loaded) return
+        if (isActivateKey(event.key ?? event.keyChar ?? "")) onToggle?.()
+      }}
+      onClick={loaded ? onToggle : undefined}
+      style={{
+        ...hitBox,
+        width: PLAYER_COVER,
+        height: PLAYER_COVER,
+        flexShrink: 0,
+        cursor: "default",
+        borderRadius: radius.md,
+        backgroundColor: color.secondary,
+        ...focusBorder(chrome.ring),
+      }}
+    >
+      <CoverArt src={coverSrc} loading={coverLoading} size={PLAYER_COVER} radius={radius.md} />
+    </div>
+  )
+}
+
 function VolumeScrub({
   value,
   onSeek,
+  onScrubDrag,
 }: {
   value: number
   onSeek: (ratio: number) => void
+  onScrubDrag?: (handler: ((x: number) => void) | null, finish: (() => void) | null) => void
 }) {
   const { renderer } = useGpuix()
   const trackRef = useRef<PublicInstance>(null)
@@ -349,16 +402,18 @@ function VolumeScrub({
 
   const applyX = (x: number | undefined) => {
     if (x == null) return
-    const bounds = paintedTrackBounds(
-      renderer as { getElementBounds?: (id: number) => number[] | null },
-      trackRef.current?.id,
-    )
+    const bounds = paintedTrackBounds(renderer, trackRef.current?.id)
     if (!bounds) return
     onSeek(ratioFromPointer(x, bounds))
   }
 
+  const finish = () => {
+    onScrubDrag?.(null, null)
+  }
+
   return (
     <div
+      {...a11y({ role: "slider", "aria-label": "Volume", "aria-valuetext": volumeValueText(value) })}
       ref={trackRef}
       testId="volume-scrubber"
       tabIndex={0}
@@ -371,20 +426,23 @@ function VolumeScrub({
         if (key === "home") onSeek(0)
         if (key === "end") onSeek(1)
       }}
-      onMouseDown={(event) => applyX(event.x)}
-      onMouseMove={(event) => {
-        if (event.pressedButton === 0) applyX(event.x)
+      onMouseDown={(event) => {
+        applyX(event.x)
+        onScrubDrag?.((x) => applyX(x), finish)
       }}
+      onMouseUp={finish}
       style={{
-        width: VOLUME_WIDTH,
-        height: measure.iconSm,
+        ...hitBox,
+        width: PLAYER_VOLUME_WIDTH,
+        height: PLAYER_CONTROL,
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
-        gap: 1,
+        gap: 2,
         cursor: "default",
         flexShrink: 0,
-        ...focusBorder(chrome.ring, "transparent", radius.sm),
+        borderRadius: radius.sm,
+        ...focusBorder(chrome.ring),
       }}
     >
       {Array.from({ length: VOL_STEPS }, (_, i) => {
@@ -394,14 +452,97 @@ function VolumeScrub({
           <div
             key={i}
             style={{
+              ...passthrough,
               flexGrow: 1,
-              height: on ? 12 : 8,
-              backgroundColor: on ? color.accent : color.overlayStrong,
-              pointerEvents: "none",
+              height: on ? 14 : 8,
+              borderRadius: 1,
+              backgroundColor: on ? color.primary : color.secondary,
             }}
           />
         )
       })}
+    </div>
+  )
+}
+
+function SpeedChip({
+  speed,
+  onChange,
+}: {
+  speed: number
+  onChange: (speed: number) => void
+}) {
+  const chrome = useChromeFocus()
+  const press = usePress()
+  const reduced = prefersReducedMotion()
+  const inset = pressInset(press.pressed, false, reduced)
+  const painted = innerSize(PLAYER_CONTROL, inset)
+  const off = speed === DEFAULT_SPEED
+  const apply = (next: number) => onChange(clampSpeed(next))
+  return (
+    <div
+      {...a11y({ role: "button", "aria-label": `Playback speed ${formatSpeed(speed)}` })}
+      testId="playback-speed"
+      tabIndex={0}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
+      onKeyDown={(event) => {
+        press.onKeyDown(event)
+        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+        if (key === "enter" || key === "space" || key === " ") apply(cycleSpeed(speed))
+        if (key === "left") apply(cycleSpeed(speed, -1))
+        if (key === "right") apply(cycleSpeed(speed, 1))
+        if (key === "home") apply(DEFAULT_SPEED)
+      }}
+      onKeyUp={press.onKeyUp}
+      onMouseDown={press.onMouseDown}
+      onMouseUp={press.onMouseUp}
+      onMouseLeave={press.onMouseLeave}
+      onClick={(event) => apply(event.modifiers?.shift ? DEFAULT_SPEED : cycleSpeed(speed))}
+      style={{
+        ...hitBox,
+        height: PLAYER_CONTROL,
+        minHeight: PLAYER_CONTROL,
+        maxHeight: PLAYER_CONTROL,
+        minWidth: PLAYER_SPEED_MIN,
+        flexShrink: 0,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        cursor: "default",
+        ...focusBorder(chrome.ring),
+        hover: { backgroundColor: color.accent },
+      }}
+    >
+      <Motion.div
+        initial={false}
+        animate={{ height: painted, opacity: pressOpacity(press.pressed, false) }}
+        transition={pressTransition(reduced)}
+        style={{
+          ...passthrough,
+          height: painted,
+          paddingLeft: GAP.md,
+          paddingRight: GAP.md,
+          borderRadius: radius.md,
+          backgroundColor: off ? "transparent" : color.secondary,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <text
+          style={{
+            ...passthrough,
+            color: off ? color.mutedForeground : color.foreground,
+            fontSize: type.size.caption,
+            fontFamily: type.mono,
+            fontWeight: type.weight.medium,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {formatSpeed(speed)}
+        </text>
+      </Motion.div>
     </div>
   )
 }

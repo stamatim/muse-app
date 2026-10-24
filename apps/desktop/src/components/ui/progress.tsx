@@ -1,3 +1,4 @@
+import { a11y } from "../../a11y.ts"
 import { progressRatio } from "../../job-status.ts"
 import { color, radius } from "../../theme.ts"
 
@@ -14,12 +15,16 @@ export function ProgressBar({
   if (total <= 0) return null
   return (
     <div
+      {...a11y({ role: "progressbar", "aria-valuetext": `${done} of ${total}` })}
       testId="job-progress"
+      role="progressbar"
+      aria-label="Job progress"
+      aria-valuetext={`${done} of ${total}`}
       style={{
         width,
         height: 3,
         borderRadius: radius.full,
-        backgroundColor: color.overlayStrong,
+        backgroundColor: color.secondary,
         overflow: "hidden",
         flexShrink: 0,
         display: "flex",
@@ -32,7 +37,7 @@ export function ProgressBar({
           flexShrink: 0,
           flexBasis: 0,
           height: 3,
-          backgroundColor: color.accent,
+          backgroundColor: color.primary,
         }}
       />
       <div style={{ flexGrow: 1 - ratio, flexShrink: 0, flexBasis: 0, height: 3 }} />

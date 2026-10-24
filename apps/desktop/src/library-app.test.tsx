@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { asPaintedBox } from "./scrubber.ts"
 
 /** 0.5s mono 16-bit sine, enough for the index to call it playable. */
 const wav = (freq: number): Buffer => {
@@ -64,8 +65,8 @@ describe("track table", () => {
     expect(title).toBeTruthy()
     expect(root.renderer.findByText("No track selected")).toBeTruthy()
 
-    const box = root.renderer.getElementBounds(title!.id)!
-    root.renderer.nativeSimulateClick(box[0]! + box[2]! / 2, box[1]! + box[3]! / 2)
+    const box = asPaintedBox(root.renderer.getElementBounds(title!.id))!
+    root.renderer.nativeSimulateClick(box.x + box.width / 2, box.y + box.height / 2)
     for (let i = 0; i < 5; i += 1) await tick()
 
     // Selected: the inspector left its empty state and shows the track's tag editor.

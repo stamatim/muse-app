@@ -18,6 +18,7 @@ import { SidebarRow } from "./sidebar-row.tsx"
 import { SortMenu } from "./sort-menu.tsx"
 import { Toaster } from "./toaster.tsx"
 import { Toggle } from "./toggle.tsx"
+import { asPaintedBox } from "../../scrubber.ts"
 
 /**
  * gpuix: an element that paints a fill blocks hits to everything behind it,
@@ -51,9 +52,9 @@ const clickCenter = async (
   await settle(root)
   const element = root.renderer.findByTestId(testId)
   expect(element).toBeTruthy()
-  const box = root.renderer.getElementBounds(element!.id)!
-  const x = box[0]! + box[2]! / 2
-  const y = box[1]! + box[3]! / 2
+  const box = asPaintedBox(root.renderer.getElementBounds(element!.id))!
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
   if (how === "down") root.renderer.nativeSimulateMouseDown(x, y)
   else root.renderer.nativeSimulateClick(x, y)
   await settle(root)
@@ -163,7 +164,7 @@ function Fixtures({ name }: { name: string }) {
     case "resize":
       return (
         <div style={{ position: "relative", width: 200, height: 300 }}>
-          <ResizeHandle label="t" edge="right" onDragStart={hit} />
+          <ResizeHandle label="t" onDragStart={hit} />
         </div>
       )
     default:
@@ -227,7 +228,7 @@ describe("focus ring is keyboard-only", () => {
     expect(ring()).toBe("transparent")
     setFocusModality("keyboard")
     await settle(root)
-    expect(ring()).toBe(color.accent)
+    expect(ring()).toBe(color.ring)
     setFocusModality("pointer")
     await settle(root)
     expect(ring()).toBe("transparent")
@@ -245,7 +246,7 @@ describe("resize handle has a keyboard path", () => {
     const root = testing.createTestRoot({ width: 200, height: 300 })
     root.render(
       <div style={{ position: "relative", width: 200, height: 300 }}>
-        <ResizeHandle label="t" edge="right" onDragStart={() => undefined} onStep={(delta) => steps.push(delta)} />
+        <ResizeHandle label="t" onDragStart={() => undefined} onStep={(delta) => steps.push(delta)} />
       </div>,
     )
     await settle(root)

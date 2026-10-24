@@ -1,7 +1,11 @@
-import { useChromeFocus } from "../../chrome-focus.ts"
+import { useState } from "react"
+
+import { a11y, isActivateKey } from "../../a11y.ts"
+import { setChromeFocused, useKeyboardModality } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
+import { hitBox, passthrough } from "../../hit.ts"
 import { GAP, stackStyle } from "../../layout.ts"
-import { color, measure, radius, stroke, type } from "../../theme.ts"
+import { color, fill, measure, radius, type } from "../../theme.ts"
 
 export function Segmented<T extends string>({
   value,
@@ -12,65 +16,76 @@ export function Segmented<T extends string>({
   options: { id: T; label: string }[]
   onChange: (id: T) => void
 }) {
-  const chrome = useChromeFocus()
-  const at = Math.max(0, options.findIndex((option) => option.id === value))
-  const step = (delta: number) => {
-    const next = options[Math.min(options.length - 1, Math.max(0, at + delta))]
-    if (next && next.id !== value) onChange(next.id)
+  const [focusId, setFocusId] = useState<T | null>(null)
+  const keyboardNav = useKeyboardModality()
+  const move = (from: T, delta: number) => {
+    const index = options.findIndex((option) => option.id === from)
+    if (index < 0) return
+    const next = options[(index + delta + options.length) % options.length]
+    if (next) onChange(next.id)
   }
   return (
     <div
+      {...a11y({ role: "tablist", "aria-label": "Settings" })}
       testId="settings-tabs"
-      tabIndex={0}
-      onFocus={chrome.onFocus}
-      onBlur={chrome.onBlur}
-      onKeyDown={(event) => {
-        const key = (event.key ?? event.keyChar ?? "").toLowerCase()
-        if (key === "left") step(-1)
-        else if (key === "right") step(1)
-        else if (key === "home") step(-options.length)
-        else if (key === "end") step(options.length)
-      }}
       style={{
-        height: measure.controlSm,
-        minHeight: measure.controlSm,
-        maxHeight: measure.controlSm,
-        // 2px + the 1px focus hairline keeps the 3px inset the chips were drawn for.
-        paddingLeft: 2,
-        paddingRight: 2,
-        paddingTop: 2,
-        paddingBottom: 2,
-        borderRadius: radius.md,
-        backgroundColor: color.overlay,
+        height: measure.button,
+        minHeight: measure.button,
+        maxHeight: measure.button,
+        paddingLeft: 3,
+        paddingRight: 3,
+        paddingTop: 3,
+        paddingBottom: 3,
+        borderRadius: radius.lg,
+        backgroundColor: color.muted,
         ...stackStyle({ direction: "row", gap: "xs", align: "center" }),
         flexShrink: 0,
         alignSelf: "flex-start",
-        ...focusBorder(chrome.ring),
       }}
     >
       {options.map((option) => {
         const active = option.id === value
+        const focused = keyboardNav && focusId === option.id
         return (
           <div
             key={option.id}
+            {...a11y({ role: "tab", "aria-selected": active, "aria-label": option.label })}
             testId={`tab-${option.id}`}
+            tabIndex={0}
+            onFocus={() => {
+              setFocusId(option.id)
+              setChromeFocused(true)
+            }}
+            onBlur={() => {
+              setFocusId((current) => (current === option.id ? null : current))
+              setChromeFocused(false)
+            }}
+            onKeyDown={(event) => {
+              const key = (event.key ?? event.keyChar ?? "").toLowerCase()
+              if (isActivateKey(key)) onChange(option.id)
+              if (key === "left") move(option.id, -1)
+              if (key === "right") move(option.id, 1)
+              if (key === "home") options[0] && onChange(options[0].id)
+              if (key === "end") options.at(-1) && onChange(options.at(-1)!.id)
+            }}
             onClick={() => onChange(option.id)}
             style={{
-              height: measure.controlSm - 6,
+              ...hitBox,
+              height: measure.button - 6,
               paddingLeft: GAP.md,
               paddingRight: GAP.md,
-              borderRadius: radius.sm,
-              backgroundColor: active ? color.raised : "transparent",
-              borderWidth: active ? stroke.hairline : 0,
-              borderColor: color.border,
+              borderRadius: radius.md,
+              backgroundColor: active ? fill.input : color.muted,
               display: "flex",
               alignItems: "center",
               cursor: "default",
+              ...focusBorder(focused, active ? color.border : "transparent"),
             }}
           >
             <text
               style={{
-                color: active ? color.text : color.tertiary,
+                ...passthrough,
+                color: active ? color.foreground : color.mutedForeground,
                 fontSize: type.size.caption,
                 fontFamily: type.family,
                 fontWeight: type.weight.medium,

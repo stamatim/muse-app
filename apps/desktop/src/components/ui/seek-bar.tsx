@@ -1,12 +1,14 @@
 import { useGpuix, type PublicInstance } from "@gpuix/react"
 import { useEffect, useRef, useState } from "react"
 
+import { a11y, seekValueText } from "../../a11y.ts"
 import { SEEK_STEP_SECS } from "../../app-keys.ts"
 import { useChromeFocus } from "../../chrome-focus.ts"
 import { hasUsablePeaks } from "../../file-peaks.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { formatTime } from "../../player-runtime.ts"
 import { FileWaveform } from "./file-waveform.tsx"
+import { Tooltip } from "./tooltip.tsx"
 import {
   beginDrag,
   endDrag,
@@ -16,16 +18,12 @@ import {
   tooltipLeft,
   type DragState,
 } from "../../scrubber.ts"
-import { GAP, stackStyle } from "../../layout.ts"
-import { color, measure, radius, stroke, type } from "../../theme.ts"
+import { passthrough } from "../../hit.ts"
+import { elapsedLabel, PLAYER_SEEK_HIT, PLAYER_SEEK_TRACK, remainingLabel } from "../../player-chrome.ts"
+import { stackStyle } from "../../layout.ts"
+import { color, measure, radius, type } from "../../theme.ts"
 
 const TOOLTIP_WIDTH = 52
-const TOOLTIP_TOP = -8
-/** Square drag handle on the playhead. Grows while hovered or dragged so it reads as grabbable. */
-const HANDLE_WIDTH = 4
-const handleHeight = (active: boolean) => (active ? 22 : 16)
-const handleLeft = (ratio: number, width: number) =>
-  Math.min(Math.max(0, ratio * width - HANDLE_WIDTH / 2), Math.max(0, width - HANDLE_WIDTH))
 
 export function SeekBar({
   progress,
@@ -51,8 +49,7 @@ export function SeekBar({
   const [drag, setDrag] = useState<number | null>(null)
   const chrome = useChromeFocus()
 
-  const readBounds = () =>
-    paintedTrackBounds(renderer as { getElementBounds?: (id: number) => number[] | null }, trackRef.current?.id)
+  const readBounds = () => paintedTrackBounds(renderer, trackRef.current?.id)
 
   const ratioAt = (x: number | undefined): number | null => {
     if (x == null || !Number.isFinite(x)) return null
@@ -62,7 +59,6 @@ export function SeekBar({
   }
 
   const shown = drag ?? progress
-  const scrubbing = drag != null
   const tip = drag ?? hover
   const bounds = readBounds()
 
@@ -92,8 +88,16 @@ export function SeekBar({
   onScrubDragRef.current = onScrubDrag
   useEffect(() => () => onScrubDragRef.current?.(null, null), [])
 
+  const elapsed = elapsedLabel(positionSecs, duration, drag)
+  const remaining = remainingLabel(positionSecs, duration, drag)
+
   return (
     <div
+      {...a11y({
+        role: "slider",
+        "aria-label": "Seek",
+        "aria-valuetext": seekValueText(elapsed, formatTime(duration)),
+      })}
       tabIndex={disabled ? undefined : 0}
       testId="seek-scrubber"
       onFocus={chrome.onFocus}
@@ -108,160 +112,190 @@ export function SeekBar({
       }}
       style={{
         flexGrow: 1,
-        flexShrink: 0,
-        minWidth: measure.seekTime * 2 + GAP.sm * 2 + measure.seekTrackMin,
+        minWidth: 0,
+        width: "100%",
         ...stackStyle({ direction: "row", gap: "sm", align: "center" }),
-        ...focusBorder(chrome.ring, "transparent", radius.sm),
+        ...focusBorder(chrome.ring, "transparent", radius.md),
       }}
     >
       <text
+        testId="seek-elapsed"
         style={{
           width: measure.seekTime,
           flexShrink: 0,
-          color: color.secondary,
-          fontSize: type.size.caption,
+          color: color.mutedForeground,
+          fontSize: type.size.micro,
           fontFamily: type.mono,
+          ...passthrough,
         }}
       >
-        {formatTime(drag != null ? shown * duration : positionSecs)}
+        {elapsed}
       </text>
       <div
         ref={trackRef}
-        testId="seek-track-box"
+        testId="seek-track"
+        onMouseDown={(event) => {
+          if (disabled) return
+          const next = ratioAt(event.x)
+          if (next == null) return
+          dragRef.current = beginDrag(next, Date.now())
+          setDrag(next)
+          setHover(next)
+          onSeek(next)
+          onScrubDrag?.((x) => applyPointer(x, true), finish)
+        }}
+        onMouseMove={(event) => {
+          if (disabled || event.x == null) return
+          if (dragRef.current.phase === "idle") setHover(ratioAt(event.x))
+          // While the button is held GPUI keeps routing moves here, so the drag must run here too
+          // (the window capture layer covers moves that land elsewhere).
+          else if (event.pressedButton == null) finish()
+          else applyPointer(event.x, true)
+        }}
+        onMouseLeave={() => {
+          if (dragRef.current.phase === "idle") setHover(null)
+        }}
+        onMouseUp={finish}
         style={{
           flexGrow: 1,
+          // The scrub track never collapses; narrower chrome gives way first.
           minWidth: measure.seekTrackMin,
-          height: measure.waveformHit,
+          height: PLAYER_SEEK_HIT,
           position: "relative",
           display: "flex",
           alignItems: "center",
+          cursor: "default",
         }}
       >
-        {/* Paint only. In gpuix a filled or positioned element blocks hits to whatever is behind it,
-            and waveform bars are hundreds of fills, so the hit layer below sits on top of all of them. */}
+        {tip != null && !disabled ? (
+          <div
+            style={{
+              position: "absolute",
+              top: 0,
+              left: tooltipLeft(tip, bounds?.width ?? 0, TOOLTIP_WIDTH),
+              ...passthrough,
+            }}
+          >
+            <Tooltip testId="seek-tooltip" width={TOOLTIP_WIDTH}>
+              {formatTime(tip * duration)}
+            </Tooltip>
+          </div>
+        ) : null}
         <div
           style={{
             width: "100%",
-            height: measure.seek,
-            backgroundColor: color.overlayStrong,
+            height: PLAYER_SEEK_TRACK,
+            borderRadius: radius.full,
+            backgroundColor: color.secondary,
             display: "flex",
             flexDirection: "row",
             alignItems: "stretch",
             overflow: "hidden",
-            pointerEvents: "none",
+            ...passthrough,
             position: "relative",
           }}
         >
           {hasUsablePeaks(peaks) ? (
             <div
               testId="seek-waveform"
-              style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: "100%",
+                height: "100%",
+                ...passthrough,
+              }}
             >
-              <FileWaveform peaks={peaks} progress={shown} height={measure.seek} />
+              <FileWaveform peaks={peaks} progress={shown} height={PLAYER_SEEK_TRACK} />
             </div>
           ) : (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: "100%",
+                height: "100%",
+                display: "flex",
+                flexDirection: "row",
+                ...passthrough,
+              }}
+            >
+              <div
+                style={{
+                  flexGrow: shown,
+                  flexShrink: 0,
+                  flexBasis: 0,
+                  height: PLAYER_SEEK_TRACK,
+                  backgroundColor: color.primary,
+                  ...passthrough,
+                }}
+              />
+              <div
+                style={{
+                  flexGrow: 1 - shown,
+                  flexShrink: 0,
+                  flexBasis: 0,
+                  height: PLAYER_SEEK_TRACK,
+                  ...passthrough,
+                }}
+              />
+            </div>
+          )}
+          <div
+            style={{
+              width: "100%",
+              height: PLAYER_SEEK_TRACK,
+              display: "flex",
+              flexDirection: "row",
+              alignItems: "stretch",
+              ...passthrough,
+            }}
+          >
             <div
               style={{
                 flexGrow: shown,
                 flexShrink: 0,
                 flexBasis: 0,
-                height: measure.seek,
-                backgroundColor: color.accent,
-                pointerEvents: "none",
+                height: PLAYER_SEEK_TRACK,
+                ...passthrough,
               }}
             />
-          )}
-        </div>
-        {bounds && !disabled ? (
-          <div
-            testId="seek-handle"
-            style={{
-              position: "absolute",
-              left: handleLeft(shown, bounds.width),
-              top: (measure.waveformHit - handleHeight(scrubbing || hover != null)) / 2,
-              width: HANDLE_WIDTH,
-              height: handleHeight(scrubbing || hover != null),
-              backgroundColor: color.white,
-              pointerEvents: "none",
-            }}
-          />
-        ) : null}
-        {tip != null && !disabled ? (
-          <div
-            testId="seek-tooltip"
-            style={{
-              position: "absolute",
-              // Clear of the enlarged handle; the toolbar has room above the hit box.
-              top: TOOLTIP_TOP,
-              left: tooltipLeft(tip, bounds?.width ?? 0, TOOLTIP_WIDTH),
-              width: TOOLTIP_WIDTH,
-              height: 18,
-              backgroundColor: color.raised,
-              borderWidth: stroke.hairline,
-              borderColor: color.borderStrong,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              pointerEvents: "none",
-            }}
-          >
-            <text
+            <div
+              testId="seek-playhead"
               style={{
-                color: color.text,
-                fontSize: type.size.micro,
-                fontFamily: type.mono,
-                fontWeight: type.weight.medium,
+                width: 2,
+                height: PLAYER_SEEK_TRACK,
+                flexShrink: 0,
+                backgroundColor: color.foreground,
+                ...passthrough,
               }}
-            >
-              {formatTime(tip * duration)}
-            </text>
+            />
+            <div
+              style={{
+                flexGrow: 1 - shown,
+                flexShrink: 0,
+                flexBasis: 0,
+                height: PLAYER_SEEK_TRACK,
+                ...passthrough,
+              }}
+            />
           </div>
-        ) : null}
-        {/* Hit layer: last child, so it is on top of every painted layer and owns press, drag and hover. */}
-        <div
-          testId="seek-track"
-          onMouseDown={(event) => {
-            if (disabled) return
-            const next = ratioAt(event.x)
-            if (next == null) return
-            dragRef.current = beginDrag(next, Date.now())
-            setDrag(next)
-            setHover(next)
-            onSeek(next)
-            onScrubDrag?.((x) => applyPointer(x, true), finish)
-          }}
-          onMouseMove={(event) => {
-            if (disabled || event.x == null) return
-            if (dragRef.current.phase === "idle") setHover(ratioAt(event.x))
-            // While the button is held GPUI keeps routing moves here, so the drag must run here too
-            // (the window capture layer covers moves that land elsewhere).
-            else if (event.pressedButton == null) finish()
-            else applyPointer(event.x, true)
-          }}
-          onMouseLeave={() => {
-            if (dragRef.current.phase === "idle") setHover(null)
-          }}
-          onMouseUp={finish}
-          style={{
-            position: "absolute",
-            left: 0,
-            top: 0,
-            width: "100%",
-            height: "100%",
-            cursor: "default",
-          }}
-        />
+        </div>
       </div>
       <text
+        testId="seek-remaining"
         style={{
           width: measure.seekTime,
           flexShrink: 0,
-          color: color.secondary,
-          fontSize: type.size.caption,
+          color: color.mutedForeground,
+          fontSize: type.size.micro,
           fontFamily: type.mono,
+          ...passthrough,
         }}
       >
-        {formatTime(duration)}
+        {remaining}
       </text>
     </div>
   )

@@ -1,3 +1,4 @@
+import { passthrough } from "../../hit.ts"
 import { color, radius } from "../../theme.ts"
 import { Icon } from "./icon.tsx"
 import { Skeleton } from "./skeleton.tsx"
@@ -20,8 +21,10 @@ export function CoverArt({
     return (
       <img
         src={src}
+        alt=""
         objectFit="cover"
         style={{
+          ...passthrough,
           width: size,
           height: size,
           borderRadius: corner,
@@ -33,11 +36,12 @@ export function CoverArt({
   }
   return (
     <div
-      style={{
+        style={{
+        ...passthrough,
         width: size,
         height: size,
         borderRadius: corner,
-        backgroundColor: color.raised,
+        backgroundColor: color.card,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -46,7 +50,7 @@ export function CoverArt({
         pointerEvents: "none",
       }}
     >
-      <Icon name="disc" color={color.muted} size={Math.max(12, Math.round(size * 0.38))} />
+      <Icon name="disc" color={color.mutedForeground} size={Math.max(12, Math.round(size * 0.38))} />
     </div>
   )
 }
