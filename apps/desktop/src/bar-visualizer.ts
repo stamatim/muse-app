@@ -1,14 +1,20 @@
-import { downsampleLive, pulseScale } from "./waveform.ts"
+import { downsampleLive } from "./waveform.ts"
 
 /** Compact now-playing spectrum. Enough bars to read, not a 128-wide hairline. */
 export const VIS_BARS = 12
 
-export type VisMode = "idle" | "pulse" | "wave" | "loading"
+export type VisMode = "idle" | "paused" | "wave" | "loading"
 
-export const visMode = (input: { loaded: boolean; playing: boolean; buffering?: boolean }): VisMode => {
+/** Paused and silent bars hold still: motion that runs on its own needs a way to stop it (WCAG 2.2.2). */
+const PAUSED_HEIGHT = 0.2
+const SILENT_HEIGHT = 0.24
+
+export const visMode = (input: { loaded: boolean; playing: boolean; buffering?: boolean; reduced?: boolean }): VisMode => {
+  // Reduce motion freezes the live bars too; the Play / Pause glyph still carries the state.
+  if (input.reduced) return input.loaded ? "paused" : "idle"
   if (input.buffering) return "loading"
   if (input.playing) return "wave"
-  if (input.loaded) return "pulse"
+  if (input.loaded) return "paused"
   return "idle"
 }
 
@@ -39,15 +45,9 @@ export const visHeights = (
     const lit = new Set(loadingHighlight(columns, nowMs))
     return Array.from({ length: columns }, (_, i) => (lit.has(i) ? 0.78 : 0.18))
   }
-  if (mode === "pulse") {
-    const pulse = pulseScale(false, nowMs)
-    return Array.from({ length: columns }, () => 0.2 * pulse)
-  }
+  if (mode === "paused") return Array.from({ length: columns }, () => PAUSED_HEIGHT)
   const bands = downsampleLive([...spectrum], columns)
   const energy = bands.reduce((sum, value) => sum + value, 0) / Math.max(1, bands.length)
-  if (energy < 0.03) {
-    const pulse = 0.86 + 0.14 * (0.5 + 0.5 * Math.sin(nowMs / 400))
-    return Array.from({ length: columns }, () => 0.26 * pulse)
-  }
+  if (energy < 0.03) return Array.from({ length: columns }, () => SILENT_HEIGHT)
   return bands.map((value) => Math.max(0.16, Math.min(1, value)))
 }

@@ -1,7 +1,7 @@
 import { useState } from "react"
 
 import { a11y, isActivateKey } from "../../a11y.ts"
-import { setChromeFocused } from "../../chrome-focus.ts"
+import { setChromeFocused, useKeyboardModality } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { hitBox, passthrough } from "../../hit.ts"
 import { GAP, stackStyle } from "../../layout.ts"
@@ -17,6 +17,7 @@ export function Segmented<T extends string>({
   onChange: (id: T) => void
 }) {
   const [focusId, setFocusId] = useState<T | null>(null)
+  const keyboardNav = useKeyboardModality()
   const move = (from: T, delta: number) => {
     const index = options.findIndex((option) => option.id === from)
     if (index < 0) return
@@ -44,7 +45,7 @@ export function Segmented<T extends string>({
     >
       {options.map((option) => {
         const active = option.id === value
-        const focused = focusId === option.id
+        const focused = keyboardNav && focusId === option.id
         return (
           <div
             key={option.id}

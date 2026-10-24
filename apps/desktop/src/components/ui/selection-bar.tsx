@@ -2,40 +2,37 @@ import { GAP } from "../../layout.ts"
 import { selectionSummary } from "../../track-actions.ts"
 import { color, measure, stroke } from "../../theme.ts"
 import { Button } from "./button.tsx"
+import { IconButton } from "./icon-button.tsx"
 import { HStack, Spacer } from "./stack.tsx"
 import { Txt } from "./txt.tsx"
 
+/** List column width the full bar needs (measured in the gpuix test renderer, plus slack). */
+export const SELECTION_BAR_FULL_MIN = 560
+
+/**
+ * Bulk bar for 2+ selected tracks. Queue and Trash stay one click; every other action
+ * sits behind "More actions" (the row menu, with the same `actionsForTracks` labels), so
+ * the bar fits the narrowest main column instead of clipping its trailing buttons.
+ */
 export function SelectionBar({
   count,
   busy,
-  canProcess,
-  canDjOn,
-  canDjOff,
-  canCold,
-  onProcess,
-  onDjOn,
-  onDjOff,
-  onCold,
-  onTrash,
-  onIdentify,
   onPlayNext,
   onAddQueue,
+  onMore,
+  onTrash,
   onClear,
+  compact,
 }: {
+  /** Narrow list column: queue actions fold into "More actions" (they are in that menu too). */
+  compact?: boolean
   count: number
   busy: boolean
-  canProcess: boolean
-  canDjOn: boolean
-  canDjOff: boolean
-  canCold: boolean
-  onProcess: () => void
-  onDjOn: () => void
-  onDjOff: () => void
-  onCold: () => void
-  onTrash: () => void
-  onIdentify: () => void
   onPlayNext: () => void
   onAddQueue: () => void
+  /** Opens the track action menu at the pointer (or a default spot for Enter). */
+  onMore: (event?: { x?: number; y?: number }) => void
+  onTrash: () => void
   onClear: () => void
 }) {
   if (count < 2) return null
@@ -58,37 +55,19 @@ export function SelectionBar({
         {selectionSummary(count)}
       </Txt>
       <Spacer />
-      <Button size="sm" variant="outline" disabled={busy} onClick={onPlayNext}>
-        Play next
-      </Button>
-      <Button size="sm" variant="outline" disabled={busy} onClick={onAddQueue}>
-        Add to queue
-      </Button>
-      <Button size="sm" variant="outline" disabled={busy} onClick={onIdentify}>
-        Identify
-      </Button>
-      {canProcess ? (
-        <Button size="sm" variant="outline" disabled={busy} onClick={onProcess}>
-          Process
-        </Button>
-      ) : null}
-      {canDjOn ? (
-        <Button size="sm" variant="outline" disabled={busy} onClick={onDjOn}>
-          Add to DJ
-        </Button>
-      ) : null}
-      {canDjOff ? (
-        <Button size="sm" variant="outline" disabled={busy} onClick={onDjOff}>
-          Remove DJ
-        </Button>
-      ) : null}
-      {canCold ? (
-        <Button size="sm" variant="outline" disabled={busy} onClick={onCold}>
-          Cold storage
-        </Button>
-      ) : null}
+      {compact ? null : (
+        <>
+          <Button size="sm" variant="outline" disabled={busy} onClick={onPlayNext}>
+            Play next
+          </Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={onAddQueue}>
+            Add to queue
+          </Button>
+        </>
+      )}
+      <IconButton name="more" size="sm" label="More actions" disabled={busy} onClick={onMore} />
       <Button size="sm" variant="destructive" disabled={busy} onClick={onTrash}>
-        Trash…
+        Move to Trash…
       </Button>
       <Button size="sm" variant="ghost" disabled={busy} onClick={onClear}>
         Clear

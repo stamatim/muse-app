@@ -1,5 +1,5 @@
-import type { StyleDesc } from "@gpuix/react"
-import { Children, type ReactNode } from "react"
+import type { PublicInstance, StyleDesc } from "@gpuix/react"
+import { Children, type ReactNode, type Ref } from "react"
 
 import { a11y, type A11yProps } from "../../a11y.ts"
 import {
@@ -21,6 +21,7 @@ export function Stack({
   grow,
   divider,
   testId,
+  ref,
   style,
   onClick,
   onMouseEnter,
@@ -37,6 +38,7 @@ export function Stack({
   grow?: boolean
   divider?: boolean
   testId?: string
+  ref?: Ref<PublicInstance>
   style?: StyleDesc
   onClick?: () => void
   onMouseEnter?: () => void
@@ -47,6 +49,7 @@ export function Stack({
   const items = divider ? withDividers(children, direction) : children
   return (
     <div
+      ref={ref}
       {...a11y({ ...a11yProps, "aria-label": a11yProps["aria-label"] ?? label })}
       testId={testId}
       onClick={onClick}

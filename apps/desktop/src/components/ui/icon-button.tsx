@@ -1,8 +1,6 @@
 import { motion as Motion } from "@gpuix/react"
-import { useState } from "react"
-
 import { a11y, isActivateKey } from "../../a11y.ts"
-import { setChromeFocused } from "../../chrome-focus.ts"
+import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { hitBox, passthrough } from "../../hit.ts"
 import type { IconName } from "../../icons.ts"
@@ -34,7 +32,8 @@ export function IconButton({
   name: IconName
   /** Accessible name. Also the automation testId. */
   label: string
-  onClick?: () => void
+  /** Pointer clicks pass the event (for anchoring a menu); Enter passes nothing. */
+  onClick?: (event?: { x?: number; y?: number }) => void
   size?: IconButtonSize
   tone?: IconButtonTone
   disabled?: boolean
@@ -51,7 +50,7 @@ export function IconButton({
         ? color.secondary
         : "transparent"
   const iconColor = filled ? color.primaryForeground : tone === "active" ? color.foreground : color.mutedForeground
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
   const press = usePress(disabled)
   const reduced = prefersReducedMotion()
   const inset = pressInset(press.pressed, Boolean(disabled), reduced)
@@ -66,14 +65,8 @@ export function IconButton({
       })}
       testId={label}
       tabIndex={disabled ? undefined : 0}
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onKeyDown={(event) => {
         if (disabled) return
         press.onKeyDown(event)
@@ -95,7 +88,7 @@ export function IconButton({
         alignItems: "center",
         justifyContent: "center",
         cursor: "default",
-        ...focusBorder(focused),
+        ...focusBorder(chrome.ring, "transparent", box.radius),
         hover: disabled ? undefined : { backgroundColor: filled ? color.primary : color.accent },
       }}
     >

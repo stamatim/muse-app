@@ -29,6 +29,7 @@ export function CoverArt({
           height: size,
           borderRadius: corner,
           flexShrink: 0,
+          pointerEvents: "none",
         }}
       />
     )
@@ -45,6 +46,8 @@ export function CoverArt({
         alignItems: "center",
         justifyContent: "center",
         flexShrink: 0,
+        // Covers sit inside clickable rows and the player; never eat the click.
+        pointerEvents: "none",
       }}
     >
       <Icon name="disc" color={color.mutedForeground} size={Math.max(12, Math.round(size * 0.38))} />

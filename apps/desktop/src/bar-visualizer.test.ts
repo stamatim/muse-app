@@ -3,11 +3,20 @@ import { describe, expect, test } from "bun:test"
 import { loadingHighlight, loadingSequence, visHeights, visMode, VIS_BARS } from "./bar-visualizer.ts"
 
 describe("bar visualizer", () => {
-  test("maps player state onto idle / pulse / wave / loading", () => {
+  test("maps player state onto idle / paused / wave / loading", () => {
     expect(visMode({ loaded: false, playing: false })).toBe("idle")
-    expect(visMode({ loaded: true, playing: false })).toBe("pulse")
+    expect(visMode({ loaded: true, playing: false })).toBe("paused")
     expect(visMode({ loaded: true, playing: true })).toBe("wave")
     expect(visMode({ loaded: true, playing: true, buffering: true })).toBe("loading")
+    // Reduce motion: nothing moves, playing or not.
+    expect(visMode({ loaded: true, playing: true, reduced: true })).toBe("paused")
+    expect(visMode({ loaded: false, playing: false, reduced: true })).toBe("idle")
+  })
+
+  test("paused and silent bars hold still over time", () => {
+    expect(visHeights([], "paused", 0)).toEqual(visHeights([], "paused", 777))
+    const silence = Array.from({ length: 32 }, () => 0)
+    expect(visHeights(silence, "wave", 0)).toEqual(visHeights(silence, "wave", 777))
   })
 
   test("loading sequence walks pairs from the outside in", () => {
@@ -18,7 +27,7 @@ describe("bar visualizer", () => {
     expect(loadingHighlight(4, 90)).toEqual([1, 2])
   })
 
-  test("wave downsamples the live spectrum; silence stays a calm pulse", () => {
+  test("wave downsamples the live spectrum; silence holds still", () => {
     const loud = visHeights(Array.from({ length: 32 }, (_, i) => (i < 8 ? 0.9 : 0.1)), "wave", 0)
     expect(loud).toHaveLength(VIS_BARS)
     expect(Math.max(...loud)).toBeGreaterThan(0.5)

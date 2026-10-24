@@ -1,12 +1,11 @@
-import { useState } from "react"
 import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
 import { a11y, isActivateKey } from "../../a11y.ts"
-import { setChromeFocused } from "../../chrome-focus.ts"
+import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { hitBox } from "../../hit.ts"
-import { GAP } from "../../layout.ts"
 import { scrollY } from "../../scroll.ts"
+import { GAP } from "../../layout.ts"
 import { color, measure, radius } from "../../theme.ts"
 import { Button } from "./button.tsx"
 import { Divider } from "./divider.tsx"
@@ -60,7 +59,7 @@ export function QueuePanel({
       ) : null}
 
       <Txt size="caption" weight="semibold" style={{ paddingTop: GAP.sm }}>
-        Next up
+        {upcoming.length > 0 ? `Next up · ${upcoming.length}` : "Next up"}
       </Txt>
       {upcoming.length === 0 ? (
         <Txt tone="muted" size="caption">
@@ -124,20 +123,14 @@ function QueueJumpHit({
   artist: string
   onPlay: () => void
 }) {
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
   return (
     <div
-      style={{ ...hitBox, flexGrow: 1, minWidth: 0, borderRadius: radius.sm, ...focusBorder(focused) }}
+      style={{ ...hitBox, flexGrow: 1, minWidth: 0, borderRadius: radius.sm, ...focusBorder(chrome.ring) }}
       {...a11y({ role: "button", "aria-label": `Play ${title}` })}
       tabIndex={0}
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onClick={onPlay}
       onKeyDown={(event) => {
         if (isActivateKey(event.key ?? event.keyChar ?? "")) onPlay()

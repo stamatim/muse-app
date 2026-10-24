@@ -40,6 +40,7 @@ function FieldInput({
   value,
   placeholder,
   onChange,
+  onSubmit,
   onFocus,
   onBlur,
   ariaLabel,
@@ -47,6 +48,7 @@ function FieldInput({
   value: string
   placeholder?: string
   onChange: (value: string) => void
+  onSubmit?: () => void
   onFocus: () => void
   onBlur: () => void
   ariaLabel?: string
@@ -57,6 +59,7 @@ function FieldInput({
       value={value}
       placeholder={placeholder}
       onChange={(event) => onChange(event.value ?? "")}
+      onSubmit={onSubmit ? () => onSubmit() : undefined}
       onFocus={onFocus}
       onBlur={onBlur}
       theme={{ caret: color.ring }}
@@ -76,12 +79,15 @@ export function TextField({
   value,
   placeholder,
   onChange,
+  onSubmit,
   onFocusChange,
 }: {
   label: string
   value: string
   placeholder?: string
   onChange: (value: string) => void
+  /** Return in the field runs the form's primary action. */
+  onSubmit?: () => void
   onFocusChange?: (focused: boolean) => void
 }) {
   const [focused, setFocused] = useState(false)
@@ -100,6 +106,7 @@ export function TextField({
           placeholder={placeholder}
           ariaLabel={label}
           onChange={onChange}
+          onSubmit={onSubmit}
           onFocus={() => set(true)}
           onBlur={() => set(false)}
         />

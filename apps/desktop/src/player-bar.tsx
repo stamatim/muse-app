@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
 import { a11y, isActivateKey, nowPlayingAnnounce, volumeValueText } from "./a11y.ts"
-import { setChromeFocused } from "./chrome-focus.ts"
+import { useChromeFocus } from "./chrome-focus.ts"
 import { BarVisualizer } from "./components/ui/bar-visualizer.tsx"
 import { Button } from "./components/ui/button.tsx"
 import { CoverArt } from "./components/ui/cover-art.tsx"
@@ -66,7 +66,13 @@ export function PlayerBar({
   onScrubDrag,
   speed,
   onSpeedChange,
+  onStart,
+  cardMaxHeight,
 }: {
+  /** Play with nothing loaded: start the selected track or the queue. Absent = nothing to start. */
+  onStart?: () => void
+  /** Tallest the floating now-playing card may be; it scrolls inside past this. */
+  cardMaxHeight?: number
   tracks: TrackRecord[]
   coverSrc?: string | null
   coverLoading?: boolean
@@ -140,6 +146,7 @@ export function PlayerBar({
         paddingRight: GAP.lg,
         paddingTop: PLAYER_WRAP,
         paddingBottom: PLAYER_WRAP,
+        position: "relative",
         backgroundColor: color.background,
       }}
     >
@@ -148,12 +155,16 @@ export function PlayerBar({
           initial={expandEnter.initial}
           animate={expandEnter.animate}
           transition={expandEnter.transition}
-          style={{ width: "100%" }}
+          // Floats over the list above the docked toolbar instead of taking layout height, so
+          // opening it never squeezes the track list out of the window.
+          style={{ position: "absolute", left: GAP.lg, right: GAP.lg, bottom: PLAYER_HEIGHT + PLAYER_WRAP * 2 }}
         >
           <div
             testId="now-playing"
             style={{
               minHeight: measure.nowPlaying,
+              maxHeight: cardMaxHeight != null ? Math.max(measure.nowPlaying, cardMaxHeight - PLAYER_WRAP) : undefined,
+              overflowY: "scroll",
               paddingTop: GAP.lg,
               paddingBottom: GAP.lg,
               paddingLeft: GAP.lg,
@@ -273,8 +284,8 @@ export function PlayerBar({
               label={snap.playing ? "Pause" : "Play"}
               size="lg"
               tone="primary"
-              disabled={!loaded}
-              onClick={() => togglePlayback()}
+              disabled={!loaded && !onStart}
+              onClick={() => (loaded ? togglePlayback() : onStart?.())}
             />
             <IconButton name="skipForward" label="Next" size="sm" disabled={!hasQueue} onClick={onNext} />
             <IconButton
@@ -344,7 +355,7 @@ function PlayerCoverButton({
   coverLoading?: boolean
   onToggle?: () => void
 }) {
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
   const label = expanded ? "Hide queue" : "Show queue"
   return (
     <div
@@ -352,14 +363,9 @@ function PlayerCoverButton({
       {...a11y({ role: "button", "aria-label": label, "aria-expanded": expanded })}
       tabIndex={loaded ? 0 : undefined}
       onFocus={() => {
-        if (!loaded) return
-        setFocused(true)
-        setChromeFocused(true)
+        if (loaded) chrome.onFocus()
       }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onBlur={chrome.onBlur}
       onKeyDown={(event) => {
         if (!loaded) return
         if (isActivateKey(event.key ?? event.keyChar ?? "")) onToggle?.()
@@ -373,7 +379,7 @@ function PlayerCoverButton({
         cursor: "default",
         borderRadius: radius.md,
         backgroundColor: color.secondary,
-        ...focusBorder(focused),
+        ...focusBorder(chrome.ring),
       }}
     >
       <CoverArt src={coverSrc} loading={coverLoading} size={PLAYER_COVER} radius={radius.md} />
@@ -392,7 +398,7 @@ function VolumeScrub({
 }) {
   const { renderer } = useGpuix()
   const trackRef = useRef<PublicInstance>(null)
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
 
   const applyX = (x: number | undefined) => {
     if (x == null) return
@@ -411,14 +417,8 @@ function VolumeScrub({
       ref={trackRef}
       testId="volume-scrubber"
       tabIndex={0}
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onKeyDown={(event) => {
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
         if (key === "left") onSeek(Math.max(0, value - 0.1))
@@ -442,7 +442,7 @@ function VolumeScrub({
         cursor: "default",
         flexShrink: 0,
         borderRadius: radius.sm,
-        ...focusBorder(focused),
+        ...focusBorder(chrome.ring),
       }}
     >
       {Array.from({ length: VOL_STEPS }, (_, i) => {
@@ -472,7 +472,7 @@ function SpeedChip({
   speed: number
   onChange: (speed: number) => void
 }) {
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
   const press = usePress()
   const reduced = prefersReducedMotion()
   const inset = pressInset(press.pressed, false, reduced)
@@ -484,14 +484,8 @@ function SpeedChip({
       {...a11y({ role: "button", "aria-label": `Playback speed ${formatSpeed(speed)}` })}
       testId="playback-speed"
       tabIndex={0}
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onKeyDown={(event) => {
         press.onKeyDown(event)
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
@@ -516,7 +510,7 @@ function SpeedChip({
         alignItems: "center",
         justifyContent: "center",
         cursor: "default",
-        ...focusBorder(focused),
+        ...focusBorder(chrome.ring),
         hover: { backgroundColor: color.accent },
       }}
     >

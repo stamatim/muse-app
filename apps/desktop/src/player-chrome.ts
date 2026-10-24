@@ -1,6 +1,7 @@
 /** Player chrome sizes and seek labels. Independent of the library hit/scroll helpers. */
 
 import { formatTime } from "./player-runtime.ts"
+import { measure, space } from "./theme.ts"
 
 /** Two-row Apple Music / ElevenLabs bar. Play is 40; every other control is ≥32. */
 export const PLAYER_HEIGHT = 76
@@ -30,6 +31,16 @@ export const PLAYER_SIDE_RIGHT =
   PLAYER_CONTROL
 
 export const PLAYER_STACK = PLAYER_HEIGHT + PLAYER_WRAP * 2
+
+/** Shuffle, previous, play, next, repeat. */
+const PLAYER_TRANSPORT = PLAYER_PLAY + PLAYER_CONTROL * 4 + PLAYER_CLUSTER_GAP * 4
+/** Elapsed and remaining labels, their gaps, and the scrub track's minimum. */
+const PLAYER_SEEK_MIN = measure.seekTime * 2 + PLAYER_CLUSTER_GAP * 2 + measure.seekTrackMin
+/**
+ * Narrowest main column the bar fits without clipping: both fixed sides, the center column's
+ * wider row, the bar's two gaps and two paddings, and its outer padding on each edge.
+ */
+export const PLAYER_MIN = PLAYER_SIDE_LEFT + PLAYER_SIDE_RIGHT + Math.max(PLAYER_TRANSPORT, PLAYER_SEEK_MIN) + space[4] * 6
 
 export const shownPosition = (positionSecs: number, duration: number, dragRatio: number | null): number => {
   if (dragRatio != null && duration > 0) return Math.min(duration, Math.max(0, dragRatio * duration))

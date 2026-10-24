@@ -80,11 +80,6 @@ export const paintLivePeaks = (
   return next
 }
 
-export const pulseScale = (playing: boolean, nowMs: number): number => {
-  if (playing) return 1
-  return 0.86 + 0.14 * (0.5 + 0.5 * Math.sin(nowMs / 900))
-}
-
 export const barHeight = (magnitude: number, maxPx: number, pulse = 1): number => {
   const value = Math.min(1, Math.max(0, magnitude)) * pulse
   return Math.max(3, Math.round(value * maxPx))

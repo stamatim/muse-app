@@ -1,8 +1,8 @@
 import { motion as Motion } from "@gpuix/react"
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 
 import { a11y, isActivateKey } from "../../a11y.ts"
-import { setChromeFocused } from "../../chrome-focus.ts"
+import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { hitBox, passthrough } from "../../hit.ts"
 import { GAP } from "../../layout.ts"
@@ -91,7 +91,7 @@ export function Button({
 }) {
   const look = variants[variant]
   const box = sizes[size]
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
   const press = usePress(disabled)
   const reduced = prefersReducedMotion()
   const inset = pressInset(press.pressed, Boolean(disabled), reduced)
@@ -101,14 +101,8 @@ export function Button({
       {...a11y({ role: "button", "aria-label": name })}
       testId={testId}
       tabIndex={disabled ? undefined : 0}
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onKeyDown={(event) => {
         if (disabled) return
         press.onKeyDown(event)
@@ -132,7 +126,7 @@ export function Button({
         flexGrow: grow ? 1 : 0,
         minWidth: grow ? 0 : undefined,
         cursor: "default",
-        ...focusBorder(focused),
+        ...focusBorder(chrome.ring, "transparent", box.radius + stroke.hairline),
         hover: disabled ? undefined : { backgroundColor: look.hover },
       }}
     >

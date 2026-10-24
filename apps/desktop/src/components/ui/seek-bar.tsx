@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react"
 
 import { a11y, seekValueText } from "../../a11y.ts"
 import { SEEK_STEP_SECS } from "../../app-keys.ts"
-import { setChromeFocused } from "../../chrome-focus.ts"
+import { useChromeFocus } from "../../chrome-focus.ts"
 import { hasUsablePeaks } from "../../file-peaks.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { formatTime } from "../../player-runtime.ts"
@@ -47,7 +47,7 @@ export function SeekBar({
   const dragRef = useRef<DragState>({ phase: "idle", ratio: null, lastSeekAt: 0 })
   const [hover, setHover] = useState<number | null>(null)
   const [drag, setDrag] = useState<number | null>(null)
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
 
   const readBounds = () => paintedTrackBounds(renderer, trackRef.current?.id)
 
@@ -82,7 +82,11 @@ export function SeekBar({
     if (moved.seek) onSeek(next)
   }
 
-  useEffect(() => () => onScrubDrag?.(null, null), [onScrubDrag])
+  // Release the window drag hooks on unmount only. The parent passes a fresh callback every render
+  // (the player re-renders at 30 fps), so depending on it would cancel every drag a frame after it starts.
+  const onScrubDragRef = useRef(onScrubDrag)
+  onScrubDragRef.current = onScrubDrag
+  useEffect(() => () => onScrubDragRef.current?.(null, null), [])
 
   const elapsed = elapsedLabel(positionSecs, duration, drag)
   const remaining = remainingLabel(positionSecs, duration, drag)
@@ -96,14 +100,8 @@ export function SeekBar({
       })}
       tabIndex={disabled ? undefined : 0}
       testId="seek-scrubber"
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onKeyDown={(event) => {
         if (disabled || duration <= 0) return
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
@@ -117,8 +115,7 @@ export function SeekBar({
         minWidth: 0,
         width: "100%",
         ...stackStyle({ direction: "row", gap: "sm", align: "center" }),
-        borderRadius: radius.md,
-        ...focusBorder(focused),
+        ...focusBorder(chrome.ring, "transparent", radius.md),
       }}
     >
       <text
@@ -150,6 +147,10 @@ export function SeekBar({
         onMouseMove={(event) => {
           if (disabled || event.x == null) return
           if (dragRef.current.phase === "idle") setHover(ratioAt(event.x))
+          // While the button is held GPUI keeps routing moves here, so the drag must run here too
+          // (the window capture layer covers moves that land elsewhere).
+          else if (event.pressedButton == null) finish()
+          else applyPointer(event.x, true)
         }}
         onMouseLeave={() => {
           if (dragRef.current.phase === "idle") setHover(null)
@@ -157,7 +158,8 @@ export function SeekBar({
         onMouseUp={finish}
         style={{
           flexGrow: 1,
-          minWidth: 0,
+          // The scrub track never collapses; narrower chrome gives way first.
+          minWidth: measure.seekTrackMin,
           height: PLAYER_SEEK_HIT,
           position: "relative",
           display: "flex",

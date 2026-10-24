@@ -10,6 +10,7 @@ export function ListRow({
   children,
   selected,
   focused,
+  ring,
   height = measure.row,
   onClick,
   onAuxClick,
@@ -21,6 +22,8 @@ export function ListRow({
   children?: ReactNode
   selected?: boolean
   focused?: boolean
+  /** Paint the focus ring. Defaults to `focused`; pass the keyboard-only value so a click shows just the fill. */
+  ring?: boolean
   height?: number
   onClick?: (event: { modifiers?: { shift?: boolean; cmd?: boolean; ctrl?: boolean }; clickCount?: number }) => void
   onAuxClick?: (event: { isRightClick?: boolean; x?: number; y?: number }) => void
@@ -54,7 +57,7 @@ export function ListRow({
         flexShrink: 0,
         backgroundColor: painted,
         borderRadius: radius.md,
-        ...focusBorder(Boolean(focused), "transparent"),
+        ...focusBorder(ring ?? Boolean(focused), "transparent", radius.md),
         hover: { backgroundColor: selected || focused ? painted : color.accent },
         ...style,
       }}

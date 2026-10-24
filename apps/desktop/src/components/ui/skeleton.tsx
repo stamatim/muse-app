@@ -22,6 +22,7 @@ export function Skeleton({
         borderRadius: corner,
         backgroundColor: color.muted,
         flexShrink: 0,
+        pointerEvents: "none",
       }}
     />
   )

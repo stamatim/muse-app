@@ -60,11 +60,12 @@ export function Toaster({
           }}
         >
           <VStack gap="none" grow style={{ gap: 2 }}>
-            <Txt size="body" weight="medium" truncate>
+            {/* Wrap, never truncate: error toasts end in the recovery step, the part an ellipsis would cut. */}
+            <Txt size="body" weight="medium">
               {toast.title}
             </Txt>
             {toast.detail ? (
-              <Txt tone="muted" size="caption" truncate>
+              <Txt tone="muted" size="caption">
                 {toast.detail}
               </Txt>
             ) : null}

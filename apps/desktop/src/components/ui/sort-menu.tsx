@@ -1,9 +1,8 @@
-import { useState } from "react"
 import type { TrackSort } from "@muse/domain"
 import { motion as Motion } from "@gpuix/react"
 
 import { a11y, isActivateKey } from "../../a11y.ts"
-import { setChromeFocused } from "../../chrome-focus.ts"
+import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { capturePointer, hitBox } from "../../hit.ts"
 import { GAP, stackStyle } from "../../layout.ts"
@@ -47,7 +46,7 @@ export function SortMenu({
   onSortBy: (value: TrackSort) => void
   onSortDir: (value: "asc" | "desc") => void
 }) {
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
   const enter = overlayEnter(prefersReducedMotion())
   return (
     <div
@@ -66,14 +65,8 @@ export function SortMenu({
         {...a11y({ role: "button", "aria-label": "Sort", "aria-expanded": open })}
         testId="sort-menu"
         tabIndex={0}
-        onFocus={() => {
-          setFocused(true)
-          setChromeFocused(true)
-        }}
-        onBlur={() => {
-          setFocused(false)
-          setChromeFocused(false)
-        }}
+        onFocus={chrome.onFocus}
+        onBlur={chrome.onBlur}
         onKeyDown={(event) => {
           const key = (event.key ?? event.keyChar ?? "").toLowerCase()
           if (isActivateKey(key)) onOpenChange(!open)
@@ -93,7 +86,7 @@ export function SortMenu({
           backgroundColor: open ? color.secondary : color.background,
           overflow: "hidden",
           cursor: "default",
-          ...focusBorder(focused || open),
+          ...focusBorder(chrome.ring),
           hover: { backgroundColor: color.accent },
         }}
       >
@@ -169,20 +162,14 @@ function SortMenuItem({
   checked: boolean
   onClick: () => void
 }) {
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
   return (
     <div
       {...a11y({ role: "menuitemradio", "aria-label": label, "aria-selected": checked })}
       testId={`sort-${label}`}
       tabIndex={0}
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onClick={onClick}
       onKeyDown={(event) => {
         const key = (event.key ?? event.keyChar ?? "").toLowerCase()
@@ -200,7 +187,7 @@ function SortMenuItem({
         overflow: "hidden",
         backgroundColor: fill.raised,
         cursor: "default",
-        ...focusBorder(focused),
+        ...focusBorder(chrome.ring),
         hover: { backgroundColor: color.accent },
       }}
     >

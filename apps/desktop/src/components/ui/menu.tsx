@@ -1,8 +1,7 @@
 import { motion as Motion } from "@gpuix/react"
-import { useState } from "react"
 
 import { a11y, isActivateKey } from "../../a11y.ts"
-import { setChromeFocused } from "../../chrome-focus.ts"
+import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { capturePointer, hitBox } from "../../hit.ts"
 import { GAP, stackStyle } from "../../layout.ts"
@@ -65,21 +64,15 @@ function MenuRow({
   onPick: (id: string) => void
   onClose: () => void
 }) {
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
   const disabled = item.enabled === false
   return (
     <div
       {...a11y({ role: "menuitem", "aria-label": item.label })}
       testId={`menu-${item.id}`}
       tabIndex={disabled ? undefined : 0}
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onClick={() => {
         if (disabled) return
         onPick(item.id)
@@ -104,7 +97,7 @@ function MenuRow({
         backgroundColor: fill.raised,
         opacity: disabled ? motion.disabledOpacity : 1,
         cursor: "default",
-        ...focusBorder(focused),
+        ...focusBorder(chrome.ring),
         hover: disabled ? undefined : { backgroundColor: color.accent },
       }}
     >

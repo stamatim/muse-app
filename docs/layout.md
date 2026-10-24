@@ -44,6 +44,12 @@ Rows default `align="center"`. Columns default `align="stretch"`.
 
 `flexGrow: 1` filler. Put identifying content first and actions after a `Spacer` (`better-layout` reading order).
 
+### `EDGE_INSET` (main column spine)
+
+Pane header, track table (rows and column header), player toolbar and status bar all start content `EDGE_INSET` (20) from the pane edge. The table, toolbar and status bar run edge to edge and draw single divider lines, not boxes. Track rows keep a transparent 1px border (the accent focus ring) and paint their divider as a non-hit 1px line, so focus never shifts content.
+
+Resize handles float over the inside edge of the pane they resize (`ResizeHandle edge`), so they take no width and leave no gap between panes.
+
 ## Rules
 
 1. Drive `gap` / padding from these primitives. Raw `space[n]` is fine for a one-off optical nudge (icon inset, 1px title stack).

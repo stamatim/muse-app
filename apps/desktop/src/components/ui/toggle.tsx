@@ -1,7 +1,5 @@
-import { useState } from "react"
-
 import { a11y, isActivateKey } from "../../a11y.ts"
-import { setChromeFocused } from "../../chrome-focus.ts"
+import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { hitBox, passthrough } from "../../hit.ts"
 import { stackStyle } from "../../layout.ts"
@@ -19,20 +17,14 @@ export function Toggle({
   disabled?: boolean
   onChange: (value: boolean) => void
 }) {
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
   return (
     <div
       {...a11y({ role: "switch", "aria-label": label, "aria-selected": on })}
       tabIndex={disabled ? undefined : 0}
       testId={label}
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onKeyDown={(event) => {
         if (disabled) return
         if (isActivateKey(event.key ?? event.keyChar ?? "")) onChange(!on)
@@ -44,7 +36,7 @@ export function Toggle({
         cursor: "default",
         opacity: disabled ? motion.disabledOpacity : 1,
         borderRadius: radius.md,
-        ...focusBorder(focused),
+        ...focusBorder(chrome.ring),
       }}
     >
       <div

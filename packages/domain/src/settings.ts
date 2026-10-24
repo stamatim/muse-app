@@ -13,6 +13,8 @@ export const assertSupportedPlatform = (): void => {
 
 export const defaultSettingsPath = (): string => {
   assertSupportedPlatform()
+  /** Point a dev or test run at a throwaway vault without touching the real settings. */
+  if (process.env.MUSE_SETTINGS_PATH) return process.env.MUSE_SETTINGS_PATH
   if (process.platform === "darwin") {
     return join(homedir(), "Library", "Application Support", "Muse", "settings.json")
   }

@@ -85,6 +85,30 @@ describe("design-system tokens", () => {
     expect(visColor(1).toLowerCase()).toBe(color.primary)
   })
 
+  test("text and control-edge pairs meet WCAG contrast on the surfaces they paint on", () => {
+    const rgb = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16))
+    const lum = (hex: string) => {
+      const [r, g, b] = rgb(hex).map((value) => {
+        const c = value / 255
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+    }
+    const ratio = (a: string, b: string) => {
+      const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x)
+      return (hi! + 0.05) / (lo! + 0.05)
+    }
+    // Secondary text lands on the canvas, panes, menus, a hovered row and a selected row.
+    for (const surface of [color.background, color.card, color.sidebar, fill.raised, color.accent, fill.selection]) {
+      expect(ratio(color.mutedForeground, surface)).toBeGreaterThanOrEqual(4.5)
+    }
+    // Field and switch edges, and the focus ring, against the panes they sit on (WCAG 1.4.11).
+    for (const surface of [color.background, color.card]) {
+      expect(ratio(color.input, surface)).toBeGreaterThanOrEqual(3)
+      expect(ratio(color.ring, surface)).toBeGreaterThanOrEqual(3)
+    }
+  })
+
   test("desktop UI files do not hard-code hex colors", async () => {
     const glob = new Bun.Glob("**/*.{ts,tsx}")
     const allowed = new Set([

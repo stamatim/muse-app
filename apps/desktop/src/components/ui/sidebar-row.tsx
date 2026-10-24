@@ -1,7 +1,5 @@
-import { useState } from "react"
-
 import { a11y, isActivateKey } from "../../a11y.ts"
-import { setChromeFocused } from "../../chrome-focus.ts"
+import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import type { IconName } from "../../icons.ts"
 import { hitBox } from "../../hit.ts"
@@ -24,7 +22,7 @@ export function SidebarRow({
   active?: boolean
   onClick?: () => void
 }) {
-  const [focused, setFocused] = useState(false)
+  const chrome = useChromeFocus()
   return (
     <div
       {...a11y({
@@ -34,14 +32,8 @@ export function SidebarRow({
       })}
       testId={label}
       tabIndex={0}
-      onFocus={() => {
-        setFocused(true)
-        setChromeFocused(true)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setChromeFocused(false)
-      }}
+      onFocus={chrome.onFocus}
+      onBlur={chrome.onBlur}
       onKeyDown={(event) => {
         if (isActivateKey(event.key ?? event.keyChar ?? "")) onClick?.()
       }}
@@ -59,7 +51,7 @@ export function SidebarRow({
         ...hitBox,
         backgroundColor: active ? color.sidebarAccent : color.sidebar,
         cursor: "default",
-        ...focusBorder(focused, "transparent"),
+        ...focusBorder(chrome.ring, "transparent"),
         hover: { backgroundColor: active ? color.sidebarAccent : color.accent },
         active: { backgroundColor: color.sidebarAccent },
       }}
