@@ -164,8 +164,8 @@ This pass drove the real `MuseApp` in `@gpuix/react/testing` against a throwaway
 
 | # | What | Where | Fix |
 | --- | --- | --- | --- |
-| 51 | `tertiary` failed 4.5:1 everywhere (4.18:1 canvas, 2.90:1 focused row) | `theme.ts` | `#949494`; `theme.test.ts` computes every text and edge pair |
-| 52 | Shuffle / Repeat on and the playing row read by hue alone | `IconButton` `active`, `TrackRow` | `activeFill` (3:1) + text glyph; speaker icon on the playing row |
+| 51 | `tertiary` failed 4.5:1 everywhere (4.18:1 canvas, 2.90:1 focused row) | `theme.ts` | Superseded by the design-system `mutedForeground` (7.9:1 canvas, 6.1:1 hovered row, 6.8:1 selected row); `theme.test.ts` computes every pair |
+| 52 | Shuffle / Repeat on and the playing row read by hue alone | `IconButton` `active`, `TrackRow` | Main's `active` tone (filled, foreground glyph, `aria-selected`); speaker icon on the playing row |
 | 53 | Shimmer, paused "breath" and silent pulse ran forever and ignored Reduce motion | `ShimmerText` (removed), `bar-visualizer.ts` | Static bars; `prefersReducedMotion` reads the macOS setting |
 | 54 | Splitters were pointer-drag only | `ResizeHandle` | Focusable; ← / → step 16px |
 | 55 | Seek track collapsed to 0px at a 1024px window; chevron clipped at 900 | `PlayerBar`, `SeekBar`, `app.tsx` | Compact toolbar, 120px track floor, sidebar clamp, window `minWidth` / `minHeight` |
@@ -174,7 +174,7 @@ This pass drove the real `MuseApp` in `@gpuix/react/testing` against a throwaway
 | 58 | Partial bulk failures toasted as success and named nothing | `runOnPaths`, `performTrash` | Error toast with the first failing track and its recovery |
 | 59 | Toasts truncated the recovery line | `Toaster`, `act` | Toasts wrap; job errors also toast |
 | 60 | One Trash action, four names; selection bar labels drifted | Inspector, `SelectionBar` | "Move to Trash…" everywhere; confirm titles name the file |
-| 61 | Two filled actions on Inbox; field and switch edges 1.5:1; 11px labels and status | `library-app.tsx`, `field.tsx`, `toggle.tsx` | Download outline; `borderInput`; caption size |
+| 61 | Two filled actions on Inbox; field and switch edges 1.5:1; 11px labels and status | `library-app.tsx`, `field.tsx`, `toggle.tsx` | Download outline; design-system `input` edge (3.3:1 on card, 3.5:1 on canvas); caption size |
 | 62 | Every click drew a square accent box (focus ring on the square hit area, no `:focus-visible`) | `chrome-focus.ts`, `focus-style.ts`, all focusable controls, `TrackRow` | Rings paint only after keyboard navigation (root reports pointer vs nav keys); ring radius follows the painted shape. Text fields keep their focus border |
 
 **Still host work.** gpuix exposes no accessibility tree, so VoiceOver reads nothing. The `label` / `testId` props are ready to feed AccessKit names once gpuix publishes nodes.
@@ -263,7 +263,7 @@ Computed from `theme.ts` against `color.canvas` `#0A0A0A`:
 | --- | --- | --- |
 | `text` `#F5F5F5` on canvas | ~18.5:1 | Passes 4.5:1 |
 | `secondary` `#A3A3A3` on canvas | ~8.5:1 | Passes |
-| `tertiary` `#949494` on canvas / raised / focused row | 6.5 / 6.0 / 4.5:1 | Passes. Was `#737373` (4.18:1 on canvas, 2.90:1 on a focused row); `theme.test.ts` now computes every pair |
+| `mutedForeground` on canvas / card / hovered row / selected row | 7.9 / 7.3 / 6.1 / 6.8:1 | Passes. Was `tertiary` `#737373` (4.18:1 on canvas, 2.90:1 on a focused row); `theme.test.ts` now computes every pair |
 | `muted` `#525252` on canvas | ~2.8:1 | Fails 4.5:1 — do not use for essential text. Inspector identity used this; now secondary |
 | `text` on `raised` `#161616` | ~16.5:1 | Passes |
 | White label on `#007BFF` | ~3.2:1 | Fails 4.5:1 for small text; play icon is large / graphic (3:1 UI). Left as brand; do not put 13px text on the fill |
