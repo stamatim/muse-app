@@ -135,7 +135,9 @@ import { formatProgress, inboxRefreshNote, INBOX_REFRESH_MS, nextStatusAfterRefr
 import { loadAppSettings, MuseSession, openSession, saveAppSettings } from "./runtime.ts"
 import { Container } from "./components/ui/container.tsx"
 import { HStack, VStack } from "./components/ui/stack.tsx"
+import { capturePointer, hitBox } from "./hit.ts"
 import { GAP, stackStyle } from "./layout.ts"
+import { paneColumn, scrollY, scrollYGrow } from "./scroll.ts"
 import { color, fill, measure, radius, stroke, TITLEBAR_CLEARANCE } from "./theme.ts"
 
 type View = Room | "settings"
@@ -919,6 +921,7 @@ export function MuseApp() {
           width: sidebarWidth,
           flexShrink: 0,
           height: "100%",
+          minHeight: 0,
           backgroundColor: color.sidebar,
           paddingTop: TITLEBAR_CLEARANCE,
           paddingLeft: GAP.md,
@@ -933,7 +936,7 @@ export function MuseApp() {
             Workshop before the booth · ⌘K
           </Txt>
         </VStack>
-        <VStack gap="xs" role="navigation" aria-label="Library">
+        <VStack gap="xs" role="navigation" aria-label="Library" style={scrollYGrow}>
           {VIEWS.map((entry) => (
             <SidebarRow
               key={entry.id}
@@ -1003,8 +1006,8 @@ export function MuseApp() {
             onTyping={markTyping}
           />
         ) : (
-          <div style={{ flexGrow: 1, minHeight: 0, display: "flex", flexDirection: "row" }}>
-            <div style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+          <div style={{ ...paneColumn, flexDirection: "row" }}>
+            <div style={paneColumn}>
               <Container kind="pane" style={{ flexShrink: 0 }}>
                 <HStack gap="md">
                   <InspectorToggle open={inspectorOpen} onToggle={() => setInspector(!inspectorOpen)} />
@@ -1414,6 +1417,7 @@ export function MuseApp() {
       {menu ? (
         <div
           style={{
+            ...capturePointer,
             position: "absolute",
             left: menu.x > 8 ? menu.x : undefined,
             right: menu.x > 8 ? undefined : measure.toastOffset,
@@ -1431,6 +1435,7 @@ export function MuseApp() {
         <div
           testId="seek-capture"
           style={{
+            ...capturePointer,
             position: "absolute",
             left: 0,
             top: 0,
@@ -1509,9 +1514,11 @@ function TrackRow({
         <div
           testId={playing ? "Pause" : "Play"}
           onClick={() => {
+            onSelect({ clickCount: 1 })
             if (track.playable) onPlay()
           }}
           style={{
+            ...hitBox,
             width: measure.thumb,
             height: measure.thumb,
             flexShrink: 0,
@@ -1651,7 +1658,7 @@ function Inspector({
         borderWidth: stroke.hairline,
         borderColor: color.sidebarBorder,
         paddingBottom: GAP.lg,
-        overflow: "scroll",
+        ...scrollY,
       }}
     >
       {!selected ? (
@@ -1682,6 +1689,7 @@ function Inspector({
             <div
               testId="cover-drop"
               onClick={onBrowseCover}
+              style={hitBox}
               onAuxClick={(event) => {
                 const path =
                   (event as { paths?: string[] }).paths?.[0] ??

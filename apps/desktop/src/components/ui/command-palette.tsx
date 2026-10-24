@@ -10,8 +10,10 @@ import {
 } from "../../command-palette.ts"
 import { a11y } from "../../a11y.ts"
 import { focusBorder } from "../../focus-style.ts"
+import { capturePointer, hitBox } from "../../hit.ts"
 import { GAP } from "../../layout.ts"
-import { color, measure, radius, stroke, type } from "../../theme.ts"
+import { scrollYGrow } from "../../scroll.ts"
+import { color, fill, measure, radius, stroke, type } from "../../theme.ts"
 import { HStack, VStack } from "./stack.tsx"
 import { Icon } from "./icon.tsx"
 import { Txt } from "./txt.tsx"
@@ -53,6 +55,7 @@ export function CommandPalette({
     <div
       testId="command-palette-layer"
       style={{
+        ...capturePointer,
         position: "absolute",
         left: 0,
         top: 0,
@@ -67,6 +70,8 @@ export function CommandPalette({
         testId="command-palette-backdrop"
         onMouseDown={onClose}
         style={{
+          ...capturePointer,
+          ...hitBox,
           position: "absolute",
           left: 0,
           top: 0,
@@ -89,7 +94,7 @@ export function CommandPalette({
           marginTop: measure.paletteTop,
           maxHeight: 420,
           borderRadius: radius.xl,
-          backgroundColor: color.popover,
+          backgroundColor: fill.raised,
           borderWidth: stroke.hairline,
           borderColor: color.border,
           display: "flex",
@@ -137,7 +142,7 @@ export function CommandPalette({
           grow
           role="listbox"
           aria-label="Commands"
-          style={{ overflow: "scroll", paddingTop: GAP.xs, paddingBottom: GAP.xs }}
+          style={{ ...scrollYGrow, paddingTop: GAP.xs, paddingBottom: GAP.xs }}
         >
           {visible.length === 0 ? (
             <VStack gap="none" align="center" style={{ paddingTop: GAP["2xl"], paddingBottom: GAP["2xl"] }}>
@@ -168,12 +173,13 @@ export function CommandPalette({
                       gap="sm"
                       onClick={() => run(item.id)}
                       style={{
+                        ...hitBox,
                         height: measure.controlSm,
                         minHeight: measure.controlSm,
                         maxHeight: measure.controlSm,
                         paddingLeft: GAP.md,
                         paddingRight: GAP.md,
-                        backgroundColor: active ? color.secondary : "transparent",
+                        backgroundColor: active ? color.secondary : fill.raised,
                         cursor: "default",
                         borderRadius: radius.sm,
                         ...focusBorder(active, "transparent"),

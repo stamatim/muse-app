@@ -18,12 +18,12 @@ import {
   tooltipLeft,
   type DragState,
 } from "../../scrubber.ts"
+import { passthrough } from "../../hit.ts"
 import { elapsedLabel, PLAYER_SEEK_HIT, PLAYER_SEEK_TRACK, remainingLabel } from "../../player-chrome.ts"
 import { stackStyle } from "../../layout.ts"
 import { color, measure, radius, type } from "../../theme.ts"
 
 const TOOLTIP_WIDTH = 52
-const NONE = { pointerEvents: "none" as const }
 
 export function SeekBar({
   progress,
@@ -129,7 +129,7 @@ export function SeekBar({
           color: color.mutedForeground,
           fontSize: type.size.micro,
           fontFamily: type.mono,
-          ...NONE,
+          ...passthrough,
         }}
       >
         {elapsed}
@@ -171,7 +171,7 @@ export function SeekBar({
               position: "absolute",
               top: 0,
               left: tooltipLeft(tip, bounds?.width ?? 0, TOOLTIP_WIDTH),
-              ...NONE,
+              ...passthrough,
             }}
           >
             <Tooltip testId="seek-tooltip" width={TOOLTIP_WIDTH}>
@@ -189,7 +189,7 @@ export function SeekBar({
             flexDirection: "row",
             alignItems: "stretch",
             overflow: "hidden",
-            ...NONE,
+            ...passthrough,
             position: "relative",
           }}
         >
@@ -202,7 +202,7 @@ export function SeekBar({
                 top: 0,
                 width: "100%",
                 height: "100%",
-                ...NONE,
+                ...passthrough,
               }}
             >
               <FileWaveform peaks={peaks} progress={shown} height={PLAYER_SEEK_TRACK} />
@@ -217,7 +217,7 @@ export function SeekBar({
                 height: "100%",
                 display: "flex",
                 flexDirection: "row",
-                ...NONE,
+                ...passthrough,
               }}
             >
               <div
@@ -227,7 +227,7 @@ export function SeekBar({
                   flexBasis: 0,
                   height: PLAYER_SEEK_TRACK,
                   backgroundColor: color.primary,
-                  ...NONE,
+                  ...passthrough,
                 }}
               />
               <div
@@ -236,7 +236,7 @@ export function SeekBar({
                   flexShrink: 0,
                   flexBasis: 0,
                   height: PLAYER_SEEK_TRACK,
-                  ...NONE,
+                  ...passthrough,
                 }}
               />
             </div>
@@ -248,7 +248,7 @@ export function SeekBar({
               display: "flex",
               flexDirection: "row",
               alignItems: "stretch",
-              ...NONE,
+              ...passthrough,
             }}
           >
             <div
@@ -257,7 +257,7 @@ export function SeekBar({
                 flexShrink: 0,
                 flexBasis: 0,
                 height: PLAYER_SEEK_TRACK,
-                ...NONE,
+                ...passthrough,
               }}
             />
             <div
@@ -267,7 +267,7 @@ export function SeekBar({
                 height: PLAYER_SEEK_TRACK,
                 flexShrink: 0,
                 backgroundColor: color.foreground,
-                ...NONE,
+                ...passthrough,
               }}
             />
             <div
@@ -276,7 +276,7 @@ export function SeekBar({
                 flexShrink: 0,
                 flexBasis: 0,
                 height: PLAYER_SEEK_TRACK,
-                ...NONE,
+                ...passthrough,
               }}
             />
           </div>
@@ -290,7 +290,7 @@ export function SeekBar({
           color: color.mutedForeground,
           fontSize: type.size.micro,
           fontFamily: type.mono,
-          ...NONE,
+          ...passthrough,
         }}
       >
         {remaining}

@@ -1,11 +1,12 @@
 import { motion as Motion } from "@gpuix/react"
 
+import { capturePointer, hitBox } from "../../hit.ts"
 import { GAP } from "../../layout.ts"
 import { PLAYER_STACK } from "../../player-chrome.ts"
 import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
 import { dismissToast, pauseToasts, resumeToasts, type Toast } from "../../toast-queue.ts"
 import { a11y, isActivateKey } from "../../a11y.ts"
-import { color, measure, motion, radius, stroke } from "../../theme.ts"
+import { color, fill, measure, motion, radius, stroke } from "../../theme.ts"
 import { IconButton } from "./icon-button.tsx"
 import { HStack, VStack } from "./stack.tsx"
 import { Txt } from "./txt.tsx"
@@ -28,6 +29,7 @@ export function Toaster({
       onMouseEnter={() => onChange(pauseToasts(toasts))}
       onMouseLeave={() => onChange(resumeToasts(toasts))}
       style={{
+        ...capturePointer,
         position: "absolute",
         right: measure.toastOffset,
         bottom: PLAYER_STACK + measure.status + GAP.md,
@@ -52,7 +54,7 @@ export function Toaster({
             paddingLeft: GAP.md,
             paddingRight: GAP.sm,
             borderRadius: radius.md,
-            backgroundColor: color.popover,
+            backgroundColor: fill.raised,
             borderWidth: stroke.hairline,
             borderColor: toast.kind === "error" ? color.destructive : color.border,
           }}
@@ -76,6 +78,7 @@ export function Toaster({
                   if (isActivateKey(event.key ?? event.keyChar ?? "")) onAction(toast)
                 }}
                 style={{
+                  ...hitBox,
                   alignSelf: "flex-start",
                   paddingTop: GAP.xs,
                   cursor: "default",

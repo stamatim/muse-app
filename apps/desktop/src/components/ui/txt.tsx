@@ -1,6 +1,7 @@
 import type { StyleDesc } from "@gpuix/react"
 import type { ReactNode } from "react"
 
+import { passthrough } from "../../hit.ts"
 import { color, type } from "../../theme.ts"
 
 export type Tone =
@@ -53,6 +54,7 @@ export function Txt({
   return (
     <text
       style={{
+        ...passthrough,
         color: TONE[tone],
         fontSize: type.size[size],
         fontFamily: mono ? type.mono : type.family,

@@ -4,6 +4,7 @@ import { useState } from "react"
 import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
+import { hitBox, passthrough } from "../../hit.ts"
 import type { IconName } from "../../icons.ts"
 import { innerSize, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "../../press-paint.ts"
 import { color, measure, radius } from "../../theme.ts"
@@ -84,6 +85,7 @@ export function IconButton({
       onMouseLeave={press.onMouseLeave}
       onClick={disabled ? undefined : onClick}
       style={{
+        ...hitBox,
         width: box.box,
         height: box.box,
         minWidth: box.box,
@@ -94,6 +96,7 @@ export function IconButton({
         justifyContent: "center",
         cursor: "default",
         ...focusBorder(focused),
+        hover: disabled ? undefined : { backgroundColor: filled ? color.primary : color.accent },
       }}
     >
       <Motion.div
@@ -105,12 +108,12 @@ export function IconButton({
         }}
         transition={pressTransition(reduced)}
         style={{
+          ...passthrough,
           borderRadius: box.radius,
           backgroundColor: fill,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          hover: disabled ? undefined : { backgroundColor: filled ? color.primary : color.accent },
         }}
       >
         <Icon name={name} color={iconColor} size={box.icon} />

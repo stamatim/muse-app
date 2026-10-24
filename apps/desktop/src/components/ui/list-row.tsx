@@ -3,7 +3,8 @@ import type { ReactNode } from "react"
 
 import { a11y, type A11yRole } from "../../a11y.ts"
 import { focusBorder } from "../../focus-style.ts"
-import { color, measure, radius } from "../../theme.ts"
+import { hitBox } from "../../hit.ts"
+import { color, fill, measure, radius } from "../../theme.ts"
 
 export function ListRow({
   children,
@@ -28,7 +29,7 @@ export function ListRow({
   role?: A11yRole
   style?: StyleDesc
 }) {
-  const fill = focused ? color.secondary : selected ? color.accent : "transparent"
+  const painted = focused ? color.secondary : selected ? fill.selection : fill.rowIdle
   return (
     <div
       {...a11y({
@@ -40,6 +41,7 @@ export function ListRow({
       onClick={onClick}
       onAuxClick={onAuxClick}
       style={{
+        ...hitBox,
         width: "100%",
         alignSelf: "stretch",
         height,
@@ -50,10 +52,10 @@ export function ListRow({
         alignItems: "center",
         overflow: "hidden",
         flexShrink: 0,
-        backgroundColor: fill,
+        backgroundColor: painted,
         borderRadius: radius.md,
         ...focusBorder(Boolean(focused), "transparent"),
-        hover: { backgroundColor: selected || focused ? fill : color.accent },
+        hover: { backgroundColor: selected || focused ? painted : color.accent },
         ...style,
       }}
     >

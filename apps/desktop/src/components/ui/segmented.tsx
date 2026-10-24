@@ -3,6 +3,7 @@ import { useState } from "react"
 import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
+import { hitBox, passthrough } from "../../hit.ts"
 import { GAP, stackStyle } from "../../layout.ts"
 import { color, fill, measure, radius, type } from "../../theme.ts"
 
@@ -68,11 +69,12 @@ export function Segmented<T extends string>({
             }}
             onClick={() => onChange(option.id)}
             style={{
+              ...hitBox,
               height: measure.button - 6,
               paddingLeft: GAP.md,
               paddingRight: GAP.md,
               borderRadius: radius.md,
-              backgroundColor: active ? fill.input : "transparent",
+              backgroundColor: active ? fill.input : color.muted,
               display: "flex",
               alignItems: "center",
               cursor: "default",
@@ -81,6 +83,7 @@ export function Segmented<T extends string>({
           >
             <text
               style={{
+                ...passthrough,
                 color: active ? color.foreground : color.mutedForeground,
                 fontSize: type.size.caption,
                 fontFamily: type.family,
