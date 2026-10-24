@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react"
 import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
+import { hitBox, passthrough } from "../../hit.ts"
 import { GAP } from "../../layout.ts"
 import { innerSize, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "../../press-paint.ts"
 import { color, fill, measure, radius, stroke, type } from "../../theme.ts"
@@ -119,6 +120,7 @@ export function Button({
       onMouseLeave={press.onMouseLeave}
       onClick={disabled ? undefined : onClick}
       style={{
+        ...hitBox,
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
@@ -131,6 +133,7 @@ export function Button({
         minWidth: grow ? 0 : undefined,
         cursor: "default",
         ...focusBorder(focused),
+        hover: disabled ? undefined : { backgroundColor: look.hover },
       }}
     >
       <Motion.div
@@ -141,6 +144,7 @@ export function Button({
         }}
         transition={pressTransition(reduced)}
         style={{
+          ...passthrough,
           display: "flex",
           flexDirection: "row",
           alignItems: "center",
@@ -153,11 +157,11 @@ export function Button({
           borderWidth: look.borderWidth,
           borderColor: look.borderColor,
           overflow: "hidden",
-          hover: disabled ? undefined : { backgroundColor: look.hover },
         }}
       >
         <text
           style={{
+            ...passthrough,
             color: look.color,
             fontSize: box.fontSize,
             fontFamily: type.family,

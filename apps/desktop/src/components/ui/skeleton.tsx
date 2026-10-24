@@ -1,3 +1,4 @@
+import { passthrough } from "../../hit.ts"
 import { color, radius } from "../../theme.ts"
 
 export function Skeleton({
@@ -15,6 +16,7 @@ export function Skeleton({
     <div
       testId={testId ?? "skeleton"}
       style={{
+        ...passthrough,
         width,
         height,
         borderRadius: corner,

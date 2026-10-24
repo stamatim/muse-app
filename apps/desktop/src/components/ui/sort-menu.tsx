@@ -5,9 +5,10 @@ import { motion as Motion } from "@gpuix/react"
 import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
+import { capturePointer, hitBox } from "../../hit.ts"
 import { GAP, stackStyle } from "../../layout.ts"
 import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
-import { color, measure, radius, stroke } from "../../theme.ts"
+import { color, fill, measure, radius, stroke } from "../../theme.ts"
 import { Divider } from "./divider.tsx"
 import { Icon } from "./icon.tsx"
 import { Txt } from "./txt.tsx"
@@ -88,7 +89,8 @@ export function SortMenu({
           paddingLeft: GAP.md,
           paddingRight: GAP.sm,
           borderRadius: radius.md,
-          backgroundColor: open ? color.secondary : "transparent",
+          ...hitBox,
+          backgroundColor: open ? color.secondary : color.background,
           overflow: "hidden",
           cursor: "default",
           ...focusBorder(focused || open),
@@ -116,10 +118,11 @@ export function SortMenu({
             {...a11y({ role: "menu", "aria-label": "Sort tracks" })}
             testId="sort-menu-panel"
             style={{
+              ...capturePointer,
               paddingTop: GAP.xs,
               paddingBottom: GAP.xs,
               borderRadius: radius.lg,
-              backgroundColor: color.popover,
+              backgroundColor: fill.raised,
               borderWidth: stroke.hairline,
               borderColor: color.border,
               ...stackStyle({ direction: "column", gap: "none" }),
@@ -186,6 +189,7 @@ function SortMenuItem({
         if (isActivateKey(key)) onClick()
       }}
       style={{
+        ...hitBox,
         height: measure.controlSm,
         minHeight: measure.controlSm,
         maxHeight: measure.controlSm,
@@ -194,6 +198,7 @@ function SortMenuItem({
         paddingLeft: GAP.md,
         paddingRight: GAP.md,
         overflow: "hidden",
+        backgroundColor: fill.raised,
         cursor: "default",
         ...focusBorder(focused),
         hover: { backgroundColor: color.accent },

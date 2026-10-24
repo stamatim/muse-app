@@ -135,6 +135,7 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 | Adopt GPUI Kit | **Deferred** | Skill: ask first. User left this deferred. |
 | Motion on inspector / sort | **OK** | better-ui: no animation on frequent chrome. Instant is correct. |
 | Press + overlay motion | **Done** | Emil press emulated (1px inset + opacity, 140ms ease-out) on `Button` / `IconButton`. Menus, sort panel, toasts, and now-playing fade in. Palette, rows, tabs, sidebar stay instant. See `docs/motion.md`. gpuix still has no `transform`. |
+| Click + scroll after #32 | **Done** | GPUI does not bubble. Press-inset paint stole hits; idle `"transparent"` rows had no hitbox; Settings/inspector used unbounded or two-axis overflow. See [design-language.md](./design-language.md). |
 
 ---
 
@@ -195,9 +196,14 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 42. `MUSE_REDUCED_MOTION=1` — press is opacity only; overlays appear without a fade.
 
 ### From the playback-speed pass
-43. The player pill has a `1×` chip after volume. Click cycles 0.5–2; shift-click (or Home) returns to 1×. Non-1× uses the accent label, not a fill.
+43. The player pill has a `1×` chip after volume. Click cycles 0.5–2; shift-click (or Home) returns to 1×. Non-1× uses the secondary fill, not `--accent` as text.
 44. At 2× the same file finishes in about half the wall-clock time and sounds higher. Pitch is not preserved (no time-stretch in the engine). See [playback.md](./playback.md).
 45. Quit and relaunch — the last speed is still selected.
+
+### From the usability / color pass
+46. Click every control: sidebar rooms, Sort, search, Rebuild/Identify/Download, list row, cover play, row `…`, inspector Save / Play / toggles / Trash, Settings tabs and Browse, ⌘K rows, toasts, player transport, volume, speed chip. The press-inset shrink must not swallow the click.
+47. Scroll a long Inbox list, a long inspector, Settings with many fields, a long queue, and a long ⌘K result list. Wheel over a filled button inside the pane still scrolls the pane. Nested scrollers should not fight.
+48. Selected row is a blue wash (`fill.selection`), not the same gray as hover. Menus sit slightly above cards. Muted captions stay readable on the player pill.
 
 ---
 

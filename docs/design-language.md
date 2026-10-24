@@ -53,9 +53,55 @@ Semantic names match `tokens.css`. Components reference roles, never a hex and n
 | `--invert` | `invert` | Inverted band |
 | `--radius` | `radius.lg` = 10px | See radii |
 
-gpuix has no alpha. Web `/20` and `color-mix` fills become solid mixes in `fill.*` (`primaryHover`, `destructive`, `input`, `selection`).
+gpuix has no alpha. Web `/20` and `color-mix` fills become solid mixes in `fill.*`.
 
 `visColor` stays in the hue-264 family: muted-foreground → foreground → primary. It no longer ramps to `#007BFF`.
+
+### Surface hierarchy (dark)
+
+`--card`, `--popover`, and `--sidebar` are the same hex (`#14171e`). `--secondary`, `--muted`, and `--accent` are also the same hex (`#23262d`). Tokens still win; Muse does not invent a second hue. Hierarchy is a mix of those roles:
+
+| Layer | Token / mix | Use |
+| --- | --- | --- |
+| Canvas | `--background` `#0b0d13` | Window, idle list rows (`fill.rowIdle`) |
+| Panel | `--card` / `--sidebar` | Sidebar, inspector cards, player pill |
+| Hover / muted band | `--accent` / `--muted` / `--secondary` `#23262d` | Hover wash, tab track, focused chrome |
+| Selected | `fill.selection` (canvas × `--sidebar-primary` 22%) | The one chromatic emphasis in the list |
+| Raised overlay | `fill.raised` (card × `--foreground` 6%) | Menus, ⌘K, toasts — sit above `--card` |
+
+One primary fill per area: play / default Button / seek use `--primary`. Sidebar active icon uses `--sidebar-primary`. List selection uses the blue wash, not a second filled button.
+
+`--accent` is a **surface**. Never use it as text (`Txt tone="accent"` maps to `--primary` for that reason). The playback-speed chip that painted `--accent` on `--secondary` was invisible.
+
+### Contrast (declared dark tokens, WCAG 2.2)
+
+Measured with relative luminance, not by eye:
+
+| Pair | Ratio | Bar |
+| --- | --- | --- |
+| `--foreground` on canvas / card / raised / secondary | 18.6 / 16.8 / 14.7 / 13.2 : 1 | AA text |
+| `--muted-foreground` on canvas / card / secondary | 7.9 / 7.3 / 6.1 : 1 | AA text |
+| `--primary-foreground` on `--primary` | 14.4 : 1 | AA text |
+| `--destructive` on canvas | 6.7 : 1 | AA text |
+| `--input` / `--ring` on canvas | 3.5 / 4.1 : 1 | AA UI (3:1) |
+| `--border` / `--border-subtle` on canvas | 1.8 / 1.3 : 1 | Decorative only — controls use `--input` |
+
+### Hit-testing (gpuix)
+
+GPUI hitboxes are a flat painted list. Clicks **do not bubble**. A `div` gets a hitbox only if it paints a fill or is positioned. Press-inset wrappers after #29/#32 put `onClick` on an unfilled outer shell and the fill on an inner `motion.div`, so the inner stole every press. AccessKit `role` spreads did not wrap a second node; they were innocent.
+
+Rules now:
+
+1. The node that is positioned (`hitBox`) or paints a real fill owns `onClick`. Press-inset `motion.div`s only paint; they passthrough.
+2. Decorative children (`Txt`, `Icon`, `CoverArt`, press-inset paint, quality chips, tooltips) set `pointerEvents: "none"`. That does **not** inherit — every painted descendant needs it.
+3. Overlays (⌘K, menus, toasts, seek-capture) set `pointerEvents: "auto"` so they steal wheel from the list behind them.
+4. Idle rows/sidebar use a **solid** canvas/sidebar fill, never `"transparent"` (transparent quads punch through a blurred window and may still steal hits).
+
+### Scrolling
+
+`gpui::list()` (`<virtual-list>`) always takes the wheel. Nested `overflow: "scroll"` fights it. Each pane has one vertical scroller: `overflowY: "scroll"` + `minHeight: 0` (+ `flexGrow: 1` or a max-height). Settings/Setup use `Page` as that scroller. Inspector and the queue use the same helper. Two-axis `overflow: "scroll"` is gone.
+
+`contrast.test.ts` remeasures the pairs above. `hit.test.ts` / `scroll.test.ts` lock the contracts. `primitives.interact.test.tsx` clicks every primitive when the native test renderer exists (macOS).
 
 ### Text tones (`Txt`)
 

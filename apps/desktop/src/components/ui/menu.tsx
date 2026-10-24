@@ -4,9 +4,10 @@ import { useState } from "react"
 import { a11y, isActivateKey } from "../../a11y.ts"
 import { setChromeFocused } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
+import { capturePointer, hitBox } from "../../hit.ts"
 import { GAP, stackStyle } from "../../layout.ts"
 import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
-import { color, measure, motion, radius, stroke } from "../../theme.ts"
+import { color, fill, measure, motion, radius, stroke } from "../../theme.ts"
 import { Txt } from "./txt.tsx"
 
 export type MenuItem = {
@@ -33,12 +34,16 @@ export function ActionMenu({
         testId="action-menu"
         onMouseDownOutside={onClose}
         style={{
+          ...capturePointer,
           ...stackStyle({ direction: "column", gap: "none" }),
           width: measure.menu,
+          maxHeight: 320,
+          overflowY: "scroll",
+          minHeight: 0,
           paddingTop: GAP.xs,
           paddingBottom: GAP.xs,
           borderRadius: radius.lg,
-          backgroundColor: color.popover,
+          backgroundColor: fill.raised,
           borderWidth: stroke.hairline,
           borderColor: color.border,
         }}
@@ -89,12 +94,14 @@ function MenuRow({
         if (key === "escape") onClose()
       }}
       style={{
+        ...hitBox,
         ...stackStyle({ direction: "row", gap: "sm", align: "center" }),
         height: measure.controlSm,
         minHeight: measure.controlSm,
         maxHeight: measure.controlSm,
         paddingLeft: GAP.md,
         paddingRight: GAP.md,
+        backgroundColor: fill.raised,
         opacity: disabled ? motion.disabledOpacity : 1,
         cursor: "default",
         ...focusBorder(focused),

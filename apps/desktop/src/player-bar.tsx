@@ -20,6 +20,7 @@ import { repeatLabel, trackEnded, type RepeatMode } from "./play-queue.ts"
 import { player, requestFilePeaks, cancelFilePeaks, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
 import { innerSize, overlayEnter, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "./press-paint.ts"
 import { paintedTrackBounds, ratioFromPointer } from "./scrubber.ts"
+import { hitBox, passthrough } from "./hit.ts"
 import { GAP, stackStyle } from "./layout.ts"
 import { color, measure, radius, stroke, type } from "./theme.ts"
 import { usePress } from "./use-press.ts"
@@ -363,6 +364,7 @@ function PlayerCoverButton({
       }}
       onClick={loaded ? onToggle : undefined}
       style={{
+        ...hitBox,
         cursor: "default",
         borderRadius: radius.full,
         ...focusBorder(focused),
@@ -414,6 +416,7 @@ function VolumeScrub({
       }}
       onMouseDown={(event) => applyX(event.x)}
       style={{
+        ...hitBox,
         width: VOLUME_WIDTH,
         height: measure.iconSm,
         display: "flex",
@@ -486,6 +489,7 @@ function SpeedChip({
       onMouseLeave={press.onMouseLeave}
       onClick={(event) => apply(event.modifiers?.shift ? DEFAULT_SPEED : cycleSpeed(speed))}
       style={{
+        ...hitBox,
         height: measure.controlSm,
         minHeight: measure.controlSm,
         maxHeight: measure.controlSm,
@@ -496,6 +500,7 @@ function SpeedChip({
         justifyContent: "center",
         cursor: "default",
         ...focusBorder(focused),
+        hover: { backgroundColor: color.accent },
       }}
     >
       <Motion.div
@@ -506,20 +511,21 @@ function SpeedChip({
         }}
         transition={pressTransition(reduced)}
         style={{
+          ...passthrough,
           height: painted,
           paddingLeft: GAP.md,
           paddingRight: GAP.md,
           borderRadius: radius.md,
-          backgroundColor: off ? "transparent" : color.overlayStrong,
+          backgroundColor: off ? "transparent" : color.secondary,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          hover: { backgroundColor: color.overlay },
         }}
       >
         <text
           style={{
-            color: off ? color.tertiary : color.accent,
+            ...passthrough,
+            color: off ? color.mutedForeground : color.foreground,
             fontSize: type.size.caption,
             fontFamily: type.mono,
             fontWeight: type.weight.medium,
