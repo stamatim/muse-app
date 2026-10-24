@@ -196,7 +196,7 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 42. `MUSE_REDUCED_MOTION=1` — press is opacity only; overlays appear without a fade.
 
 ### From the playback-speed pass
-43. The player pill has a `1×` chip after volume. Click cycles 0.5–2; shift-click (or Home) returns to 1×. Non-1× uses the secondary fill, not `--accent` as text.
+43. The player has a `1×` chip after volume. Click cycles 0.5–2; shift-click (or Home) returns to 1×. Non-1× uses the secondary fill with readable foreground text, not `--accent` as text.
 44. At 2× the same file finishes in about half the wall-clock time and sounds higher. Pitch is not preserved (no time-stretch in the engine). See [playback.md](./playback.md).
 45. Quit and relaunch — the last speed is still selected.
 
@@ -204,6 +204,12 @@ Effort: **S** hours-or-less, **M** a contained module, **L** a product or archit
 46. Click every control: sidebar rooms, Sort, search, Rebuild/Identify/Download, list row, cover play, row `…`, inspector Save / Play / toggles / Trash, Settings tabs and Browse, ⌘K rows, toasts, player transport, volume, speed chip. The press-inset shrink must not swallow the click.
 47. Scroll a long Inbox list, a long inspector, Settings with many fields, a long queue, and a long ⌘K result list. Wheel over a filled button inside the pane still scrolls the pane. Nested scrollers should not fight.
 48. Selected row is a blue wash (`fill.selection`), not the same gray as hover. Menus sit slightly above cards. Muted captions stay readable on the player pill.
+
+### From the player-bar redesign
+53. Layout is three groups: art + title/artist on the left, shuffle / prev / play (40px) / next / repeat over a wide seek in the center, volume / speed / queue / inspector on the right. Hits are ≥32px. Transport uses `IconButton` from the usability pass.
+54. Drag the seek from the first pixel of the track to the last; the playhead follows the pointer (painted bounds, not chrome insets). Drag off the bar — window capture still scrubs. Release commits. Hover shows a time chip. Remaining is `-m:ss`.
+55. Space on Play pauses. ← / → on the focused seek skip 10s; on volume they change the level. `MUSE_REDUCED_MOTION=1` keeps press as opacity only.
+56. Queue toggle opens the now-playing card. Inspector toggle opens the metadata pane. Cover art is 40px.
 
 ---
 

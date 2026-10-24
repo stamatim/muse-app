@@ -2,6 +2,7 @@ import { motion as Motion } from "@gpuix/react"
 
 import { capturePointer, hitBox } from "../../hit.ts"
 import { GAP } from "../../layout.ts"
+import { PLAYER_STACK } from "../../player-chrome.ts"
 import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
 import { dismissToast, pauseToasts, resumeToasts, type Toast } from "../../toast-queue.ts"
 import { a11y, isActivateKey } from "../../a11y.ts"
@@ -31,7 +32,7 @@ export function Toaster({
         ...capturePointer,
         position: "absolute",
         right: measure.toastOffset,
-        bottom: measure.player + measure.playerWrap + measure.status + GAP.md,
+        bottom: PLAYER_STACK + measure.status + GAP.md,
         width: measure.toast,
       }}
     >

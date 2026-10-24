@@ -1,3 +1,4 @@
+import { PLAYER_SIDE_LEFT, PLAYER_SIDE_RIGHT } from "./player-chrome.ts"
 import { measure, space, stroke } from "./theme.ts"
 
 /** Bars in the player scrubber. Dense enough to read, not a 128-wide hairline. */
@@ -123,36 +124,13 @@ export const VOLUME_WIDTH = 72
 export const VOLUME_ICON = 16
 
 /**
- * Floating player chrome. Window-x insets must match `PlayerBar`:
- * sidebar + divider + wrap pad + inner pad + cover/title/transport/time.
+ * Fallback window-x insets for the center seek (painted bounds win at runtime).
+ * Matches PlayerBar: sidebar + divider + stack pad + bar pad + now-playing cluster + group gap.
  */
 export const WAVEFORM_INSET_LEFT =
-  measure.sidebar +
-  stroke.hairline +
-  space[4] +
-  space[4] +
-  measure.playerCover +
-  space[3] +
-  measure.playerTitle +
-  space[4] +
-  measure.icon +
-  space[2] +
-  measure.play +
-  space[2] +
-  measure.icon +
-  space[4] +
-  WAVEFORM_TIME_COL +
-  space[2]
+  measure.sidebar + stroke.hairline + space[3] + space[3] + PLAYER_SIDE_LEFT + space[3]
 
-export const WAVEFORM_INSET_RIGHT =
-  space[2] +
-  WAVEFORM_TIME_COL +
-  space[4] +
-  VOLUME_ICON +
-  space[2] +
-  VOLUME_WIDTH +
-  space[4] +
-  space[4]
+export const WAVEFORM_INSET_RIGHT = space[3] + PLAYER_SIDE_RIGHT + space[3] + space[3]
 
 export const waveformGeometry = (windowWidth: number): ScrubGeometry => ({
   left: WAVEFORM_INSET_LEFT,
