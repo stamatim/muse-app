@@ -61,10 +61,7 @@ export function LibraryOverlays({
           <ActionMenu
             items={actionsForTracks(menuTracks.length ? menuTracks : selected ? [selected] : [])}
             onPick={(id) =>
-              void onPickAction(
-                id as TrackActionId,
-                selectionPaths.length ? selectionPaths : [menu.path],
-              )
+              void onPickAction(id as TrackActionId, selectionPaths.length ? selectionPaths : [menu.path])
             }
             onClose={onCloseMenu}
           />

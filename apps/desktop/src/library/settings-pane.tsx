@@ -66,127 +66,128 @@ export function SettingsPane({
         onChange={setTab}
       />
       {tab === "folders" ? (
-      <SectionCard
-        title="Folders"
-        description="The DJ library can sit anywhere. Custom metadata stays in this vault under .muse/, keyed by identity."
-        actions={
-          <Button disabled={busy} onClick={() => onSavePaths(draft)}>
-            Save paths
-          </Button>
-        }
-      >
-        <TextField
-          label="Vault"
-          value={pathDraftValue(draft.vaultPath, session.settings.vaultPath)}
-          onChange={(vaultPath) => setDraft({ ...draft, vaultPath })}
-          onFocusChange={onTyping}
-        />
-        <TextField
-          label="Collection path"
-          value={pathDraftValue(draft.collectionPath, session.settings.collectionPath)}
-          onChange={(collectionPath) => setDraft({ ...draft, collectionPath })}
-          onFocusChange={onTyping}
-        />
-        <HStack justify="end">
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => browse("Choose collection folder", (collectionPath) => setDraft({ ...draft, collectionPath }))}
-          >
-            Browse collection
-          </Button>
-        </HStack>
-        <TextField
-          label="DJ library path"
-          value={pathDraftValue(draft.djLibraryPath, session.settings.djLibraryPath)}
-          placeholder="Any folder, inside or outside the vault"
-          onChange={(djLibraryPath) => setDraft({ ...draft, djLibraryPath })}
-          onFocusChange={onTyping}
-        />
-        <HStack justify="end">
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => browse("Choose DJ library folder", (djLibraryPath) => setDraft({ ...draft, djLibraryPath }))}
-          >
-            Browse DJ folder
-          </Button>
-        </HStack>
-        <TextField
-          label="Filename pattern"
-          value={pathDraftValue(draft.filenamePattern, session.settings.filenamePattern)}
-          onChange={(filenamePattern) => setDraft({ ...draft, filenamePattern })}
-          onFocusChange={onTyping}
-        />
-        {pickHint ? (
-          <Txt tone="muted" size="caption">
-            {pickHint}
-          </Txt>
-        ) : null}
-      </SectionCard>
-      ) : (
-      <SectionCard
-        title="Metadata system"
-        description="Empty by default. Fields live in the vault under .muse/, keyed by acoustic identity — not beside the wavs."
-        actions={
-          <Button disabled={!canSaveNewField(newFieldKey, busy)} onClick={onAddField}>
-            Add field
-          </Button>
-        }
-      >
-        {schema.length === 0 ? (
-          <Txt tone="muted" size="body">
-            No custom fields yet. Add a key and label below, then Add field.
-          </Txt>
-        ) : (
-          schema.map((field) => (
-            <div
-              key={field.key}
-              style={{ ...stackStyle({ direction: "row", gap: "sm", align: "center" }) }}
+        <SectionCard
+          title="Folders"
+          description="The DJ library can sit anywhere. Custom metadata stays in this vault under .muse/, keyed by identity."
+          actions={
+            <Button disabled={busy} onClick={() => onSavePaths(draft)}>
+              Save paths
+            </Button>
+          }
+        >
+          <TextField
+            label="Vault"
+            value={pathDraftValue(draft.vaultPath, session.settings.vaultPath)}
+            onChange={(vaultPath) => setDraft({ ...draft, vaultPath })}
+            onFocusChange={onTyping}
+          />
+          <TextField
+            label="Collection path"
+            value={pathDraftValue(draft.collectionPath, session.settings.collectionPath)}
+            onChange={(collectionPath) => setDraft({ ...draft, collectionPath })}
+            onFocusChange={onTyping}
+          />
+          <HStack justify="end">
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                browse("Choose collection folder", (collectionPath) => setDraft({ ...draft, collectionPath }))
+              }
             >
-              <Txt size="body" style={{ flexGrow: 1 }}>
-                {field.label} ({field.key})
-              </Txt>
-              {removeAsk === field.key ? (
-                <>
-                  <Button variant="outline" size="sm" onClick={() => setRemoveAsk(null)}>
-                    Keep field
+              Browse collection
+            </Button>
+          </HStack>
+          <TextField
+            label="DJ library path"
+            value={pathDraftValue(draft.djLibraryPath, session.settings.djLibraryPath)}
+            placeholder="Any folder, inside or outside the vault"
+            onChange={(djLibraryPath) => setDraft({ ...draft, djLibraryPath })}
+            onFocusChange={onTyping}
+          />
+          <HStack justify="end">
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                browse("Choose DJ library folder", (djLibraryPath) => setDraft({ ...draft, djLibraryPath }))
+              }
+            >
+              Browse DJ folder
+            </Button>
+          </HStack>
+          <TextField
+            label="Filename pattern"
+            value={pathDraftValue(draft.filenamePattern, session.settings.filenamePattern)}
+            onChange={(filenamePattern) => setDraft({ ...draft, filenamePattern })}
+            onFocusChange={onTyping}
+          />
+          {pickHint ? (
+            <Txt tone="muted" size="caption">
+              {pickHint}
+            </Txt>
+          ) : null}
+        </SectionCard>
+      ) : (
+        <SectionCard
+          title="Metadata system"
+          description="Empty by default. Fields live in the vault under .muse/, keyed by acoustic identity — not beside the wavs."
+          actions={
+            <Button disabled={!canSaveNewField(newFieldKey, busy)} onClick={onAddField}>
+              Add field
+            </Button>
+          }
+        >
+          {schema.length === 0 ? (
+            <Txt tone="muted" size="body">
+              No custom fields yet. Add a key and label below, then Add field.
+            </Txt>
+          ) : (
+            schema.map((field) => (
+              <div key={field.key} style={{ ...stackStyle({ direction: "row", gap: "sm", align: "center" }) }}>
+                <Txt size="body" style={{ flexGrow: 1 }}>
+                  {field.label} ({field.key})
+                </Txt>
+                {removeAsk === field.key ? (
+                  <>
+                    <Button variant="outline" size="sm" onClick={() => setRemoveAsk(null)}>
+                      Keep field
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => {
+                        setRemoveAsk(null)
+                        onRemoveField(field.key)
+                      }}
+                    >
+                      Remove field
+                    </Button>
+                  </>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => setRemoveAsk(field.key)}>
+                    Remove…
                   </Button>
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => {
-                      setRemoveAsk(null)
-                      onRemoveField(field.key)
-                    }}
-                  >
-                    Remove field
-                  </Button>
-                </>
-              ) : (
-                <Button variant="outline" size="sm" onClick={() => setRemoveAsk(field.key)}>
-                  Remove…
-                </Button>
-              )}
-            </div>
-          ))
-        )}
-        <TextField
-          label="Field key"
-          value={newFieldKey}
-          onChange={setNewFieldKey}
-          onSubmit={() => canSaveNewField(newFieldKey, busy) && onAddField()}
-          onFocusChange={onTyping}
-        />
-        <TextField
-          label="Field label"
-          value={newFieldLabel}
-          onChange={setNewFieldLabel}
-          onSubmit={() => canSaveNewField(newFieldKey, busy) && onAddField()}
-          onFocusChange={onTyping}
-        />
-      </SectionCard>
+                )}
+              </div>
+            ))
+          )}
+          <TextField
+            label="Field key"
+            value={newFieldKey}
+            onChange={setNewFieldKey}
+            onSubmit={() => canSaveNewField(newFieldKey, busy) && onAddField()}
+            onFocusChange={onTyping}
+          />
+          <TextField
+            label="Field label"
+            value={newFieldLabel}
+            onChange={setNewFieldLabel}
+            onSubmit={() => canSaveNewField(newFieldKey, busy) && onAddField()}
+            onFocusChange={onTyping}
+          />
+        </SectionCard>
       )}
     </Page>
   )

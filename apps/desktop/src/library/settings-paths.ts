@@ -9,8 +9,7 @@ export const normalizePickedFolder = (path: string | null | undefined): string |
 
 export const isVaultPathReady = (path: string | undefined | null): boolean => Boolean(path?.trim())
 
-export const canOpenVault = (path: string | undefined | null, busy: boolean): boolean =>
-  !busy && isVaultPathReady(path)
+export const canOpenVault = (path: string | undefined | null, busy: boolean): boolean => !busy && isVaultPathReady(path)
 
 export const isFieldKeyReady = (key: string): boolean => Boolean(key.trim())
 
@@ -19,7 +18,5 @@ export const canSaveNewField = (key: string, busy: boolean): boolean => !busy &&
 export const canIngestUrl = (url: string, busy: boolean, phase: ActionPhase): boolean =>
   !busy && phase !== "processing" && ingestUrlLooksValid(url)
 
-export const pathDraftValue = (
-  draft: string | null | undefined,
-  fallback: string | null | undefined,
-): string => draft ?? fallback ?? ""
+export const pathDraftValue = (draft: string | null | undefined, fallback: string | null | undefined): string =>
+  draft ?? fallback ?? ""

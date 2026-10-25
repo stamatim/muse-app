@@ -12,23 +12,14 @@ export type TrackListQuery = {
 }
 
 /** Rooms read from the session cache; Settings is not a track list. */
-export const listTracks = (
-  session: MuseSession | null,
-  view: View,
-  query: TrackListQuery,
-): TrackRecord[] => {
+export const listTracks = (session: MuseSession | null, view: View, query: TrackListQuery): TrackRecord[] => {
   if (!session || view === "settings") return []
   return session.tracks(view, query)
 }
 
-export const tracksByPaths = (
-  session: MuseSession | null,
-  paths: readonly string[],
-): TrackRecord[] => {
+export const tracksByPaths = (session: MuseSession | null, paths: readonly string[]): TrackRecord[] => {
   if (!session) return []
-  return paths
-    .map((path) => session.cache.byPath(path))
-    .filter((track): track is TrackRecord => Boolean(track))
+  return paths.map((path) => session.cache.byPath(path)).filter((track): track is TrackRecord => Boolean(track))
 }
 
 export const windowEnd = (length: number, listStart: number, window = LIST_WINDOW): number =>

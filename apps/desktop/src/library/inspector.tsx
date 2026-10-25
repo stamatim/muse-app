@@ -18,12 +18,7 @@ import { Container } from "../components/ui/container.tsx"
 import { HStack, VStack } from "../components/ui/stack.tsx"
 import { Toggle } from "../components/ui/toggle.tsx"
 import { Txt } from "../components/ui/txt.tsx"
-import {
-  dirtyConfirmDetail,
-  dirtyConfirmTitle,
-  inspectorDraftDirty,
-  type PendingDirty,
-} from "../dirty-guard.ts"
+import { dirtyConfirmDetail, dirtyConfirmTitle, inspectorDraftDirty, type PendingDirty } from "../dirty-guard.ts"
 import { inspectorShortcutLabel } from "../empty-copy.ts"
 import { hitBox } from "../hit.ts"
 import { GAP } from "../layout.ts"
@@ -130,7 +125,10 @@ export function Inspector({
       }}
     >
       {!selected ? (
-        <EmptyState title="No track selected" detail="Click a row, or use the arrows. Inspector follows the last click." />
+        <EmptyState
+          title="No track selected"
+          detail="Click a row, or use the arrows. Inspector follows the last click."
+        />
       ) : (
         <>
           {dirtyAsk ? (
@@ -160,13 +158,16 @@ export function Inspector({
               style={hitBox}
               onAuxClick={(event) => {
                 const path =
-                  (event as { paths?: string[] }).paths?.[0] ??
-                  (event as { files?: string[] }).files?.[0] ??
-                  ""
+                  (event as { paths?: string[] }).paths?.[0] ?? (event as { files?: string[] }).files?.[0] ?? ""
                 if (path) onDropCover(path)
               }}
             >
-              <CoverArt src={coverPath.trim() || coverSrc} loading={!coverPath.trim() && coverLoading} size={measure.cover} radius={radius.lg} />
+              <CoverArt
+                src={coverPath.trim() || coverSrc}
+                loading={!coverPath.trim() && coverLoading}
+                size={measure.cover}
+                radius={radius.lg}
+              />
             </div>
             <Txt size="title" weight="semibold" truncate>
               {trackTitle(selected)}

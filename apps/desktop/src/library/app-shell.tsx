@@ -80,11 +80,7 @@ export function AppShell({
         onGo={onGo}
       />
       <Divider orientation="vertical" />
-      <ResizeHandle
-        label="Resize sidebar"
-        onDragStart={onSidebarDragStart}
-        onStep={onSidebarStep}
-      />
+      <ResizeHandle label="Resize sidebar" onDragStart={onSidebarDragStart} onStep={onSidebarStep} />
       <div style={{ flexGrow: 1, minWidth: 0, height: "100%", display: "flex", flexDirection: "column" }}>
         {children}
       </div>

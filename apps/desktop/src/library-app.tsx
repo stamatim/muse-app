@@ -50,11 +50,7 @@ import { player, retargetPlayback, seekIfLoaded, stopIfPlaying } from "./player-
 import { formatProgress } from "./job-status.ts"
 import { SIDEBAR_EDGE, SIDEBAR_MAX, SIDEBAR_MIN } from "./pane-resize.ts"
 import { nextActionPhase } from "./action-state.ts"
-import {
-  bulkFailureDetail,
-  summarizeBulk,
-  type TrackActionId,
-} from "./track-actions.ts"
+import { bulkFailureDetail, summarizeBulk, type TrackActionId } from "./track-actions.ts"
 import { decideTrash, requestTrashConfirm, requestTrashConfirmMany, type PendingTrash } from "./trash-confirm.ts"
 import { GAP } from "./layout.ts"
 import { measure, TITLEBAR_CLEARANCE } from "./theme.ts"
@@ -354,14 +350,23 @@ export function MuseApp() {
       return
     }
     if (id === "add-queue") {
-      playback.setQueue(queueAdd(playback.queue, actionTracks.filter((track) => track.playable).map((track) => track.path)))
+      playback.setQueue(
+        queueAdd(
+          playback.queue,
+          actionTracks.filter((track) => track.playable).map((track) => track.path),
+        ),
+      )
       return
     }
     if (id === "reveal") {
       const path = actionTracks[0]?.path
       if (path) {
         const ok = await revealPath(path)
-        notify(ok ? { kind: "info", title: "Revealed in Finder" } : { kind: "error", title: "Couldn’t reveal file. Open the folder in Finder." })
+        notify(
+          ok
+            ? { kind: "info", title: "Revealed in Finder" }
+            : { kind: "error", title: "Couldn’t reveal file. Open the folder in Finder." },
+        )
       }
       return
     }
@@ -369,19 +374,30 @@ export function MuseApp() {
       const path = actionTracks[0]?.path
       if (path) {
         const ok = await copyText(path)
-        notify(ok ? { kind: "success", title: "Path copied" } : { kind: "error", title: "Couldn’t copy path. Select the path in the inspector." })
+        notify(
+          ok
+            ? { kind: "success", title: "Path copied" }
+            : { kind: "error", title: "Couldn’t copy path. Select the path in the inspector." },
+        )
       }
       return
     }
     if (id === "identify") {
-      await runOnPaths("Identifying", paths, async (path) => {
-        const result = await session.identifyPath(path)
-        return "path" in result && result.path ? result.path : path
-      }, "Identified")
+      await runOnPaths(
+        "Identifying",
+        paths,
+        async (path) => {
+          const result = await session.identifyPath(path)
+          return "path" in result && result.path ? result.path : path
+        },
+        "Identified",
+      )
       return
     }
     if (id === "process") {
-      const eligible = actionTracks.filter((track) => track.playable && !track.processed && track.room === "inbox").map((track) => track.path)
+      const eligible = actionTracks
+        .filter((track) => track.playable && !track.processed && track.room === "inbox")
+        .map((track) => track.path)
       await runOnPaths("Marking processed", eligible, (path) => session.markProcessed(path), "Processed")
       if (eligible.length) library.setView("collection")
       return
@@ -393,12 +409,24 @@ export function MuseApp() {
     }
     if (id === "dj-off") {
       const eligible = actionTracks.filter((track) => track.room === "dj").map((track) => track.path)
-      await runOnPaths("Moving DJ library", eligible, (path) => session.setDjLibrary(path, false), "Removed from DJ", true)
+      await runOnPaths(
+        "Moving DJ library",
+        eligible,
+        (path) => session.setDjLibrary(path, false),
+        "Removed from DJ",
+        true,
+      )
       return
     }
     if (id === "cold") {
       const eligible = actionTracks.filter((track) => track.room !== "cold").map((track) => track.path)
-      await runOnPaths("Moving to cold storage", eligible, (path) => session.moveToCold(path), "Moved to cold storage", true)
+      await runOnPaths(
+        "Moving to cold storage",
+        eligible,
+        (path) => session.moveToCold(path),
+        "Moved to cold storage",
+        true,
+      )
       return
     }
     if (id === "trash") {
@@ -423,7 +451,10 @@ export function MuseApp() {
           retargetPlayback(item.original, restored.path)
           playback.setQueue((current) => retargetQueue(current, item.original, restored.path))
         }
-        notify({ kind: "success", title: items.length === 1 ? "Restored from Trash" : `Restored ${items.length} files` })
+        notify({
+          kind: "success",
+          title: items.length === 1 ? "Restored from Trash" : `Restored ${items.length} files`,
+        })
         return "Restored"
       })
       return
@@ -523,7 +554,8 @@ export function MuseApp() {
       return
     }
     const action = paletteTrackAction(id)
-    if (action) await performAction(action, selection.paths.length ? selection.paths : selectedPath ? [selectedPath] : [])
+    if (action)
+      await performAction(action, selection.paths.length ? selection.paths : selectedPath ? [selectedPath] : [])
   }
 
   const rebuild = () => {
@@ -618,7 +650,9 @@ export function MuseApp() {
         } else if (action.type === "play-selected") {
           if (selected?.playable) playback.toggleOrStart(selected.path)
         } else if (action.type === "queue-prev") {
-          playback.applyStep(retreatQueue(playback.queueRef.current, playback.isPlayable, player.snapshot().positionSecs))
+          playback.applyStep(
+            retreatQueue(playback.queueRef.current, playback.isPlayable, player.snapshot().positionSecs),
+          )
         } else if (action.type === "queue-next") {
           playback.applyStep(advanceQueue(playback.queueRef.current, playback.isPlayable, { manual: true }))
         } else if (action.type === "toggle-mute") {
@@ -879,13 +913,24 @@ export function MuseApp() {
             selected?.playable
               ? () => playback.toggleOrStart(selected.path)
               : playback.queue.current
-                ? () => playback.applyStep({ queue: playback.queueRef.current, play: playback.queueRef.current.current, ended: false })
+                ? () =>
+                    playback.applyStep({
+                      queue: playback.queueRef.current,
+                      play: playback.queueRef.current.current,
+                      ended: false,
+                    })
                 : upcoming(playback.queue).length
                   ? () => playback.applyStep(advanceQueue(playback.queueRef.current, playback.isPlayable))
                   : undefined
           }
-          onPrev={() => playback.applyStep(retreatQueue(playback.queueRef.current, playback.isPlayable, player.snapshot().positionSecs))}
-          onNext={() => playback.applyStep(advanceQueue(playback.queueRef.current, playback.isPlayable, { manual: true }))}
+          onPrev={() =>
+            playback.applyStep(
+              retreatQueue(playback.queueRef.current, playback.isPlayable, player.snapshot().positionSecs),
+            )
+          }
+          onNext={() =>
+            playback.applyStep(advanceQueue(playback.queueRef.current, playback.isPlayable, { manual: true }))
+          }
           onShuffle={() => playback.setQueue(setShuffle(playback.queue, !playback.queue.shuffle))}
           onRepeat={() => playback.setQueue(cycleRepeat(playback.queue))}
           onQueueMove={(index, delta) => playback.setQueue(moveQueued(playback.queue, index, delta))}

@@ -1,21 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { AppSettings, TrackRecord } from "@muse/domain"
 
-import {
-  emptyQueue,
-  playFromList,
-  pruneQueue,
-  snapshotQueue,
-  type PlayQueue,
-  type QueueStep,
-} from "../play-queue.ts"
-import {
-  applyQueueStep,
-  clampVolume,
-  pendingPath,
-  player,
-  togglePlayback,
-} from "../player-runtime.ts"
+import { emptyQueue, playFromList, pruneQueue, snapshotQueue, type PlayQueue, type QueueStep } from "../play-queue.ts"
+import { applyQueueStep, clampVolume, pendingPath, player, togglePlayback } from "../player-runtime.ts"
 import { savePlayQueue } from "../runtime.ts"
 
 export function usePlayback(args: {

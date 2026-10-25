@@ -12,9 +12,7 @@ import {
 describe("track list query", () => {
   test("settings and a closed session have no rows", () => {
     expect(listTracks(null, "inbox", { search: "", sortBy: "artist", sortDir: "asc" })).toEqual([])
-    expect(
-      listTracks(null, "settings", { search: "x", sortBy: "title", sortDir: "desc" }),
-    ).toEqual([])
+    expect(listTracks(null, "settings", { search: "x", sortBy: "title", sortDir: "desc" })).toEqual([])
   })
 
   test("path lookup skips missing rows and an empty session", () => {

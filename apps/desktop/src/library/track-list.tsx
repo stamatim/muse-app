@@ -6,12 +6,7 @@ import { EmptyState } from "../components/ui/empty-state.tsx"
 import { SELECTION_BAR_FULL_MIN, SelectionBar } from "../components/ui/selection-bar.tsx"
 import { HStack } from "../components/ui/stack.tsx"
 import { Txt } from "../components/ui/txt.tsx"
-import {
-  roomEmptyDetail,
-  roomEmptyTitle,
-  searchEmptyDetail,
-  searchEmptyTitle,
-} from "../empty-copy.ts"
+import { roomEmptyDetail, roomEmptyTitle, searchEmptyDetail, searchEmptyTitle } from "../empty-copy.ts"
 import { clickModsFromEvent, clickSelect, isSelected, type Selection } from "../list-selection.ts"
 import { EDGE_INSET } from "../layout.ts"
 import { measure } from "../theme.ts"
@@ -161,10 +156,7 @@ export function TrackList({
   )
 }
 
-export const menuAfterSelect = (
-  tagsDirty: boolean,
-  selectedPath: string | null,
-  nextAnchor: string | null,
-): boolean => !leavingDirtyTrack(tagsDirty, selectedPath, nextAnchor)
+export const menuAfterSelect = (tagsDirty: boolean, selectedPath: string | null, nextAnchor: string | null): boolean =>
+  !leavingDirtyTrack(tagsDirty, selectedPath, nextAnchor)
 
 export { SELECTION_BAR_FULL_MIN }

@@ -110,11 +110,7 @@ export function LibraryHeader({
               />
             </div>
             {/* Identify is the room's one filled action; Download is secondary. */}
-            <Button
-              variant="outline"
-              disabled={!canIngestUrl(ingestUrl, busy, downloadPhase)}
-              onClick={onDownload}
-            >
+            <Button variant="outline" disabled={!canIngestUrl(ingestUrl, busy, downloadPhase)} onClick={onDownload}>
               {actionLabel(downloadPhase)}
             </Button>
           </HStack>

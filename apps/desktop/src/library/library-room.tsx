@@ -205,11 +205,7 @@ export function LibraryRoom({
         />
       </div>
       {inspectorOpen ? (
-        <ResizeHandle
-          label="Resize inspector"
-          onDragStart={onInspectorDragStart}
-          onStep={onInspectorStep}
-        />
+        <ResizeHandle label="Resize inspector" onDragStart={onInspectorDragStart} onStep={onInspectorStep} />
       ) : null}
       <Inspector
         open={inspectorOpen}
