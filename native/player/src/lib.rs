@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
@@ -24,6 +26,7 @@ pub struct JsVisFrame {
 pub struct JsPlayerSnapshot {
     pub path: Option<String>,
     pub playing: bool,
+    pub ended: bool,
     pub position_secs: f64,
     pub duration_secs: f64,
     pub sample_rate: u32,
@@ -39,9 +42,30 @@ pub struct JsPlayerSnapshot {
     pub file_peaks_error: Option<String>,
 }
 
+pub struct LoadTask {
+    player: Arc<Player>,
+    path: String,
+}
+
+#[napi]
+impl Task for LoadTask {
+    type Output = TrackInfo;
+    type JsValue = JsTrackInfo;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        self.player
+            .load(&self.path)
+            .map_err(|err| Error::from_reason(err.to_string()))
+    }
+
+    fn resolve(&mut self, _: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(to_js_info(output))
+    }
+}
+
 #[napi]
 pub struct NativePlayer {
-    inner: Player,
+    inner: Arc<Player>,
     peaks: PeakExtractor,
 }
 
@@ -50,17 +74,27 @@ impl NativePlayer {
     #[napi(constructor)]
     pub fn new() -> Self {
         Self {
-            inner: Player::start(),
+            inner: Arc::new(Player::start()),
             peaks: PeakExtractor::new(),
         }
     }
 
+    /// Blocking load. Prefer `loadAsync` from the UI thread.
     #[napi]
     pub fn load(&self, path: String) -> Result<JsTrackInfo> {
         self.inner
             .load(&path)
             .map(to_js_info)
             .map_err(|err| Error::from_reason(err.to_string()))
+    }
+
+    /// Opens the file on the libuv pool so the JS thread is not blocked.
+    #[napi]
+    pub fn load_async(&self, path: String) -> AsyncTask<LoadTask> {
+        AsyncTask::new(LoadTask {
+            player: Arc::clone(&self.inner),
+            path,
+        })
     }
 
     #[napi]
@@ -102,9 +136,13 @@ impl NativePlayer {
         self.inner.consume(frames as usize);
     }
 
+    /// Transport snapshot. Pass `true` only when the spectrum is on screen.
     #[napi]
-    pub fn snapshot(&self) -> JsPlayerSnapshot {
-        to_js_snapshot(self.inner.snapshot(), self.peaks.peek())
+    pub fn snapshot(&self, visualizer: Option<bool>) -> JsPlayerSnapshot {
+        to_js_snapshot(
+            self.inner.snapshot_vis(visualizer.unwrap_or(false)),
+            self.peaks.peek(),
+        )
     }
 
     #[napi]
@@ -150,6 +188,7 @@ fn to_js_snapshot(snap: Snapshot, peaks: PeakView) -> JsPlayerSnapshot {
     JsPlayerSnapshot {
         path: snap.path,
         playing: snap.playing,
+        ended: snap.ended,
         position_secs: snap.position_secs,
         duration_secs: snap.duration_secs,
         sample_rate: snap.sample_rate,
