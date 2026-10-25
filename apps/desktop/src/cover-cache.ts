@@ -104,6 +104,14 @@ export class CoverStore {
     return this.files.get(path)
   }
 
+  /** Drop a cached lookup so the next `ensure` re-reads the file. */
+  evict(path: string): void {
+    if (!path) return
+    this.files.delete(path)
+    this.queued.delete(path)
+    for (const listener of this.listeners) listener()
+  }
+
   ensure(paths: string[]): void {
     for (const path of paths) {
       if (!path || this.files.has(path) || this.queued.has(path)) continue

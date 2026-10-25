@@ -67,4 +67,21 @@ describe("cover cache", () => {
     expect(seen).toEqual(["/a.wav", "/b.wav"])
     stop()
   })
+
+  test("evict drops a cached path so the next ensure reloads it", async () => {
+    const seen: string[] = []
+    const store = new CoverStore((path) => {
+      seen.push(path)
+      return `${path}.png`
+    }, 1)
+    store.ensure(["/a.wav"])
+    await Bun.sleep(10)
+    expect(store.peek("/a.wav")).toBe("/a.wav.png")
+    store.evict("/a.wav")
+    expect(store.peek("/a.wav")).toBeUndefined()
+    store.ensure(["/a.wav"])
+    await Bun.sleep(10)
+    expect(seen).toEqual(["/a.wav", "/a.wav"])
+    expect(store.peek("/a.wav")).toBe("/a.wav.png")
+  })
 })

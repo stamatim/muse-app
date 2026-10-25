@@ -2,6 +2,23 @@ import { NativePlayer, type JsPlayerSnapshot } from "@muse/player"
 
 export const player = new NativePlayer()
 
+export const DEFAULT_VOLUME = 1
+
+export const clampVolume = (value: number | null | undefined): number => {
+  if (value == null || !Number.isFinite(value)) return DEFAULT_VOLUME
+  return Math.min(1, Math.max(0, value))
+}
+
+export const seekIfLoaded = (seconds: number): boolean => {
+  if (!player.snapshot().path) return false
+  try {
+    player.seek(seconds)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export const playPath = (path: string) => {
   player.load(path)
   player.play()

@@ -66,6 +66,9 @@ export function PlayerBar({
   onScrubDrag,
   speed,
   onSpeedChange,
+  muted,
+  onMute,
+  onVolumeChange,
   onStart,
   cardMaxHeight,
 }: {
@@ -97,6 +100,9 @@ export function PlayerBar({
   onScrubDrag?: (handler: ((x: number) => void) | null, finish: (() => void) | null) => void
   speed?: number
   onSpeedChange?: (speed: number) => void
+  muted?: boolean
+  onMute?: () => void
+  onVolumeChange?: (volume: number) => void
 }) {
   const [snap, setSnap] = useState<JsPlayerSnapshot>(() => player.snapshot())
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -303,14 +309,35 @@ export function PlayerBar({
             positionSecs={snap.positionSecs}
             disabled={!snap.path || duration <= 0}
             peaks={filePeaks}
-            onSeek={(ratio) => duration > 0 && player.seek(ratio * duration)}
+            onSeek={(ratio) => {
+              if (!snap.path || duration <= 0) return
+              try {
+                player.seek(ratio * duration)
+              } catch {
+                // Nothing loaded, or the engine rejected the seek.
+              }
+            }}
             onScrubDrag={onScrubDrag}
           />
         </VStack>
 
         <HStack gap="sm" justify="end" style={{ width: PLAYER_SIDE_RIGHT, flexShrink: 0 }}>
-          <Icon name="volume" color={color.mutedForeground} size={PLAYER_VOLUME_ICON} />
-          <VolumeScrub value={snap.volume} onSeek={(ratio) => player.setVolume(ratio)} onScrubDrag={onScrubDrag} />
+          <div
+            {...a11y({ role: "button", "aria-label": muted ? "Unmute" : "Mute" })}
+            testId="volume-mute"
+            onClick={onMute}
+            style={{ opacity: muted ? 0.45 : 1 }}
+          >
+            <Icon name="volume" color={color.mutedForeground} size={PLAYER_VOLUME_ICON} />
+          </div>
+          <VolumeScrub
+            value={muted ? 0 : snap.volume}
+            onSeek={(ratio) => {
+              player.setVolume(ratio)
+              onVolumeChange?.(ratio)
+            }}
+            onScrubDrag={onScrubDrag}
+          />
           <SpeedChip
             speed={tempo}
             onChange={(next) => {

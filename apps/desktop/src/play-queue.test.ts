@@ -14,6 +14,7 @@ import {
   queuePlayNext,
   remainderAfter,
   removeQueued,
+  PREV_RESTART_SECS,
   restoreQueue,
   retargetQueue,
   retreatQueue,
@@ -71,6 +72,18 @@ describe("play queue", () => {
     expect(step.queue.next).toEqual(["/b"])
   })
 
+  test("manual next skips repeat one", () => {
+    let queue = playFromList(emptyQueue(), "/a", ["/a", "/b", "/c"])
+    queue = cycleRepeat(cycleRepeat(queue))
+    expect(queue.repeat).toBe("one")
+    const step = advanceQueue(queue, yes, { manual: true })
+    expect(step.play).toBe("/b")
+    expect(step.queue.current).toBe("/b")
+    expect(upcoming(step.queue)).toEqual(["/c"])
+    const again = advanceQueue(step.queue, yes)
+    expect(again.play).toBe("/b")
+  })
+
   test("repeat all wraps and reshuffles when shuffle is on", () => {
     let queue = playFromList({ ...emptyQueue(7), shuffle: true }, "/a", ["/a", "/b", "/c"])
     queue = { ...queue, repeat: "all", next: [] }
@@ -100,6 +113,23 @@ describe("play queue", () => {
     expect(setShuffle(shuffled, false).next).toEqual(["/b", "/c", "/d"])
   })
 
+  test("shuffle keeps Play Next and Add to Queue items", () => {
+    let queue = playFromList(emptyQueue(3), "/a", ["/a", "/b", "/c", "/d"])
+    queue = queueAdd(queue, ["/z"])
+    queue = queuePlayNext(queue, ["/x"])
+    expect(upcoming(queue)).toEqual(["/x", "/b", "/c", "/d", "/z"])
+    const shuffled = setShuffle(queue, true)
+    expect(upcoming(shuffled)[0]).toBe("/x")
+    expect(upcoming(shuffled).at(-1)).toBe("/z")
+    expect(upcoming(shuffled).slice(1, -1).sort()).toEqual(["/b", "/c", "/d"])
+    expect(upcoming(shuffled)).not.toContain("/a")
+    expect(setShuffle(shuffled, false)).toMatchObject({
+      ahead: ["/x"],
+      next: ["/b", "/c", "/d"],
+      queued: ["/z"],
+    })
+  })
+
   test("jumping an upcoming row plays it and drops the ones before it", () => {
     const queue = playFromList(emptyQueue(), "/a", ["/a", "/b", "/c", "/d"])
     const jump = jumpQueued(queue, 1)
@@ -123,9 +153,20 @@ describe("play queue", () => {
     const mid = advanceQueue(started, yes)
     const back = retreatQueue(mid.queue, yes)
     expect(back.play).toBe("/a")
-    expect(back.queue.next[0]).toBe("/b")
+    expect(upcoming(back.queue)[0]).toBe("/b")
     const fromList = retreatQueue(playFromList(emptyQueue(), "/b", ["/a", "/b", "/c"]), yes)
     expect(fromList.play).toBe("/a")
+  })
+
+  test("previous restarts the current track after the restart threshold", () => {
+    const queue = playFromList(emptyQueue(), "/b", ["/a", "/b", "/c"])
+    const restart = retreatQueue(queue, yes, 3.1)
+    expect(restart.play).toBe("/b")
+    expect(restart.queue.current).toBe("/b")
+    expect(upcoming(restart.queue)).toEqual(["/c"])
+    expect(PREV_RESTART_SECS).toBe(3)
+    expect(retreatQueue(queue, yes, 3).play).toBe("/a")
+    expect(retreatQueue(queue, yes, 0).play).toBe("/a")
   })
 
   test("unplayable and missing paths are skipped, never selected", () => {

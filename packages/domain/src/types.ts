@@ -123,10 +123,19 @@ export type AppSettings = {
   inspectorWidth?: number | null
   /** Playback tempo, 0.5–2. Pitch follows the rate (no time-stretch). */
   playbackSpeed?: number | null
-  /** Play queue. Pruned on load against the current library. */
+  /** Linear output volume, 0–1. */
+  volume?: number | null
+  /** When true, output is silent and `volume` is the unmute restore level. */
+  muted?: boolean | null
+  /**
+   * Legacy in-file play queue. New writes go to queue.json beside settings.json.
+   * Still accepted on load when the sidecar is missing.
+   */
   queue?: {
     current?: string | null
+    ahead?: string[] | null
     next?: string[] | null
+    queued?: string[] | null
     context?: string[] | null
     history?: string[] | null
     shuffle?: boolean | null
