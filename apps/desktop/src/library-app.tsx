@@ -43,6 +43,7 @@ import { SELECTION_BAR_FULL_MIN, SelectionBar } from "./components/ui/selection-
 import { SortMenu } from "./components/ui/sort-menu.tsx"
 import { Toaster } from "./components/ui/toaster.tsx"
 import { covers } from "./cover-cache.ts"
+import { debounce } from "./debounce.ts"
 import {
   dirtyConfirmDetail,
   dirtyConfirmTitle,
@@ -189,6 +190,7 @@ export function MuseApp() {
   const [session, setSession] = useState<MuseSession | null>(null)
   const [view, setView] = useState<View>("inbox")
   const [query, setQuery] = useState("")
+  const [searchDraft, setSearchDraft] = useState("")
   const [sortBy, setSortBy] = useState<TrackSort>("artist")
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc")
   const [selection, setSelection] = useState<Selection>(emptySelection)
@@ -261,6 +263,21 @@ export function MuseApp() {
   inspectorWidthRef.current = inspectorWidth
   const settingsRef = useRef(settings)
   settingsRef.current = settings
+  const applySearch = useMemo(
+    () =>
+      debounce((value: string) => {
+        setQuery(value)
+        setListStart(0)
+      }, 150),
+    [],
+  )
+  useEffect(() => () => applySearch.cancel(), [applySearch])
+
+  const clearSearch = () => {
+    applySearch.cancel()
+    setSearchDraft("")
+    setQuery("")
+  }
 
   useEffect(() => covers.subscribe(() => setCoverTick((value) => value + 1)), [])
 
@@ -283,10 +300,15 @@ export function MuseApp() {
     void savePlayQueue(snapshotQueue(queue))
   }, [queue, queueReady])
 
+  const playablePaths = useMemo(() => {
+    void tick
+    return session?.cache.playablePaths() ?? new Set<string>()
+  }, [session, tick])
+
   useEffect(() => {
     if (!session || !queueReady) return
-    setQueue((current) => pruneQueue(current, (path) => Boolean(session.cache.byPath(path)?.playable)))
-  }, [session, tick, queueReady])
+    setQueue((current) => pruneQueue(current, (path) => playablePaths.has(path)))
+  }, [session, tick, queueReady, playablePaths])
 
   useEffect(() => {
     void (async () => {
@@ -314,6 +336,18 @@ export function MuseApp() {
           setSession(opened)
           setSchema((await opened.schema()).fields)
           setStatus(`Vault · ${opened.settings.vaultPath}`)
+          void opened
+            .sync((progress) => {
+              progressRef.current = progress
+              setStatus(formatProgress("Syncing library", progress))
+            })
+            .then(() => {
+              setTick((value) => value + 1)
+              setStatus(`Vault · ${opened.settings.vaultPath}`)
+            })
+            .catch((cause) => {
+              setError(recoverStatus(cause instanceof Error ? cause.message : String(cause)))
+            })
         } catch (cause) {
           setError(recoverStatus(cause instanceof Error ? cause.message : String(cause)))
         }
@@ -500,7 +534,7 @@ export function MuseApp() {
 
   const toggleMute = () => applyVolume(clampVolume(settings.volume), !settings.muted)
 
-  const isPlayable = (path: string) => Boolean(session?.cache.byPath(path)?.playable)
+  const isPlayable = (path: string) => playablePaths.has(path)
 
   const playableList = () => tracks.filter((track) => track.playable).map((track) => track.path)
 
@@ -607,13 +641,17 @@ export function MuseApp() {
   }
 
   const openVault = async (path: string, base: AppSettings = settings) => {
-    await act("Opening vault", async () => {
+    await act("Opening vault", async (signal) => {
       const next = { ...base, vaultPath: path }
       await persistSettings(next)
       const opened = await openSession(next)
       setSession(opened)
       setSchema((await opened.schema()).fields)
       setView("inbox")
+      await opened.sync((progress) => {
+        progressRef.current = progress
+        setStatus(formatProgress("Opening vault", progress))
+      }, signal)
       return `Vault · ${opened.settings.vaultPath}`
     })
   }
@@ -859,7 +897,7 @@ export function MuseApp() {
         setView(next)
         setListStart(0)
         setSortOpen(false)
-        setQuery("")
+        clearSearch()
         setMenu(null)
       })
       return
@@ -1045,7 +1083,7 @@ export function MuseApp() {
                   setView(entry.id)
                   setListStart(0)
                   setSortOpen(false)
-                  setQuery("")
+                  clearSearch()
                   setMenu(null)
                 })
               }}
@@ -1129,12 +1167,12 @@ export function MuseApp() {
                 </HStack>
                 <HStack gap="sm" align="end">
                   <SearchField
-                    value={query}
+                    value={searchDraft}
                     placeholder="Title, artist, album"
                     onFocusChange={markTyping}
                     onChange={(value) => {
-                      setQuery(value)
-                      setListStart(0)
+                      setSearchDraft(value)
+                      applySearch(value)
                     }}
                   />
                   <Button
@@ -1281,7 +1319,7 @@ export function MuseApp() {
                     title={searchEmptyTitle(query)}
                     detail={searchEmptyDetail()}
                     action={
-                      <Button variant="outline" size="sm" onClick={() => setQuery("")}>
+                      <Button variant="outline" size="sm" onClick={clearSearch}>
                         Clear search
                       </Button>
                     }

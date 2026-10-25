@@ -1,10 +1,10 @@
+import { useState } from "react"
 import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
 import { a11y, isActivateKey } from "../../a11y.ts"
 import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { hitBox } from "../../hit.ts"
-import { scrollY } from "../../scroll.ts"
 import { GAP } from "../../layout.ts"
 import { color, measure, radius } from "../../theme.ts"
 import { Button } from "./button.tsx"
@@ -12,6 +12,8 @@ import { Divider } from "./divider.tsx"
 import { IconButton } from "./icon-button.tsx"
 import { HStack, Spacer, VStack } from "./stack.tsx"
 import { Txt } from "./txt.tsx"
+
+const QUEUE_WINDOW = 24
 
 export function QueuePanel({
   now,
@@ -30,13 +32,15 @@ export function QueuePanel({
   onRemove: (index: number) => void
   onClear: () => void
 }) {
+  const [listStart, setListStart] = useState(0)
+  const end = Math.min(upcoming.length, listStart + QUEUE_WINDOW)
   return (
     <VStack
       testId="queue-panel"
       gap="sm"
       role="list"
       aria-label="Play queue"
-      style={{ width: "100%", flexShrink: 0 }}
+      style={{ width: "100%", flexGrow: 1, minHeight: 0 }}
     >
       <HStack gap="sm">
         <Txt size="caption" weight="semibold">
@@ -66,8 +70,17 @@ export function QueuePanel({
           The rest of this list plays after the current track. Play Next and Add to Queue land here.
         </Txt>
       ) : (
-        <VStack gap="xs" style={{ ...scrollY, maxHeight: 240 }}>
-          {upcoming.map((path, index) => {
+        <virtual-list
+          itemCount={upcoming.length}
+          windowStart={listStart}
+          estimatedItemHeight={measure.control}
+          style={{ flexGrow: 1, minHeight: 0, maxHeight: 240, width: "100%" }}
+          onVisibleRange={(event) =>
+            setListStart(Math.max(0, Math.floor(event.startIndex ?? 0) - QUEUE_WINDOW / 4))
+          }
+        >
+          {upcoming.slice(listStart, end).map((path, offset) => {
+            const index = listStart + offset
             const track = lookup(path)
             const title = track ? trackTitle(track) : path.split("/").at(-1) || path
             const artist = track ? trackArtistLine(track) : ""
@@ -107,7 +120,7 @@ export function QueuePanel({
               </HStack>
             )
           })}
-        </VStack>
+        </virtual-list>
       )}
       <Divider />
     </VStack>

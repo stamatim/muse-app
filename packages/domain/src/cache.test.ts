@@ -61,4 +61,54 @@ describe("index cache queries", () => {
     cache.upsert(track({ path: "/other.wav", room: "inbox", title: "1000" }))
     expect(cache.forView("inbox", { search: "100%" }).map((item) => item.path)).toEqual(["/100%.wav"])
   })
+
+  test("list queries skip fingerprint JSON until a full-row read", () => {
+    const cache = IndexCache.memory()
+    cache.upsert(
+      track({
+        path: "/a.wav",
+        room: "inbox",
+        fingerprint: [1, 2, 3],
+        fields: { bpm: "120" },
+        pcmSha256: "abc",
+      }),
+    )
+
+    const parses: string[] = []
+    const original = JSON.parse
+    JSON.parse = ((value: string, ...rest: unknown[]) => {
+      parses.push(value)
+      return original(value, ...rest)
+    }) as typeof JSON.parse
+    try {
+      const listed = cache.forView("inbox")
+      expect(listed).toHaveLength(1)
+      expect(listed[0]!.title).toBe("Title")
+      expect(parses).toEqual([])
+      expect(listed[0]!.fingerprint).toEqual([])
+      expect(listed[0]!.fields).toEqual({})
+      expect(parses).toEqual([])
+
+      const allList = cache.allList()
+      expect(allList[0]!.fingerprint).toEqual([])
+      expect(parses).toEqual([])
+
+      const full = cache.byPath("/a.wav")
+      expect(full?.pcmSha256).toBe("abc")
+      expect(parses).toEqual([])
+      expect(full?.fingerprint).toEqual([1, 2, 3])
+      expect(full?.fields).toEqual({ bpm: "120" })
+      expect(parses).toEqual(["[1,2,3]", '{"bpm":"120"}'])
+    } finally {
+      JSON.parse = original
+    }
+  })
+
+  test("playablePaths is an in-memory set, not a per-path lookup", () => {
+    const cache = IndexCache.memory()
+    cache.upsert(track({ path: "/ok.wav", room: "inbox", playable: true }))
+    cache.upsert(track({ path: "/bad.wav", room: "inbox", playable: false }))
+    expect([...cache.playablePaths()].sort()).toEqual(["/ok.wav"])
+    expect([...cache.paths()].sort()).toEqual(["/bad.wav", "/ok.wav"])
+  })
 })

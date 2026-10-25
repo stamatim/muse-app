@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs"
+import { access } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
+import { isAudioFile } from "@muse/domain"
 import { readCover } from "@muse/identity"
 
 /** Sidecar names DJ tools and rippers drop next to a file or in the folder. */
@@ -19,16 +21,96 @@ export const SIDECAR_NAMES = [
   "artwork.jpg",
 ] as const
 
-export const sidecarCandidates = (audioPath: string): string[] => {
-  const folder = dirname(audioPath)
+/** Flat dump folders. A single folder.jpg here must not become every file's cover. */
+export const DUMP_FOLDER_NAMES = new Set([
+  "inbox",
+  "downloads",
+  "download",
+  "music",
+  "tracks",
+  "audio",
+  "collection",
+  "cold storage",
+  "duplicates",
+  "dj",
+  "dj library",
+])
+
+/** Albums are a handful of tracks; a dump folder is not. */
+export const ALBUM_TRACK_LIMIT = 30
+
+export const COVER_CACHE_LIMIT = 256
+
+export const namedSidecarCandidates = (audioPath: string): string[] => {
   const base = audioPath.replace(/\.[^./]+$/, "")
-  const named = [".jpg", ".jpeg", ".png", ".webp"].map((ext) => `${base}${ext}`)
-  return [...named, ...SIDECAR_NAMES.map((name) => join(folder, name))]
+  return [".jpg", ".jpeg", ".png", ".webp"].map((ext) => `${base}${ext}`)
 }
 
-export const findSidecarCover = (audioPath: string): string | null => {
-  for (const candidate of sidecarCandidates(audioPath)) {
-    if (existsSync(candidate)) return candidate
+export const folderArtCandidates = (folder: string): string[] =>
+  SIDECAR_NAMES.map((name) => join(folder, name))
+
+export const sidecarCandidates = (audioPath: string): string[] => {
+  const folder = dirname(audioPath)
+  return [...namedSidecarCandidates(audioPath), ...folderArtCandidates(folder)]
+}
+
+export const folderLooksLikeAlbum = (folder: string, names?: readonly string[]): boolean => {
+  if (DUMP_FOLDER_NAMES.has(basename(folder).toLowerCase())) return false
+  let entries: readonly string[]
+  try {
+    entries = names ?? readdirSync(folder)
+  } catch {
+    return false
+  }
+  const audioCount = entries.filter((name) => isAudioFile(name)).length
+  return audioCount > 0 && audioCount <= ALBUM_TRACK_LIMIT
+}
+
+const firstExisting = (candidates: readonly string[], exists: (path: string) => boolean): string | null => {
+  for (const candidate of candidates) {
+    if (exists(candidate)) return candidate
+  }
+  return null
+}
+
+const pickSidecar = (
+  audioPath: string,
+  exists: (path: string) => boolean,
+  names?: readonly string[],
+): string | null => {
+  const named = firstExisting(namedSidecarCandidates(audioPath), exists)
+  if (named) return named
+  const folder = dirname(audioPath)
+  if (!folderLooksLikeAlbum(folder, names)) return null
+  return firstExisting(folderArtCandidates(folder), exists)
+}
+
+export const findSidecarCover = (audioPath: string, names?: readonly string[]): string | null =>
+  pickSidecar(audioPath, existsSync, names)
+
+const fileExists = async (path: string): Promise<boolean> => {
+  try {
+    await access(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export const findSidecarCoverAsync = async (audioPath: string): Promise<string | null> => {
+  for (const candidate of namedSidecarCandidates(audioPath)) {
+    if (await fileExists(candidate)) return candidate
+  }
+  const folder = dirname(audioPath)
+  let names: string[]
+  try {
+    names = readdirSync(folder)
+  } catch {
+    return null
+  }
+  if (!folderLooksLikeAlbum(folder, names)) return null
+  for (const candidate of folderArtCandidates(folder)) {
+    if (await fileExists(candidate)) return candidate
   }
   return null
 }
@@ -66,8 +148,8 @@ export const materializeEmbeddedCover = (
   return dest
 }
 
-export const resolveCoverFile = (audioPath: string): string | null => {
-  const sidecar = findSidecarCover(audioPath)
+export const resolveCoverFile = async (audioPath: string): Promise<string | null> => {
+  const sidecar = await findSidecarCoverAsync(audioPath)
   if (sidecar) return sidecar
   try {
     const embedded = readCover(audioPath)
@@ -80,24 +162,37 @@ export const resolveCoverFile = (audioPath: string): string | null => {
 
 type Listener = () => void
 
+const scheduleFrame = (fn: () => void): void => {
+  const raf = globalThis.requestAnimationFrame
+  if (typeof raf === "function") {
+    raf(() => fn())
+    return
+  }
+  setTimeout(fn, 16)
+}
+
 /**
  * Lazy, process-wide cover lookup. Visible rows call `ensure`; results stay
- * in memory so scrolling does not re-decode tags.
+ * in a bounded LRU so scrolling does not re-decode tags or grow forever.
  */
 export class CoverStore {
   private files = new Map<string, string | null>()
   private queued = new Set<string>()
   private listeners = new Set<Listener>()
   private running = 0
+  private notifyScheduled = false
   private readonly concurrency: number
-  private readonly resolve: (path: string) => string | null
+  private readonly maxSize: number
+  private readonly resolve: (path: string) => string | null | Promise<string | null>
 
   constructor(
-    resolve: (path: string) => string | null = resolveCoverFile,
+    resolve: (path: string) => string | null | Promise<string | null> = resolveCoverFile,
     concurrency = 3,
+    maxSize = COVER_CACHE_LIMIT,
   ) {
     this.resolve = resolve
     this.concurrency = concurrency
+    this.maxSize = maxSize
   }
 
   peek(path: string): string | null | undefined {
@@ -114,7 +209,14 @@ export class CoverStore {
 
   ensure(paths: string[]): void {
     for (const path of paths) {
-      if (!path || this.files.has(path) || this.queued.has(path)) continue
+      if (!path) continue
+      if (this.files.has(path)) {
+        const value = this.files.get(path) ?? null
+        this.files.delete(path)
+        this.files.set(path, value)
+        continue
+      }
+      if (this.queued.has(path)) continue
       this.queued.add(path)
     }
     this.pump()
@@ -127,22 +229,44 @@ export class CoverStore {
     }
   }
 
+  private remember(path: string, value: string | null): void {
+    this.files.delete(path)
+    this.files.set(path, value)
+    while (this.files.size > this.maxSize) {
+      const oldest = this.files.keys().next().value
+      if (!oldest) break
+      this.files.delete(oldest)
+    }
+  }
+
+  private scheduleNotify(): void {
+    if (this.notifyScheduled) return
+    this.notifyScheduled = true
+    scheduleFrame(() => {
+      this.notifyScheduled = false
+      for (const listener of this.listeners) listener()
+    })
+  }
+
+  private async load(path: string): Promise<void> {
+    try {
+      this.remember(path, await this.resolve(path))
+    } catch {
+      this.remember(path, null)
+    } finally {
+      this.running -= 1
+      this.scheduleNotify()
+      this.pump()
+    }
+  }
+
   private pump(): void {
     while (this.running < this.concurrency && this.queued.size > 0) {
       const path = this.queued.values().next().value
       if (!path) break
       this.queued.delete(path)
       this.running += 1
-      queueMicrotask(() => {
-        try {
-          this.files.set(path, this.resolve(path))
-        } catch {
-          this.files.set(path, null)
-        }
-        this.running -= 1
-        for (const listener of this.listeners) listener()
-        this.pump()
-      })
+      void this.load(path)
     }
   }
 }
