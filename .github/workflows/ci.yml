@@ -36,3 +36,4 @@ jobs:
           name: muse-macos-dmg
           path: dist/macos/*.dmg
           if-no-files-found: error
+          retention-days: 3
