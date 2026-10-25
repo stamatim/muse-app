@@ -61,7 +61,7 @@ export class MuseSession {
   }
 
   allTracks(): TrackRecord[] {
-    return this.cache.all()
+    return this.cache.allList()
   }
 
   private asReport = (result: IndexSyncReport): IndexSyncReport => ({
@@ -74,8 +74,8 @@ export class MuseSession {
   })
 
   /** Cheap open-path refresh: reuse the cache, decode only new or changed files. */
-  async sync(): Promise<IndexSyncReport> {
-    return this.asReport(await run(syncIndex(this.settings, this.cache)))
+  async sync(onProgress?: (progress: IndexProgress) => void, signal?: AbortSignal): Promise<IndexSyncReport> {
+    return this.asReport(await run(syncIndex(this.settings, this.cache, { onProgress, signal })))
   }
 
   /** Inbox-only mtime scan for Finder drops. Does not touch other rooms. */
@@ -149,11 +149,10 @@ export class MuseSession {
   }
 }
 
+/** Open the vault cache without waiting for a disk walk. Call `session.sync` in the background. */
 export const openSession = async (settings: AppSettings): Promise<MuseSession> => {
   const opened = await run(openResolved(settings))
-  const session = new MuseSession(opened.settings, opened.cache)
-  await session.sync()
-  return session
+  return new MuseSession(opened.settings, opened.cache)
 }
 
 export { loadAppSettings, saveAppSettings }

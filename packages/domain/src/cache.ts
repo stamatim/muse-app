@@ -65,45 +65,97 @@ type TrackRow = {
   channels: number
   bits_per_sample: number
   codec: string
-  fingerprint: string
-  pcm_sha256: string | null
-  fields: string
+  fingerprint?: string | null
+  pcm_sha256?: string | null
+  fields?: string | null
   mtime_ms: number
   size: number
 }
 
-const toRecord = (row: TrackRow): TrackRecord => ({
-  identity: row.identity,
-  path: row.path,
-  format: row.format,
-  room: row.room,
-  processed: Boolean(row.processed),
-  keeper: Boolean(row.keeper),
-  playable: Boolean(row.playable),
-  unplayableReason: row.unplayable_reason,
-  title: row.title,
-  artist: row.artist,
-  albumArtist: row.album_artist,
-  album: row.album,
-  date: row.date,
-  trackNumber: row.track_number,
-  genres: row.genres,
-  remixer: row.remixer,
-  label: row.label,
-  hasCover: Boolean(row.has_cover),
-  receipt: row.receipt,
-  source: row.source,
-  durationSecs: row.duration_secs,
-  sampleRate: row.sample_rate,
-  channels: row.channels,
-  bitsPerSample: row.bits_per_sample,
-  codec: row.codec,
-  fingerprint: JSON.parse(row.fingerprint) as number[],
-  pcmSha256: row.pcm_sha256,
-  fields: JSON.parse(row.fields) as Record<string, string>,
-  mtimeMs: row.mtime_ms,
-  size: row.size,
-})
+/** List/player columns. Fingerprint JSON and custom fields stay off this path. */
+export const LIST_COLUMNS = [
+  "path",
+  "identity",
+  "format",
+  "room",
+  "processed",
+  "keeper",
+  "playable",
+  "unplayable_reason",
+  "title",
+  "artist",
+  "album_artist",
+  "album",
+  "date",
+  "track_number",
+  "genres",
+  "remixer",
+  "label",
+  "has_cover",
+  "receipt",
+  "source",
+  "duration_secs",
+  "sample_rate",
+  "channels",
+  "bits_per_sample",
+  "codec",
+  "mtime_ms",
+  "size",
+].join(", ")
+
+const lazyJson = <T>(raw: string | null | undefined, fallback: T): (() => T) => {
+  let parsed: T | undefined
+  return () => {
+    if (parsed !== undefined) return parsed
+    if (raw == null || raw === "") {
+      parsed = fallback
+      return parsed
+    }
+    parsed = JSON.parse(raw) as T
+    return parsed
+  }
+}
+
+const toRecord = (row: TrackRow): TrackRecord => {
+  const fingerprintOf = lazyJson<number[]>(row.fingerprint, [])
+  const fieldsOf = lazyJson<Record<string, string>>(row.fields, {})
+  return {
+    identity: row.identity,
+    path: row.path,
+    format: row.format,
+    room: row.room,
+    processed: Boolean(row.processed),
+    keeper: Boolean(row.keeper),
+    playable: Boolean(row.playable),
+    unplayableReason: row.unplayable_reason,
+    title: row.title,
+    artist: row.artist,
+    albumArtist: row.album_artist,
+    album: row.album,
+    date: row.date,
+    trackNumber: row.track_number,
+    genres: row.genres,
+    remixer: row.remixer,
+    label: row.label,
+    hasCover: Boolean(row.has_cover),
+    receipt: row.receipt,
+    source: row.source,
+    durationSecs: row.duration_secs,
+    sampleRate: row.sample_rate,
+    channels: row.channels,
+    bitsPerSample: row.bits_per_sample,
+    codec: row.codec,
+    get fingerprint() {
+      return fingerprintOf()
+    },
+    pcmSha256: row.pcm_sha256 ?? null,
+    get fields() {
+      return fieldsOf()
+    },
+    mtimeMs: row.mtime_ms,
+    size: row.size,
+  }
+}
 
 export class IndexCache {
   constructor(private readonly db: Database) {
@@ -202,6 +254,23 @@ export class IndexCache {
     )
   }
 
+  /** List-shaped rows: same sort as `all()`, without fingerprint/fields JSON. */
+  allList(): TrackRecord[] {
+    return (
+      this.db.query(`SELECT ${LIST_COLUMNS} FROM tracks ORDER BY artist, title, path`).all() as TrackRow[]
+    ).map(toRecord)
+  }
+
+  paths(): Set<string> {
+    const rows = this.db.query("SELECT path FROM tracks").all() as { path: string }[]
+    return new Set(rows.map((row) => row.path))
+  }
+
+  playablePaths(): Set<string> {
+    const rows = this.db.query("SELECT path FROM tracks WHERE playable = 1").all() as { path: string }[]
+    return new Set(rows.map((row) => row.path))
+  }
+
   countForView(view: Room): number {
     const row = this.db.query(`SELECT COUNT(*) AS n FROM tracks WHERE ${roomClause(view)}`).get({
       $room: view,
@@ -222,7 +291,7 @@ export class IndexCache {
           path LIKE $q ESCAPE '\\'
         )`
       : ""
-    const sql = `SELECT * FROM tracks WHERE ${roomClause(view)} ${searchSql} ORDER BY ${SORT_SQL[sortBy]} ${dir}, title COLLATE NOCASE ASC, path ASC`
+    const sql = `SELECT ${LIST_COLUMNS} FROM tracks WHERE ${roomClause(view)} ${searchSql} ORDER BY ${SORT_SQL[sortBy]} ${dir}, title COLLATE NOCASE ASC, path ASC`
     const params: Record<string, string> = { $room: view }
     if (needle) params.$q = likeNeedle(needle)
     return (this.db.query(sql).all(params) as TrackRow[]).map(toRecord)

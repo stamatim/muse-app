@@ -1,5 +1,5 @@
 import { motion as Motion, useGpuix, type PublicInstance } from "@gpuix/react"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
 
 import { a11y, isActivateKey, nowPlayingAnnounce, volumeValueText } from "./a11y.ts"
@@ -16,7 +16,7 @@ import { Txt } from "./components/ui/txt.tsx"
 import { inspectorShortcutLabel } from "./empty-copy.ts"
 import { peaksForPath } from "./file-peaks.ts"
 import { focusBorder } from "./focus-style.ts"
-import { hitBox, passthrough } from "./hit.ts"
+import { capturePointer, hitBox, passthrough } from "./hit.ts"
 import { GAP, stackStyle } from "./layout.ts"
 import { clampSpeed, cycleSpeed, DEFAULT_SPEED, formatSpeed } from "./playback-speed.ts"
 import {
@@ -33,6 +33,7 @@ import {
 } from "./player-chrome.ts"
 import { repeatLabel, trackEnded, type RepeatMode } from "./play-queue.ts"
 import { player, requestFilePeaks, cancelFilePeaks, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
+import { trackAt, tracksByPath } from "./track-index.ts"
 import { innerSize, overlayEnter, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "./press-paint.ts"
 import { paintedTrackBounds, ratioFromPointer } from "./scrubber.ts"
 import { color, measure, radius, stroke, type } from "./theme.ts"
@@ -40,6 +41,17 @@ import { usePress } from "./use-press.ts"
 import { HStack, VStack } from "./components/ui/stack.tsx"
 
 const VOL_STEPS = 10
+
+const discretePlayerChanged = (prev: JsPlayerSnapshot, next: JsPlayerSnapshot): boolean =>
+  prev.path !== next.path ||
+  prev.playing !== next.playing ||
+  prev.durationSecs !== next.durationSecs ||
+  prev.volume !== next.volume ||
+  prev.speed !== next.speed ||
+  prev.outputHost !== next.outputHost ||
+  prev.filePeaksPath !== next.filePeaksPath ||
+  prev.error !== next.error ||
+  (prev.filePeaks?.length ?? 0) !== (next.filePeaks?.length ?? 0)
 
 export function PlayerBar({
   tracks,
@@ -99,35 +111,28 @@ export function PlayerBar({
   onSpeedChange?: (speed: number) => void
 }) {
   const [snap, setSnap] = useState<JsPlayerSnapshot>(() => player.snapshot())
-  const [nowMs, setNowMs] = useState(() => Date.now())
   const onPlayingPathRef = useRef(onPlayingPath)
   const onTrackEndedRef = useRef(onTrackEnded)
   const prevSnap = useRef(snap)
   onPlayingPathRef.current = onPlayingPath
   onTrackEndedRef.current = onTrackEnded
 
-  useEffect(() => {
-    const id = setInterval(() => {
-      const next = player.snapshot()
-      if (trackEnded(prevSnap.current, next) && next.path) onTrackEndedRef.current?.(next.path)
-      if (next.path) requestFilePeaks(next.path)
-      else if (prevSnap.current.path) cancelFilePeaks()
-      prevSnap.current = next
-      setSnap(next)
-      setNowMs(Date.now())
-      onPlayingPathRef.current?.(next.path ?? null, next.playing)
-    }, 33)
-    return () => clearInterval(id)
+  const onClock = useCallback((next: JsPlayerSnapshot) => {
+    if (trackEnded(prevSnap.current, next) && next.path) onTrackEndedRef.current?.(next.path)
+    if (next.path) requestFilePeaks(next.path)
+    else if (prevSnap.current.path) cancelFilePeaks()
+    if (discretePlayerChanged(prevSnap.current, next)) setSnap(next)
+    prevSnap.current = next
+    onPlayingPathRef.current?.(next.path ?? null, next.playing)
   }, [])
 
-  const track = tracks.find((entry) => entry.path === snap.path) ?? null
+  const byPath = useMemo(() => tracksByPath(tracks), [tracks])
+  const track = trackAt(byPath, snap.path)
   const title = track ? trackTitle(track) : snap.path?.split("/").at(-1) || "Nothing playing"
   const artist = track ? trackArtistLine(track) || "Unknown artist" : snap.path ? "Unknown artist" : "Nothing playing"
   const duration = snap.durationSecs || track?.durationSecs || 0
   const loaded = Boolean(snap.path)
-  const progress = duration > 0 ? Math.min(1, snap.positionSecs / duration) : 0
   const silent = snap.outputHost === "silent"
-  const spectrum = snap.visualizer.spectrum
   const filePeaks = peaksForPath(snap.path, snap.filePeaksPath, snap.filePeaks)
   const expandEnter = overlayEnter(prefersReducedMotion())
   const tempo = clampSpeed(speed ?? snap.speed ?? DEFAULT_SPEED)
@@ -164,7 +169,6 @@ export function PlayerBar({
             style={{
               minHeight: measure.nowPlaying,
               maxHeight: cardMaxHeight != null ? Math.max(measure.nowPlaying, cardMaxHeight - PLAYER_WRAP) : undefined,
-              overflowY: "scroll",
               paddingTop: GAP.lg,
               paddingBottom: GAP.lg,
               paddingLeft: GAP.lg,
@@ -174,9 +178,10 @@ export function PlayerBar({
               borderWidth: stroke.hairline,
               borderColor: color.borderSubtle,
               ...stackStyle({ direction: "column", gap: "lg" }),
+              ...capturePointer,
             }}
           >
-            <HStack gap="lg">
+            <HStack gap="lg" style={{ flexShrink: 0 }}>
               <CoverArt src={coverSrc} loading={coverLoading} size={measure.cover} radius={radius.md} />
               <VStack gap="sm" grow>
                 <Txt size="title" weight="semibold" truncate>
@@ -186,23 +191,7 @@ export function PlayerBar({
                   {artist}
                   {silent ? " · silent output" : ""}
                 </Txt>
-                <BarVisualizer
-                  testId="now-playing-visualizer"
-                  spectrum={spectrum}
-                  playing={snap.playing}
-                  loaded={loaded}
-                  nowMs={nowMs}
-                  width={measure.visualizer}
-                  height={48}
-                />
-                {filePeaks ? (
-                  <FileWaveform
-                    testId="now-playing-waveform"
-                    peaks={filePeaks}
-                    progress={progress}
-                    height={measure.fileWave}
-                  />
-                ) : null}
+                <LiveNowPlayingMotion playing={snap.playing} loaded={loaded} duration={duration} peaks={filePeaks} />
                 {onReveal ? (
                   <div style={{ alignSelf: "flex-start" }}>
                     <Button size="sm" variant="outline" onClick={onReveal}>
@@ -215,7 +204,7 @@ export function PlayerBar({
             <QueuePanel
               now={track}
               upcoming={upcoming ?? []}
-              lookup={(path) => tracks.find((entry) => entry.path === path) ?? null}
+              lookup={(path) => trackAt(byPath, path)}
               onPlayIndex={onQueueJump}
               onMove={(index, delta) => onQueueMove?.(index, delta)}
               onRemove={(index) => onQueueRemove?.(index)}
@@ -297,14 +286,12 @@ export function PlayerBar({
               onClick={onRepeat}
             />
           </HStack>
-          <SeekBar
-            progress={progress}
+          <PlayerSeek
             duration={duration}
-            positionSecs={snap.positionSecs}
             disabled={!snap.path || duration <= 0}
             peaks={filePeaks}
-            onSeek={(ratio) => duration > 0 && player.seek(ratio * duration)}
             onScrubDrag={onScrubDrag}
+            onClock={onClock}
           />
         </VStack>
 
@@ -339,6 +326,94 @@ export function PlayerBar({
         </HStack>
       </HStack>
     </VStack>
+  )
+}
+
+function PlayerSeek({
+  duration,
+  disabled,
+  peaks,
+  onScrubDrag,
+  onClock,
+}: {
+  duration: number
+  disabled: boolean
+  peaks?: number[] | null
+  onScrubDrag?: (handler: ((x: number) => void) | null, finish: (() => void) | null) => void
+  onClock: (snap: JsPlayerSnapshot) => void
+}) {
+  const [positionSecs, setPositionSecs] = useState(() => player.snapshot().positionSecs)
+  const onClockRef = useRef(onClock)
+  onClockRef.current = onClock
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      const next = player.snapshot()
+      setPositionSecs(next.positionSecs)
+      onClockRef.current(next)
+    }, 33)
+    return () => clearInterval(id)
+  }, [])
+
+  const progress = duration > 0 ? Math.min(1, positionSecs / duration) : 0
+  return (
+    <SeekBar
+      progress={progress}
+      duration={duration}
+      positionSecs={positionSecs}
+      disabled={disabled}
+      peaks={peaks}
+      onSeek={(ratio) => duration > 0 && player.seek(ratio * duration)}
+      onScrubDrag={onScrubDrag}
+    />
+  )
+}
+
+function LiveNowPlayingMotion({
+  playing,
+  loaded,
+  duration,
+  peaks,
+}: {
+  playing: boolean
+  loaded: boolean
+  duration: number
+  peaks?: number[] | null
+}) {
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const [spectrum, setSpectrum] = useState(() => player.snapshot().visualizer.spectrum)
+  const [progress, setProgress] = useState(() => {
+    const snap = player.snapshot()
+    const total = snap.durationSecs || duration
+    return total > 0 ? Math.min(1, snap.positionSecs / total) : 0
+  })
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      const next = player.snapshot()
+      const total = next.durationSecs || duration
+      setNowMs(Date.now())
+      setSpectrum(next.visualizer.spectrum)
+      setProgress(total > 0 ? Math.min(1, next.positionSecs / total) : 0)
+    }, 33)
+    return () => clearInterval(id)
+  }, [duration])
+
+  return (
+    <>
+      <BarVisualizer
+        testId="now-playing-visualizer"
+        spectrum={spectrum}
+        playing={playing}
+        loaded={loaded}
+        nowMs={nowMs}
+        width={measure.visualizer}
+        height={48}
+      />
+      {peaks ? (
+        <FileWaveform testId="now-playing-waveform" peaks={peaks} progress={progress} height={measure.fileWave} />
+      ) : null}
+    </>
   )
 }
 
