@@ -32,7 +32,7 @@ import {
   PLAYER_WRAP,
 } from "./player-chrome.ts"
 import { repeatLabel, trackEnded, type RepeatMode } from "./play-queue.ts"
-import { player, requestFilePeaks, cancelFilePeaks, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
+import { player, requestFilePeaks, cancelFilePeaks, takeSnapshot, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
 import { innerSize, overlayEnter, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "./press-paint.ts"
 import { paintedTrackBounds, ratioFromPointer } from "./scrubber.ts"
 import { color, measure, radius, stroke, type } from "./theme.ts"
@@ -104,17 +104,19 @@ export function PlayerBar({
   onMute?: () => void
   onVolumeChange?: (volume: number) => void
 }) {
-  const [snap, setSnap] = useState<JsPlayerSnapshot>(() => player.snapshot())
+  const [snap, setSnap] = useState<JsPlayerSnapshot>(() => takeSnapshot())
   const [nowMs, setNowMs] = useState(() => Date.now())
   const onPlayingPathRef = useRef(onPlayingPath)
   const onTrackEndedRef = useRef(onTrackEnded)
+  const visualizerRef = useRef(Boolean(expanded))
   const prevSnap = useRef(snap)
   onPlayingPathRef.current = onPlayingPath
   onTrackEndedRef.current = onTrackEnded
+  visualizerRef.current = Boolean(expanded)
 
   useEffect(() => {
     const id = setInterval(() => {
-      const next = player.snapshot()
+      const next = takeSnapshot({ visualizer: visualizerRef.current })
       if (trackEnded(prevSnap.current, next) && next.path) onTrackEndedRef.current?.(next.path)
       if (next.path) requestFilePeaks(next.path)
       else if (prevSnap.current.path) cancelFilePeaks()

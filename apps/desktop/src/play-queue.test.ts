@@ -218,5 +218,8 @@ describe("play queue", () => {
     expect(trackEnded(ended, ended)).toBe(false)
     expect(trackEnded(playing, { ...ended, path: "/b" })).toBe(false)
     expect(trackEnded(playing, { ...playing, positionSecs: 12 })).toBe(false)
+    const unknown = { path: "/a", playing: false, ended: true, positionSecs: 8, durationSecs: 0 }
+    expect(trackEnded({ ...playing, durationSecs: 0 }, unknown)).toBe(true)
+    expect(trackEnded(unknown, unknown)).toBe(false)
   })
 })

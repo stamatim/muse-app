@@ -1,11 +1,15 @@
+use std::cell::RefCell;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, Stream};
 
-use crate::engine::{try_pop_samples, Shared};
-use crate::visualizer::FFT_SIZE;
+use crate::engine::{apply_output_samples, try_pop_samples, Shared};
+
+thread_local! {
+    static SCRATCH: RefCell<Vec<f32>> = const { RefCell::new(Vec::new()) };
+}
 
 pub struct OutputInfo {
     pub host: String,
@@ -86,7 +90,7 @@ where
         .map_err(|err| err.to_string())
 }
 
-fn fill<T: FromSample<f32>>(data: &mut [T], shared: &Shared) {
+pub(crate) fn fill<T: FromSample<f32>>(data: &mut [T], shared: &Shared) {
     if !shared.playing.load(Ordering::Relaxed) {
         for slot in data.iter_mut() {
             *slot = T::from_sample_(0.0);
@@ -94,34 +98,20 @@ fn fill<T: FromSample<f32>>(data: &mut [T], shared: &Shared) {
         return;
     }
 
-    let mut scratch = vec![0.0f32; data.len()];
-    let popped = try_pop_samples(shared, &mut scratch);
-    if popped < scratch.len() {
-        scratch[popped..].fill(0.0);
-    }
-
-    if popped > 0 {
-        if let Ok(mut tap) = shared.tap.try_lock() {
-            tap.extend_from_slice(&scratch[..popped]);
-            let cap = FFT_SIZE * 8;
-            if tap.len() > cap {
-                let drain = tap.len() - FFT_SIZE * 4;
-                tap.drain(..drain);
-            }
+    SCRATCH.with(|cell| {
+        let mut scratch = cell.borrow_mut();
+        if scratch.len() < data.len() {
+            scratch.resize(data.len(), 0.0);
         }
-        let ch = shared.out_channels.load(Ordering::Relaxed).max(1) as usize;
-        shared
-            .position_frames
-            .fetch_add((popped / ch) as u64, Ordering::Relaxed);
-        let duration = shared.duration_frames.load(Ordering::Relaxed);
-        let position = shared.position_frames.load(Ordering::Relaxed);
-        if duration > 0 && position >= duration {
-            shared.playing.store(false, Ordering::Relaxed);
+        let scratch = &mut scratch[..data.len()];
+        let popped = try_pop_samples(shared, scratch);
+        if popped < scratch.len() {
+            scratch[popped..].fill(0.0);
         }
-    }
-
-    let volume = f32::from_bits(shared.volume.load(Ordering::Relaxed)).clamp(0.0, 1.0);
-    for (slot, sample) in data.iter_mut().zip(scratch.iter()) {
-        *slot = T::from_sample_(*sample * volume);
-    }
+        apply_output_samples(shared, &scratch[..popped], popped < data.len());
+        let volume = f32::from_bits(shared.volume.load(Ordering::Relaxed)).clamp(0.0, 1.0);
+        for (slot, sample) in data.iter_mut().zip(scratch.iter()) {
+            *slot = T::from_sample_(*sample * volume);
+        }
+    });
 }

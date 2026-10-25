@@ -409,13 +409,17 @@ export const dropQueuePath = (queue: PlayQueue, path: string): PlayQueue =>
 export type EndSnap = {
   path?: string | null
   playing: boolean
+  /** Engine-reported EOF / duration reached. Survives unknown advertised duration. */
+  ended?: boolean
   positionSecs: number
   durationSecs: number
 }
 
 /** Natural end — not a user pause. Pause leaves position short of duration. */
 export const trackEnded = (prev: EndSnap, next: EndSnap): boolean => {
-  if (!next.path || next.playing) return false
+  if (!next.path) return false
+  if (next.ended && !prev.ended && prev.playing && prev.path === next.path) return true
+  if (next.playing) return false
   if (!prev.playing || prev.path !== next.path) return false
   const duration = next.durationSecs
   if (!Number.isFinite(duration) || duration <= 0) return false
