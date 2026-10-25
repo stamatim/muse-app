@@ -1,6 +1,5 @@
 import { useWindowSize } from "@gpuix/react"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { writeCover } from "@muse/identity"
 import {
   formatDuration,
   formatIdentifyStatus,
@@ -45,6 +44,7 @@ import { SELECTION_BAR_FULL_MIN, SelectionBar } from "./components/ui/selection-
 import { SortMenu } from "./components/ui/sort-menu.tsx"
 import { Toaster } from "./components/ui/toaster.tsx"
 import { covers } from "./cover-cache.ts"
+import { debounce } from "./debounce.ts"
 import {
   dirtyConfirmDetail,
   dirtyConfirmTitle,
@@ -137,9 +137,17 @@ import {
 import { clampSpeed } from "./playback-speed.ts"
 import { PlayerBar } from "./player-bar.tsx"
 import { PLAYER_MIN } from "./player-chrome.ts"
-import { player, retargetPlayback, stopIfPlaying, togglePlayback, tryPlayPath } from "./player-runtime.ts"
+import { clampVolume, player, retargetPlayback, seekIfLoaded, stopIfPlaying, togglePlayback, tryPlayPath } from "./player-runtime.ts"
 import { formatProgress, inboxRefreshNote, INBOX_REFRESH_MS, nextStatusAfterRefresh } from "./job-status.ts"
-import { loadAppSettings, MuseSession, openSession, saveAppSettings } from "./runtime.ts"
+import {
+  loadPlayQueue,
+  MuseSession,
+  openSession,
+  readAppSettings,
+  saveAppSettings,
+  savePlayQueue,
+  SettingsCorrupt,
+} from "./runtime.ts"
 import { Container } from "./components/ui/container.tsx"
 import { HStack, VStack } from "./components/ui/stack.tsx"
 import { capturePointer, hitBox } from "./hit.ts"
@@ -183,6 +191,7 @@ export function MuseApp() {
   const [session, setSession] = useState<MuseSession | null>(null)
   const [view, setView] = useState<View>("inbox")
   const [query, setQuery] = useState("")
+  const [searchDraft, setSearchDraft] = useState("")
   const [sortBy, setSortBy] = useState<TrackSort>("artist")
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc")
   const [selection, setSelection] = useState<Selection>(emptySelection)
@@ -255,6 +264,21 @@ export function MuseApp() {
   inspectorWidthRef.current = inspectorWidth
   const settingsRef = useRef(settings)
   settingsRef.current = settings
+  const applySearch = useMemo(
+    () =>
+      debounce((value: string) => {
+        setQuery(value)
+        setListStart(0)
+      }, 150),
+    [],
+  )
+  useEffect(() => () => applySearch.cancel(), [applySearch])
+
+  const clearSearch = () => {
+    applySearch.cancel()
+    setSearchDraft("")
+    setQuery("")
+  }
 
   useEffect(() => covers.subscribe(() => setCoverTick((value) => value + 1)), [])
 
@@ -274,23 +298,38 @@ export function MuseApp() {
 
   useEffect(() => {
     if (!queueReady) return
-    void persistSettings({ ...settingsRef.current, queue: snapshotQueue(queue) })
+    void savePlayQueue(snapshotQueue(queue))
   }, [queue, queueReady])
+
+  const playablePaths = useMemo(() => {
+    void tick
+    return session?.cache.playablePaths() ?? new Set<string>()
+  }, [session, tick])
 
   useEffect(() => {
     if (!session || !queueReady) return
-    setQueue((current) => pruneQueue(current, (path) => Boolean(session.cache.byPath(path)?.playable)))
-  }, [session, tick, queueReady])
+    setQueue((current) => pruneQueue(current, (path) => playablePaths.has(path)))
+  }, [session, tick, queueReady, playablePaths])
 
   useEffect(() => {
     void (async () => {
-      const loaded = await loadAppSettings()
+      let loaded
+      try {
+        const result = await readAppSettings()
+        loaded = result.settings
+        if (result.warning) setError(result.warning)
+      } catch (cause) {
+        setError(cause instanceof SettingsCorrupt || cause instanceof Error ? cause.message : String(cause))
+        setQueueReady(true)
+        return
+      }
       setSettings(loaded)
       setInspectorOpen(loaded.inspectorOpen !== false)
       setSidebarWidth(resolveSidebarWidth(loaded.sidebarWidth))
       setInspectorWidth(resolveInspectorWidth(loaded.inspectorWidth))
-      setQueue(restoreQueue(loaded.queue, () => true))
+      setQueue(restoreQueue((await loadPlayQueue()) ?? loaded.queue, () => true))
       player.setSpeed(clampSpeed(loaded.playbackSpeed))
+      player.setVolume(loaded.muted ? 0 : clampVolume(loaded.volume))
       setQueueReady(true)
       if (loaded.vaultPath) {
         try {
@@ -298,6 +337,18 @@ export function MuseApp() {
           setSession(opened)
           setSchema((await opened.schema()).fields)
           setStatus(`Vault · ${opened.settings.vaultPath}`)
+          void opened
+            .sync((progress) => {
+              progressRef.current = progress
+              setStatus(formatProgress("Syncing library", progress))
+            })
+            .then(() => {
+              setTick((value) => value + 1)
+              setStatus(`Vault · ${opened.settings.vaultPath}`)
+            })
+            .catch((cause) => {
+              setError(recoverStatus(cause instanceof Error ? cause.message : String(cause)))
+            })
         } catch (cause) {
           setError(recoverStatus(cause instanceof Error ? cause.message : String(cause)))
         }
@@ -476,7 +527,15 @@ export function MuseApp() {
     await saveAppSettings(next)
   }
 
-  const isPlayable = (path: string) => Boolean(session?.cache.byPath(path)?.playable)
+  const applyVolume = (volume: number, muted = false) => {
+    const next = clampVolume(volume)
+    player.setVolume(muted ? 0 : next)
+    void persistSettings({ ...settings, volume: next, muted })
+  }
+
+  const toggleMute = () => applyVolume(clampVolume(settings.volume), !settings.muted)
+
+  const isPlayable = (path: string) => playablePaths.has(path)
 
   const playableList = () => tracks.filter((track) => track.playable).map((track) => track.path)
 
@@ -582,14 +641,18 @@ export function MuseApp() {
     return Boolean(path) && covers.peek(path ?? "") === undefined
   }
 
-  const openVault = async (path: string) => {
-    await act("Opening vault", async () => {
-      const next = { ...settings, vaultPath: path }
+  const openVault = async (path: string, base: AppSettings = settings) => {
+    await act("Opening vault", async (signal) => {
+      const next = { ...base, vaultPath: path }
       await persistSettings(next)
       const opened = await openSession(next)
       setSession(opened)
       setSchema((await opened.schema()).fields)
       setView("inbox")
+      await opened.sync((progress) => {
+        progressRef.current = progress
+        setStatus(formatProgress("Opening vault", progress))
+      }, signal)
       return `Vault · ${opened.settings.vaultPath}`
     })
   }
@@ -641,20 +704,24 @@ export function MuseApp() {
 
   const saveSelectedTags = async () => {
     if (!session || !selected) return
+    const cover = coverPath.trim()
+      ? { mime: coverMime(coverPath.trim()), bytes: await Bun.file(coverPath.trim()).bytes() }
+      : undefined
     const dest = await session.saveMetadata(selected.path, {
-      tags: { ...tags, hasCover: selected.hasCover },
+      tags: { ...tags, hasCover: Boolean(selected.hasCover || cover) },
       fields,
+      cover,
     })
-    let next = dest
-    if (coverPath.trim()) {
-      const bytes = await Bun.file(coverPath.trim()).bytes()
-      writeCover(next, coverMime(coverPath.trim()), Buffer.from(bytes))
-      await session.rebuild()
-    }
-    retargetPlayback(selected.path, next)
-    setQueue((current) => retargetQueue(current, selected.path, next))
+    covers.evict(selected.path)
+    if (dest !== selected.path) covers.evict(dest)
+    retargetPlayback(selected.path, dest)
+    setQueue((current) => retargetQueue(current, selected.path, dest))
     setCoverPath("")
-    applySelection({ anchor: next, focus: next, paths: selection.paths.map((path) => (path === selected.path ? next : path)) })
+    applySelection({
+      anchor: dest,
+      focus: dest,
+      paths: selection.paths.map((path) => (path === selected.path ? dest : path)),
+    })
     notify({ kind: "success", title: "Tags saved" })
   }
 
@@ -831,7 +898,7 @@ export function MuseApp() {
         setView(next)
         setListStart(0)
         setSortOpen(false)
-        setQuery("")
+        clearSearch()
         setMenu(null)
       })
       return
@@ -873,11 +940,11 @@ export function MuseApp() {
       return
     }
     if (id === "queue-next") {
-      applyStep(advanceQueue(queue, isPlayable))
+      applyStep(advanceQueue(queue, isPlayable, { manual: true }))
       return
     }
     if (id === "queue-prev") {
-      applyStep(retreatQueue(queue, isPlayable))
+      applyStep(retreatQueue(queue, isPlayable, player.snapshot().positionSecs))
       return
     }
     if (id === "queue-shuffle") {
@@ -958,12 +1025,14 @@ export function MuseApp() {
         } else if (command.type === "play-selected") {
           if (selected?.playable) toggleOrStart(selected.path)
         } else if (command.type === "queue-prev") {
-          applyStep(retreatQueue(queue, isPlayable))
+          applyStep(retreatQueue(queue, isPlayable, player.snapshot().positionSecs))
         } else if (command.type === "queue-next") {
-          applyStep(advanceQueue(queue, isPlayable))
+          applyStep(advanceQueue(queue, isPlayable, { manual: true }))
+        } else if (command.type === "toggle-mute") {
+          toggleMute()
         } else if (command.type === "seek") {
           const snap = player.snapshot()
-          player.seek(seekTarget(snap.positionSecs, snap.durationSecs || 0, command.delta))
+          seekIfLoaded(seekTarget(snap.positionSecs, snap.durationSecs || 0, command.delta))
         } else if (command.type === "move") {
           applySelectionGuarded(moveSelect(orderedPaths, selection, command.delta, command.extend))
         } else if (command.type === "move-edge") {
@@ -1018,7 +1087,7 @@ export function MuseApp() {
                   setView(entry.id)
                   setListStart(0)
                   setSortOpen(false)
-                  setQuery("")
+                  clearSearch()
                   setMenu(null)
                 })
               }}
@@ -1053,8 +1122,7 @@ export function MuseApp() {
             setNewFieldKey={setNewFieldKey}
             setNewFieldLabel={setNewFieldLabel}
             onSavePaths={async (next) => {
-              await persistSettings(next)
-              await openVault(next.vaultPath ?? session.settings.vaultPath)
+              await openVault(next.vaultPath ?? session.settings.vaultPath, next)
             }}
             onAddField={() =>
               act("Saving field", async () => {
@@ -1103,12 +1171,12 @@ export function MuseApp() {
                 </HStack>
                 <HStack gap="sm" align="end">
                   <SearchField
-                    value={query}
+                    value={searchDraft}
                     placeholder="Title, artist, album"
                     onFocusChange={markTyping}
                     onChange={(value) => {
-                      setQuery(value)
-                      setListStart(0)
+                      setSearchDraft(value)
+                      applySearch(value)
                     }}
                   />
                   <Button
@@ -1254,7 +1322,7 @@ export function MuseApp() {
                     title={searchEmptyTitle(query)}
                     detail={searchEmptyDetail()}
                     action={
-                      <Button variant="outline" size="sm" onClick={() => setQuery("")}>
+                      <Button variant="outline" size="sm" onClick={clearSearch}>
                         Clear search
                       </Button>
                     }
@@ -1292,7 +1360,9 @@ export function MuseApp() {
                       }}
                       onPlay={() => track.playable && toggleOrStart(track.path)}
                       onMenu={(x, y) => {
-                        const next = clickSelect(orderedPaths, selection, track.path, { toggle: false, range: false })
+                        const next = isSelected(selection, track.path)
+                          ? { ...selection, focus: track.path }
+                          : clickSelect(orderedPaths, selection, track.path, { toggle: false, range: false })
                         applySelectionGuarded(next)
                         if (!leavingDirtyTrack(tagsDirty, selectedPath, next.anchor)) {
                           setMenu({ path: track.path, x, y })
@@ -1409,12 +1479,12 @@ export function MuseApp() {
                 ? () => toggleOrStart(selected.path)
                 : queue.current
                   ? () => applyStep({ queue, play: queue.current, ended: false })
-                  : queue.next.length
+                  : upcoming(queue).length
                     ? () => applyStep(advanceQueue(queue, isPlayable))
                     : undefined
             }
-            onPrev={() => applyStep(retreatQueue(queue, isPlayable))}
-            onNext={() => applyStep(advanceQueue(queue, isPlayable))}
+            onPrev={() => applyStep(retreatQueue(queue, isPlayable, player.snapshot().positionSecs))}
+            onNext={() => applyStep(advanceQueue(queue, isPlayable, { manual: true }))}
             onShuffle={() => setQueue(setShuffle(queue, !queue.shuffle))}
             onRepeat={() => setQueue(cycleRepeat(queue))}
             onQueueMove={(index, delta) => setQueue(moveQueued(queue, index, delta))}
@@ -1433,6 +1503,9 @@ export function MuseApp() {
             }}
             speed={clampSpeed(settings.playbackSpeed)}
             onSpeedChange={(next) => void persistSettings({ ...settings, playbackSpeed: next })}
+            muted={Boolean(settings.muted)}
+            onMute={toggleMute}
+            onVolumeChange={(volume) => applyVolume(volume)}
           />
         ) : null}
 

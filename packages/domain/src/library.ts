@@ -274,15 +274,17 @@ export const syncIndex = (
     const inScope = (path: string) => roots.some((root) => isInside(path, root))
     const previous = cache.all()
     let removed = 0
+    const removedPaths = new Set<string>()
     for (const track of previous) {
       if (scoped && !inScope(track.path)) continue
       if (!onDisk.has(track.path)) {
         cache.removePath(track.path)
+        removedPaths.add(track.path)
         removed += 1
       }
     }
 
-    const remaining = cache.all()
+    const remaining = previous.filter((track) => !removedPaths.has(track.path))
     const works = yield* listWorks(resolved)
     const known = force ? worksAsKnown(works) : [...cacheAsKnown(remaining), ...worksAsKnown(works)]
 
@@ -307,6 +309,8 @@ export const syncIndex = (
         if (refreshWorks) yield* refreshCachedWork(resolved, cache, cached, room)
         else if (cached.room !== room) cache.upsert({ ...cached, room, keeper: room !== "cold" })
         unchanged += 1
+        done += 1
+        options.onProgress?.({ done, total, path })
         continue
       }
       yield* upsertProbed(resolved, cache, path, room, info, known)

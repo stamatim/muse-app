@@ -153,7 +153,10 @@ describe("primitive source contracts", () => {
       const src = await Bun.file(`${import.meta.dir}/${file}`).text()
       expect(src).toContain(needle)
     }
-    expect(await Bun.file(`${import.meta.dir}/queue-panel.tsx`).text()).toContain("scrollY")
+    const queue = await Bun.file(`${import.meta.dir}/queue-panel.tsx`).text()
+    expect(queue).toContain("virtual-list")
+    expect(queue).toContain("minHeight: 0")
+    expect(queue).not.toContain("scrollY")
     expect(await Bun.file(`${import.meta.dir}/page.tsx`).text()).toContain("scrollYGrow")
   })
 })

@@ -1,4 +1,3 @@
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -7,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::decode::StreamingDecoder;
 use crate::output::{self, OutputInfo};
+use crate::ring::SampleRing;
 use crate::visualizer::{VisFrame, Visualizer, FFT_SIZE};
 use crate::PlayerError;
 
@@ -14,15 +14,18 @@ const RING_CAP: usize = 384_000;
 
 pub struct Shared {
     pub playing: AtomicBool,
+    pub ended: AtomicBool,
+    pub decoder_eof: AtomicBool,
     pub volume: AtomicU32,
     pub speed: AtomicU32,
     pub position_frames: AtomicU64,
+    pub position_residual: AtomicU32,
     pub duration_frames: AtomicU64,
     pub file_rate: AtomicU32,
     pub file_channels: AtomicU32,
     pub output_rate: AtomicU32,
     pub out_channels: AtomicU32,
-    pub queue: Mutex<VecDeque<f32>>,
+    pub queue: SampleRing,
     pub tap: Mutex<Vec<f32>>,
     pub vis: Mutex<Visualizer>,
     pub path: Mutex<Option<String>>,
@@ -42,6 +45,7 @@ pub struct TrackInfo {
 pub struct Snapshot {
     pub path: Option<String>,
     pub playing: bool,
+    pub ended: bool,
     pub position_secs: f64,
     pub duration_secs: f64,
     pub sample_rate: u32,
@@ -78,6 +82,10 @@ enum Cmd {
         frames: usize,
         reply: Sender<()>,
     },
+    FillOutput {
+        frames: usize,
+        reply: Sender<()>,
+    },
     Shutdown,
 }
 
@@ -91,15 +99,18 @@ impl Player {
     pub fn start() -> Self {
         let shared = Arc::new(Shared {
             playing: AtomicBool::new(false),
+            ended: AtomicBool::new(false),
+            decoder_eof: AtomicBool::new(false),
             volume: AtomicU32::new(1.0f32.to_bits()),
             speed: AtomicU32::new(1.0f32.to_bits()),
             position_frames: AtomicU64::new(0),
+            position_residual: AtomicU32::new(0.0f32.to_bits()),
             duration_frames: AtomicU64::new(0),
             file_rate: AtomicU32::new(0),
             file_channels: AtomicU32::new(0),
             output_rate: AtomicU32::new(0),
             out_channels: AtomicU32::new(0),
-            queue: Mutex::new(VecDeque::with_capacity(RING_CAP)),
+            queue: SampleRing::with_capacity(RING_CAP),
             tap: Mutex::new(Vec::new()),
             vis: Mutex::new(Visualizer::new()),
             path: Mutex::new(None),
@@ -181,19 +192,47 @@ impl Player {
         let _ = rx.recv_timeout(Duration::from_secs(10));
     }
 
+    /// Drive the real output `fill` callback (not `consume_frames`).
+    ///
+    /// Primes the ring, runs `output::fill`, then clears `playing` unless the
+    /// track ended so the silent-mode tick does not keep advancing.
+    pub fn fill_output(&self, frames: usize) {
+        let (reply, rx) = mpsc::channel();
+        if self.cmd.send(Cmd::FillOutput { frames, reply }).is_err() {
+            return;
+        }
+        let _ = rx.recv_timeout(Duration::from_secs(10));
+    }
+
+    /// Test helper: pretend the file advertised a different duration.
+    pub fn override_duration_frames(&self, frames: u64) {
+        self.shared
+            .duration_frames
+            .store(frames, Ordering::Relaxed);
+    }
+
     pub fn snapshot(&self) -> Snapshot {
+        self.snapshot_vis(false)
+    }
+
+    pub fn snapshot_vis(&self, visualizer: bool) -> Snapshot {
         let playing = self.shared.playing.load(Ordering::Relaxed);
         let output_rate = self.shared.output_rate.load(Ordering::Relaxed);
         let file_rate = self.shared.file_rate.load(Ordering::Relaxed);
         let rate = if output_rate > 0 { output_rate } else { file_rate };
         let channels = self.shared.out_channels.load(Ordering::Relaxed).max(1);
-        let tap = self.shared.tap.lock().unwrap().clone();
-        let mut vis = self.shared.vis.lock().unwrap();
-        if playing || !tap.is_empty() {
-            vis.analyze(&tap, channels, rate);
-        } else {
-            vis.decay(0.9);
-        }
+        let vis_frame = {
+            let mut vis = self.shared.vis.lock().unwrap();
+            if visualizer {
+                let tap = self.shared.tap.lock().unwrap().clone();
+                if playing || !tap.is_empty() {
+                    vis.analyze(&tap, channels, rate);
+                } else {
+                    vis.decay(0.9);
+                }
+            }
+            vis.frame()
+        };
         let position_frames = self.shared.position_frames.load(Ordering::Relaxed);
         let duration_frames = self.shared.duration_frames.load(Ordering::Relaxed);
         let secs = |frames: u64| {
@@ -206,6 +245,7 @@ impl Player {
         Snapshot {
             path: self.shared.path.lock().unwrap().clone(),
             playing,
+            ended: self.shared.ended.load(Ordering::Relaxed),
             position_secs: secs(position_frames),
             duration_secs: secs(duration_frames),
             sample_rate: file_rate,
@@ -214,7 +254,7 @@ impl Player {
             output_host: self.shared.host.lock().unwrap().clone(),
             volume: f32::from_bits(self.shared.volume.load(Ordering::Relaxed)),
             speed: playback_speed(&self.shared),
-            visualizer: vis.frame(),
+            visualizer: vis_frame,
             error: self.shared.error.lock().unwrap().clone(),
         }
     }
@@ -254,12 +294,13 @@ fn worker_main(cmd_rx: Receiver<Cmd>, shared: Arc<Shared>) {
                 }
                 Cmd::Load { path, reply } => {
                     shared.playing.store(false, Ordering::Relaxed);
+                    shared.ended.store(false, Ordering::Relaxed);
+                    shared.decoder_eof.store(false, Ordering::Relaxed);
                     drop(stream.take());
                     silent = true;
-                    drain_queue(&shared);
+                    reset_transport(&shared);
                     shared.tap.lock().unwrap().clear();
                     shared.vis.lock().unwrap().reset();
-                    shared.position_frames.store(0, Ordering::Relaxed);
                     let result = StreamingDecoder::open(&path).map(|opened| {
                         shared.file_rate.store(opened.sample_rate, Ordering::Relaxed);
                         shared
@@ -297,6 +338,9 @@ fn worker_main(cmd_rx: Receiver<Cmd>, shared: Arc<Shared>) {
                         let _ = reply.send(Err(PlayerError::Unplayable("nothing loaded".into())));
                         continue;
                     }
+                    if should_restart_from_start(&shared, decoder.as_ref()) {
+                        restart_from_start(&shared, decoder.as_mut());
+                    }
                     drop(stream.take());
                     let result = match try_start_output(&shared) {
                         Ok((started, info)) => {
@@ -322,6 +366,7 @@ fn worker_main(cmd_rx: Receiver<Cmd>, shared: Arc<Shared>) {
                         }
                     };
                     if result.is_ok() {
+                        shared.ended.store(false, Ordering::Relaxed);
                         shared.playing.store(true, Ordering::Relaxed);
                         last_tick = Instant::now();
                     }
@@ -333,12 +378,7 @@ fn worker_main(cmd_rx: Receiver<Cmd>, shared: Arc<Shared>) {
                 }
                 Cmd::Stop { reply } => {
                     shared.playing.store(false, Ordering::Relaxed);
-                    if let Some(dec) = decoder.as_mut() {
-                        let _ = dec.seek(0.0);
-                    }
-                    drain_queue(&shared);
-                    shared.position_frames.store(0, Ordering::Relaxed);
-                    shared.tap.lock().unwrap().clear();
+                    restart_from_start(&shared, decoder.as_mut());
                     let _ = reply.send(());
                 }
                 Cmd::Seek { seconds, reply } => {
@@ -353,12 +393,7 @@ fn worker_main(cmd_rx: Receiver<Cmd>, shared: Arc<Shared>) {
                             seconds.max(0.0)
                         };
                         dec.seek(seconds)?;
-                        drain_queue(&shared);
-                        shared.tap.lock().unwrap().clear();
-                        let out_rate = shared.output_rate.load(Ordering::Relaxed);
-                        shared
-                            .position_frames
-                            .store((seconds * out_rate as f64) as u64, Ordering::Relaxed);
+                        after_decoder_seek(&shared, seconds);
                         Ok(())
                     })();
                     let _ = reply.send(result);
@@ -372,13 +407,37 @@ fn worker_main(cmd_rx: Receiver<Cmd>, shared: Arc<Shared>) {
                     shared
                         .speed
                         .store(speed.clamp(0.5, 2.0).to_bits(), Ordering::Relaxed);
-                    drain_queue(&shared);
+                    if let Some(dec) = decoder.as_mut() {
+                        let rate = shared.output_rate.load(Ordering::Relaxed).max(1);
+                        let seconds =
+                            shared.position_frames.load(Ordering::Relaxed) as f64 / rate as f64;
+                        if dec.seek(seconds).is_ok() {
+                            drain_queue(&shared);
+                            shared.tap.lock().unwrap().clear();
+                            shared.decoder_eof.store(false, Ordering::Relaxed);
+                        }
+                    }
                 }
                 Cmd::Consume { frames, reply } => {
                     if let Some(dec) = decoder.as_mut() {
                         fill_queue(&shared, dec, frames);
                     }
                     consume_frames(&shared, frames);
+                    let _ = reply.send(());
+                }
+                Cmd::FillOutput { frames, reply } => {
+                    let out_ch = shared.out_channels.load(Ordering::Relaxed).max(1) as usize;
+                    if let Some(dec) = decoder.as_mut() {
+                        fill_queue(&shared, dec, RING_CAP / out_ch.max(1));
+                    }
+                    shared.playing.store(true, Ordering::Relaxed);
+                    let mut data = vec![0.0f32; frames.max(1) * out_ch];
+                    output::fill(&mut data, &shared);
+                    if shared.playing.load(Ordering::Relaxed)
+                        && !shared.ended.load(Ordering::Relaxed)
+                    {
+                        shared.playing.store(false, Ordering::Relaxed);
+                    }
                     let _ = reply.send(());
                 }
             }
@@ -420,32 +479,62 @@ fn apply_output_info(shared: &Shared, info: &OutputInfo, decoder: Option<&Stream
     }
 }
 
+fn reset_transport(shared: &Shared) {
+    drain_queue(shared);
+    shared.position_frames.store(0, Ordering::Relaxed);
+    shared
+        .position_residual
+        .store(0.0f32.to_bits(), Ordering::Relaxed);
+}
+
+fn after_decoder_seek(shared: &Shared, seconds: f64) {
+    drain_queue(shared);
+    shared.tap.lock().unwrap().clear();
+    shared.ended.store(false, Ordering::Relaxed);
+    shared.decoder_eof.store(false, Ordering::Relaxed);
+    shared
+        .position_residual
+        .store(0.0f32.to_bits(), Ordering::Relaxed);
+    let out_rate = shared.output_rate.load(Ordering::Relaxed);
+    shared
+        .position_frames
+        .store((seconds * out_rate as f64) as u64, Ordering::Relaxed);
+}
+
+fn restart_from_start(shared: &Shared, decoder: Option<&mut StreamingDecoder>) {
+    if let Some(dec) = decoder {
+        let _ = dec.seek(0.0);
+    }
+    after_decoder_seek(shared, 0.0);
+}
+
+fn should_restart_from_start(shared: &Shared, decoder: Option<&StreamingDecoder>) -> bool {
+    if shared.ended.load(Ordering::Relaxed) {
+        return true;
+    }
+    let duration = shared.duration_frames.load(Ordering::Relaxed);
+    let position = shared.position_frames.load(Ordering::Relaxed);
+    if duration > 0 && position >= duration {
+        return true;
+    }
+    decoder.is_some_and(|dec| dec.eof) && shared.queue.is_empty()
+}
+
 pub fn drain_queue(shared: &Shared) {
-    shared.queue.lock().unwrap().clear();
+    shared.queue.clear();
 }
 
 pub fn pop_samples(shared: &Shared, buf: &mut [f32]) -> usize {
-    let mut queue = shared.queue.lock().unwrap();
-    let n = buf.len().min(queue.len());
-    for slot in buf.iter_mut().take(n) {
-        *slot = queue.pop_front().unwrap_or(0.0);
-    }
-    n
+    shared.queue.pop(buf)
 }
 
 pub fn try_pop_samples(shared: &Shared, buf: &mut [f32]) -> usize {
-    let Ok(mut queue) = shared.queue.try_lock() else {
-        return 0;
-    };
-    let n = buf.len().min(queue.len());
-    for slot in buf.iter_mut().take(n) {
-        *slot = queue.pop_front().unwrap_or(0.0);
-    }
-    n
+    shared.queue.pop(buf)
 }
 
 fn fill_queue(shared: &Shared, decoder: &mut StreamingDecoder, min_frames: usize) {
     if decoder.eof {
+        shared.decoder_eof.store(true, Ordering::Relaxed);
         return;
     }
     let out_rate = shared.output_rate.load(Ordering::Relaxed).max(1);
@@ -455,8 +544,7 @@ fn fill_queue(shared: &Shared, decoder: &mut StreamingDecoder, min_frames: usize
     let min_samples = min_frames * out_ch;
     let mut pushed = 0usize;
     loop {
-        let len = shared.queue.lock().unwrap().len();
-        if len > RING_CAP.saturating_sub(1024) || pushed >= min_samples || decoder.eof {
+        if shared.queue.free() < 1024 || pushed >= min_samples || decoder.eof {
             break;
         }
         let Ok(frames) = decoder.read_frames(1024) else {
@@ -470,8 +558,10 @@ fn fill_queue(shared: &Shared, decoder: &mut StreamingDecoder, min_frames: usize
         let from = source_rate(file_rate, playback_speed(shared));
         let resampled = resample_interleaved(&frames, file_ch, from, out_rate);
         let mapped = map_channels(&resampled, file_ch, out_ch);
-        shared.queue.lock().unwrap().extend(mapped.iter().copied());
-        pushed += mapped.len();
+        pushed += shared.queue.push(&mapped);
+    }
+    if decoder.eof {
+        shared.decoder_eof.store(true, Ordering::Relaxed);
     }
 }
 
@@ -480,28 +570,57 @@ fn consume_frames(shared: &Shared, frames: usize) {
     let n = frames.max(1) * ch;
     let mut buf = vec![0.0f32; n];
     let popped = pop_samples(shared, &mut buf);
-    if popped == 0 {
-        return;
+    apply_output_samples(shared, &buf[..popped], popped < n);
+}
+
+pub fn apply_output_samples(shared: &Shared, samples: &[f32], underrun: bool) {
+    if !samples.is_empty() {
+        if let Ok(mut tap) = shared.tap.try_lock() {
+            tap.extend_from_slice(samples);
+            let cap = FFT_SIZE * 8;
+            if tap.len() > cap {
+                let drain = tap.len() - FFT_SIZE * 4;
+                tap.drain(..drain);
+            }
+        }
+        let ch = shared.out_channels.load(Ordering::Relaxed).max(1) as usize;
+        let frames_got = samples.len() / ch;
+        advance_position(shared, frames_got as u64);
+        let duration = shared.duration_frames.load(Ordering::Relaxed);
+        let position = shared.position_frames.load(Ordering::Relaxed);
+        if duration > 0 && position >= duration {
+            mark_ended(shared, false);
+            return;
+        }
     }
-    buf.truncate(popped);
-    let frames_got = popped / ch;
-    let advanced = (frames_got as f64 * playback_speed(shared) as f64).round() as u64;
+    if underrun && shared.decoder_eof.load(Ordering::Relaxed) && shared.queue.is_empty() {
+        mark_ended(shared, true);
+    }
+}
+
+fn advance_position(shared: &Shared, output_frames: u64) {
+    let speed = playback_speed(shared) as f64;
+    let residual = f32::from_bits(shared.position_residual.load(Ordering::Relaxed)) as f64;
+    let raw = output_frames as f64 * speed + residual;
+    let advanced = raw.floor() as u64;
+    let new_residual = (raw - advanced as f64) as f32;
+    shared
+        .position_residual
+        .store(new_residual.to_bits(), Ordering::Relaxed);
     shared
         .position_frames
         .fetch_add(advanced, Ordering::Relaxed);
-    {
-        let mut tap = shared.tap.lock().unwrap();
-        tap.extend_from_slice(&buf);
-        let cap = FFT_SIZE * ch * 2;
-        if tap.len() > cap {
-            let drain = tap.len() - FFT_SIZE * ch;
-            tap.drain(..drain);
+}
+
+fn mark_ended(shared: &Shared, eof: bool) {
+    shared.playing.store(false, Ordering::Relaxed);
+    shared.ended.store(true, Ordering::Relaxed);
+    if eof {
+        let duration = shared.duration_frames.load(Ordering::Relaxed);
+        let position = shared.position_frames.load(Ordering::Relaxed);
+        if duration == 0 || position < duration {
+            shared.duration_frames.store(position, Ordering::Relaxed);
         }
-    }
-    let duration = shared.duration_frames.load(Ordering::Relaxed);
-    let position = shared.position_frames.load(Ordering::Relaxed);
-    if duration > 0 && position >= duration {
-        shared.playing.store(false, Ordering::Relaxed);
     }
 }
 
