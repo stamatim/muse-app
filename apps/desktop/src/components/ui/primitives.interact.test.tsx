@@ -32,9 +32,7 @@ const clickTestId = (
   expect(node).toBeTruthy()
   if (!node) return
   const raw = root.renderer.getElementBounds(node.id)
-  const box = Array.isArray(raw)
-    ? { x: raw[0] ?? 0, y: raw[1] ?? 0, width: raw[2] ?? 0, height: raw[3] ?? 0 }
-    : raw
+  const box = Array.isArray(raw) ? { x: raw[0] ?? 0, y: raw[1] ?? 0, width: raw[2] ?? 0, height: raw[3] ?? 0 } : raw
   expect(box && box.width > 4 && box.height > 4).toBe(true)
   if (!box) return
   const x = box.x + box.width / 2
@@ -56,8 +54,8 @@ describe("primitive handlers fire", () => {
     const { createTestRoot } = testing
     const hits: string[] = []
     const Harness = () => {
-      const [on, setOn] = useState(false)
-      const [tab, setTab] = useState<"a" | "b">("a")
+      const [on] = useState(false)
+      const [tab] = useState<"a" | "b">("a")
       return (
         <div style={{ width: 480, height: 360, display: "flex", flexDirection: "column", gap: 8, padding: 16 }}>
           <Button testId="prim-button" onClick={() => hits.push("button")}>
@@ -70,7 +68,14 @@ describe("primitive handlers fire", () => {
           <Toggle label="DJ library" on={on} onChange={() => hits.push("toggle")} />
           <ListRow testId="prim-row" onClick={() => hits.push("row")} />
           <SidebarRow icon="inbox" label="Inbox" onClick={() => hits.push("sidebar")} />
-          <Segmented value={tab} options={[{ id: "a", label: "Folders" }, { id: "b", label: "Metadata" }]} onChange={() => hits.push("tab")} />
+          <Segmented
+            value={tab}
+            options={[
+              { id: "a", label: "Folders" },
+              { id: "b", label: "Metadata" },
+            ]}
+            onChange={() => hits.push("tab")}
+          />
           <ActionMenu
             items={[{ id: "identify", label: "Identify" }]}
             onPick={() => hits.push("menu")}

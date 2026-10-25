@@ -45,11 +45,11 @@ describe("menu keyboard steps", () => {
   test("ActionMenu and SortMenu wire menu-nav", async () => {
     const menu = await Bun.file(new URL("./components/ui/menu.tsx", import.meta.url)).text()
     const sort = await Bun.file(new URL("./components/ui/sort-menu.tsx", import.meta.url)).text()
-    const app = await Bun.file(new URL("./library-app.tsx", import.meta.url)).text()
+    const dispatch = await Bun.file(new URL("./library/app-key-dispatch.ts", import.meta.url)).text()
     expect(menu).toContain("interpretMenuKey")
     expect(menu).toContain("autoFocus")
     expect(sort).toContain("interpretMenuKey")
     expect(sort).toContain("autoFocus")
-    expect(app).toContain("interpretMenuKey")
+    expect(dispatch).toContain("interpretMenuKey")
   })
 })

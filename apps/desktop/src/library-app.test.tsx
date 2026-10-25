@@ -22,7 +22,8 @@ const wav = (freq: number): Buffer => {
   buf.writeUInt16LE(16, 34)
   buf.write("data", 36)
   buf.writeUInt32LE(n * 2, 40)
-  for (let i = 0; i < n; i += 1) buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * freq * i) / rate) * 8000), 44 + i * 2)
+  for (let i = 0; i < n; i += 1)
+    buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * freq * i) / rate) * 8000), 44 + i * 2)
   return buf
 }
 

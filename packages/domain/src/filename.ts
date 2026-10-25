@@ -2,6 +2,8 @@ import { basename, dirname, extname, join } from "node:path"
 
 export const DEFAULT_PATTERN = "{artist} - {title}"
 
+// Filenames cannot contain C0 controls; the range is the point of this check.
+// oxlint-disable-next-line eslint/no-control-regex
 const ILLEGAL = /[<>:"/\\|?*\u0000-\u001f]/g
 
 export const sanitizeFilename = (name: string): string =>
