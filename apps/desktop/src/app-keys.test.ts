@@ -10,6 +10,12 @@ describe("app keys", () => {
     expect(interpretKey("enter", {}, true)).toBeNull()
   })
 
+  test("m toggles mute when a field is not focused", () => {
+    expect(interpretKey("m", {}, false)).toEqual({ type: "toggle-mute" })
+    expect(interpretKey("m", {}, true)).toBeNull()
+    expect(interpretKey("m", {}, { typing: false, chrome: true })).toBeNull()
+  })
+
   test("arrows seek 10 seconds, matching the player skip labels", () => {
     expect(SEEK_STEP_SECS).toBe(10)
     expect(interpretKey("left", {}, false)).toEqual({ type: "seek", delta: -10 })

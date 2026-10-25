@@ -1,11 +1,15 @@
-/** Pure play-queue model. One track plays; Next up is explicit inserts plus the list remainder. */
+/** Pure play-queue model. One track plays; Next up is user inserts plus the list remainder. */
 
 export type RepeatMode = "off" | "all" | "one"
 
 export type PlayQueue = {
   current: string | null
-  /** Upcoming paths. Play Next inserts at the front; Add to Queue appends. */
+  /** Play Next inserts. Always ahead of the list remainder. */
+  ahead: string[]
+  /** List remainder after current. Shuffle rebuilds only this. */
   next: string[]
+  /** Add to Queue appends. Always after the list remainder. */
+  queued: string[]
   /** Playable list order when the user started playback (sort/search). Used to wrap on Repeat All. */
   context: string[]
   history: string[]
@@ -16,10 +20,13 @@ export type PlayQueue = {
 
 export const HISTORY_MAX = 64
 export const END_EPS_SECS = 0.08
+export const PREV_RESTART_SECS = 3
 
 export const emptyQueue = (seed = 1): PlayQueue => ({
   current: null,
+  ahead: [],
   next: [],
+  queued: [],
   context: [],
   history: [],
   shuffle: false,
@@ -29,7 +36,9 @@ export const emptyQueue = (seed = 1): PlayQueue => ({
 
 export type QueueSnapshot = {
   current: string | null
+  ahead: string[]
   next: string[]
+  queued: string[]
   context: string[]
   history: string[]
   shuffle: boolean
@@ -39,7 +48,9 @@ export type QueueSnapshot = {
 
 export const snapshotQueue = (queue: PlayQueue): QueueSnapshot => ({
   current: queue.current,
+  ahead: [...queue.ahead],
   next: [...queue.next],
+  queued: [...queue.queued],
   context: [...queue.context],
   history: [...queue.history],
   shuffle: queue.shuffle,
@@ -49,13 +60,17 @@ export const snapshotQueue = (queue: PlayQueue): QueueSnapshot => ({
 
 export type QueuePersist = {
   current?: string | null
+  ahead?: string[] | null
   next?: string[] | null
+  queued?: string[] | null
   context?: string[] | null
   history?: string[] | null
   shuffle?: boolean | null
   repeat?: RepeatMode | string | null
   seed?: number | null
 }
+
+const asPaths = (value: string[] | null | undefined): string[] => (Array.isArray(value) ? value : [])
 
 export const restoreQueue = (
   snap: QueuePersist | Partial<QueueSnapshot> | null | undefined,
@@ -67,9 +82,11 @@ export const restoreQueue = (
   return pruneQueue(
     {
       current: snap.current ?? null,
-      next: Array.isArray(snap.next) ? snap.next : [],
-      context: Array.isArray(snap.context) ? snap.context : [],
-      history: Array.isArray(snap.history) ? snap.history : [],
+      ahead: asPaths(snap.ahead),
+      next: asPaths(snap.next),
+      queued: asPaths(snap.queued),
+      context: asPaths(snap.context),
+      history: asPaths(snap.history),
       shuffle: Boolean(snap.shuffle),
       repeat,
       seed: typeof seed === "number" && Number.isFinite(seed) ? seed : 1,
@@ -125,21 +142,34 @@ const pushHistory = (history: string[], path: string | null): string[] => {
 const replacePath = (paths: readonly string[], from: string, to: string): string[] =>
   paths.map((path) => (path === from ? to : path))
 
+export const upcoming = (queue: PlayQueue): string[] => [...queue.ahead, ...queue.next, ...queue.queued]
+
+const splitUpcoming = (queue: PlayQueue, paths: string[], aheadLen: number, nextLen: number): PlayQueue => ({
+  ...queue,
+  ahead: paths.slice(0, Math.max(0, aheadLen)),
+  next: paths.slice(Math.max(0, aheadLen), Math.max(0, aheadLen) + Math.max(0, nextLen)),
+  queued: paths.slice(Math.max(0, aheadLen) + Math.max(0, nextLen)),
+})
+
 export const pruneQueue = (queue: PlayQueue, playable: (path: string) => boolean): PlayQueue => {
   const keep = (path: string) => playable(path)
   const current = queue.current && keep(queue.current) ? queue.current : null
+  const ahead = queue.ahead.filter(keep)
   const next = queue.next.filter(keep)
+  const queued = queue.queued.filter(keep)
   const context = queue.context.filter(keep)
   const history = queue.history.filter(keep)
   if (
     current === queue.current &&
+    ahead.length === queue.ahead.length &&
     next.length === queue.next.length &&
+    queued.length === queue.queued.length &&
     context.length === queue.context.length &&
     history.length === queue.history.length
   ) {
     return queue
   }
-  return { ...queue, current, next, context, history }
+  return { ...queue, current, ahead, next, queued, context, history }
 }
 
 export const playFromList = (queue: PlayQueue, path: string, context: readonly string[]): PlayQueue => {
@@ -148,6 +178,8 @@ export const playFromList = (queue: PlayQueue, path: string, context: readonly s
     ...queue,
     current: path,
     context: list,
+    ahead: [],
+    queued: [],
     next: remainderAfter(list, path, queue.shuffle, queue.seed),
     history: [],
   }
@@ -160,21 +192,26 @@ export const queuePlayNext = (queue: PlayQueue, paths: readonly string[]): PlayQ
     return {
       ...queue,
       current: first ?? null,
-      next: [...rest, ...queue.next],
+      ahead: [...rest, ...queue.ahead],
     }
   }
-  return { ...queue, next: [...paths, ...queue.next] }
+  return { ...queue, ahead: [...paths, ...queue.ahead] }
 }
 
 export const queueAdd = (queue: PlayQueue, paths: readonly string[]): PlayQueue => {
   if (paths.length === 0) return queue
-  return { ...queue, next: [...queue.next, ...paths] }
+  return { ...queue, queued: [...queue.queued, ...paths] }
 }
 
 export type QueueStep = {
   queue: PlayQueue
   play: string | null
   ended: boolean
+}
+
+export type AdvanceOpts = {
+  /** User Next. Skip Repeat One so the same track is not replayed. */
+  manual?: boolean
 }
 
 const firstPlayable = (paths: readonly string[], playable: (path: string) => boolean): { path: string; rest: string[] } | null => {
@@ -185,24 +222,40 @@ const firstPlayable = (paths: readonly string[], playable: (path: string) => boo
   return null
 }
 
-export const advanceQueue = (queue: PlayQueue, playable: (path: string) => boolean): QueueStep => {
+const takeFromZone = (
+  clean: PlayQueue,
+  zone: "ahead" | "next" | "queued",
+  playable: (path: string) => boolean,
+): QueueStep | null => {
+  const pick = firstPlayable(clean[zone], playable)
+  if (!pick) return null
+  return {
+    queue: {
+      ...clean,
+      current: pick.path,
+      [zone]: pick.rest,
+      history: pushHistory(clean.history, clean.current),
+    },
+    play: pick.path,
+    ended: false,
+  }
+}
+
+export const advanceQueue = (
+  queue: PlayQueue,
+  playable: (path: string) => boolean,
+  opts?: AdvanceOpts,
+): QueueStep => {
   const clean = pruneQueue(queue, playable)
-  if (clean.repeat === "one" && clean.current && playable(clean.current)) {
+  if (!opts?.manual && clean.repeat === "one" && clean.current && playable(clean.current)) {
     return { queue: clean, play: clean.current, ended: false }
   }
-  const fromNext = firstPlayable(clean.next, playable)
-  if (fromNext) {
-    return {
-      queue: {
-        ...clean,
-        current: fromNext.path,
-        next: fromNext.rest,
-        history: pushHistory(clean.history, clean.current),
-      },
-      play: fromNext.path,
-      ended: false,
-    }
-  }
+  const fromAhead = takeFromZone(clean, "ahead", playable)
+  if (fromAhead) return fromAhead
+  const fromNext = takeFromZone(clean, "next", playable)
+  if (fromNext) return fromNext
+  const fromQueued = takeFromZone(clean, "queued", playable)
+  if (fromQueued) return fromQueued
   if (clean.repeat === "all" && clean.context.length > 0) {
     const wrapped = remainderAfter(clean.context, null, clean.shuffle, clean.seed + 1)
     const pick = firstPlayable(
@@ -214,7 +267,9 @@ export const advanceQueue = (queue: PlayQueue, playable: (path: string) => boole
         queue: {
           ...clean,
           current: pick.path,
+          ahead: [],
           next: pick.rest,
+          queued: [],
           seed: clean.shuffle ? clean.seed + 1 : clean.seed,
           history: pushHistory(clean.history, clean.current),
         },
@@ -223,11 +278,18 @@ export const advanceQueue = (queue: PlayQueue, playable: (path: string) => boole
       }
     }
   }
-  return { queue: { ...clean, next: [] }, play: null, ended: true }
+  return { queue: { ...clean, ahead: [], next: [], queued: [] }, play: null, ended: true }
 }
 
-export const retreatQueue = (queue: PlayQueue, playable: (path: string) => boolean): QueueStep => {
+export const retreatQueue = (
+  queue: PlayQueue,
+  playable: (path: string) => boolean,
+  positionSecs = 0,
+): QueueStep => {
   const clean = pruneQueue(queue, playable)
+  if (clean.current && playable(clean.current) && positionSecs > PREV_RESTART_SECS) {
+    return { queue: clean, play: clean.current, ended: false }
+  }
   for (let i = clean.history.length - 1; i >= 0; i -= 1) {
     const path = clean.history[i]!
     if (!playable(path)) continue
@@ -236,7 +298,7 @@ export const retreatQueue = (queue: PlayQueue, playable: (path: string) => boole
       queue: {
         ...clean,
         current: path,
-        next: clean.current ? [clean.current, ...clean.next] : clean.next,
+        ahead: clean.current ? [clean.current, ...clean.ahead] : clean.ahead,
         history: leftover,
       },
       play: path,
@@ -251,7 +313,7 @@ export const retreatQueue = (queue: PlayQueue, playable: (path: string) => boole
         queue: {
           ...clean,
           current: prev,
-          next: clean.current ? [clean.current, ...clean.next] : clean.next,
+          ahead: clean.current ? [clean.current, ...clean.ahead] : clean.ahead,
         },
         play: prev,
         ended: false,
@@ -262,13 +324,25 @@ export const retreatQueue = (queue: PlayQueue, playable: (path: string) => boole
 }
 
 export const jumpQueued = (queue: PlayQueue, index: number): QueueStep => {
-  const path = queue.next[index]
+  const paths = upcoming(queue)
+  const path = paths[index]
   if (!path) return { queue, play: queue.current, ended: false }
+  const leftover = paths.slice(index + 1)
+  let aheadLen = queue.ahead.length
+  let nextLen = queue.next.length
+  if (index < aheadLen) {
+    aheadLen = aheadLen - index - 1
+  } else if (index < aheadLen + nextLen) {
+    nextLen = aheadLen + nextLen - index - 1
+    aheadLen = 0
+  } else {
+    aheadLen = 0
+    nextLen = 0
+  }
   return {
     queue: {
-      ...queue,
+      ...splitUpcoming(queue, leftover, aheadLen, nextLen),
       current: path,
-      next: queue.next.slice(index + 1),
       history: pushHistory(queue.history, queue.current),
     },
     play: path,
@@ -277,21 +351,28 @@ export const jumpQueued = (queue: PlayQueue, index: number): QueueStep => {
 }
 
 export const removeQueued = (queue: PlayQueue, index: number): PlayQueue => {
-  if (index < 0 || index >= queue.next.length) return queue
-  return { ...queue, next: queue.next.filter((_, i) => i !== index) }
+  const paths = upcoming(queue)
+  if (index < 0 || index >= paths.length) return queue
+  const leftover = paths.filter((_, i) => i !== index)
+  let aheadLen = queue.ahead.length
+  let nextLen = queue.next.length
+  if (index < aheadLen) aheadLen -= 1
+  else if (index < aheadLen + nextLen) nextLen -= 1
+  return splitUpcoming(queue, leftover, aheadLen, nextLen)
 }
 
 export const moveQueued = (queue: PlayQueue, index: number, delta: number): PlayQueue => {
   const dest = index + delta
-  if (index < 0 || index >= queue.next.length || dest < 0 || dest >= queue.next.length) return queue
-  const next = [...queue.next]
+  const paths = upcoming(queue)
+  if (index < 0 || index >= paths.length || dest < 0 || dest >= paths.length) return queue
+  const next = [...paths]
   const [item] = next.splice(index, 1)
   if (item == null) return queue
   next.splice(dest, 0, item)
-  return { ...queue, next }
+  return splitUpcoming(queue, next, queue.ahead.length, queue.next.length)
 }
 
-export const clearQueued = (queue: PlayQueue): PlayQueue => ({ ...queue, next: [] })
+export const clearQueued = (queue: PlayQueue): PlayQueue => ({ ...queue, ahead: [], next: [], queued: [] })
 
 export const setShuffle = (queue: PlayQueue, shuffle: boolean): PlayQueue => {
   if (queue.shuffle === shuffle) return queue
@@ -314,7 +395,9 @@ export const retargetQueue = (queue: PlayQueue, from: string, to: string): PlayQ
   return {
     ...queue,
     current: queue.current === from ? to : queue.current,
+    ahead: replacePath(queue.ahead, from, to),
     next: replacePath(queue.next, from, to),
+    queued: replacePath(queue.queued, from, to),
     context: replacePath(queue.context, from, to),
     history: replacePath(queue.history, from, to),
   }
@@ -326,20 +409,22 @@ export const dropQueuePath = (queue: PlayQueue, path: string): PlayQueue =>
 export type EndSnap = {
   path?: string | null
   playing: boolean
+  /** Engine-reported EOF / duration reached. Survives unknown advertised duration. */
+  ended?: boolean
   positionSecs: number
   durationSecs: number
 }
 
 /** Natural end — not a user pause. Pause leaves position short of duration. */
 export const trackEnded = (prev: EndSnap, next: EndSnap): boolean => {
-  if (!next.path || next.playing) return false
+  if (!next.path) return false
+  if (next.ended && !prev.ended && prev.playing && prev.path === next.path) return true
+  if (next.playing) return false
   if (!prev.playing || prev.path !== next.path) return false
   const duration = next.durationSecs
   if (!Number.isFinite(duration) || duration <= 0) return false
   return next.positionSecs >= duration - END_EPS_SECS
 }
-
-export const upcoming = (queue: PlayQueue): string[] => queue.next
 
 export const repeatLabel = (repeat: RepeatMode): string =>
   repeat === "one" ? "Repeat one" : repeat === "all" ? "Repeat all" : "Repeat off"
