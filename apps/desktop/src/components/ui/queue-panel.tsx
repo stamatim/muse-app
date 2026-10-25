@@ -6,7 +6,7 @@ import { focusBorder } from "../../focus-style.ts"
 import { hitBox } from "../../hit.ts"
 import { scrollY } from "../../scroll.ts"
 import { GAP } from "../../layout.ts"
-import { color, measure, radius } from "../../theme.ts"
+import { color, measure, radius, stroke } from "../../theme.ts"
 import { Button } from "./button.tsx"
 import { Divider } from "./divider.tsx"
 import { IconButton } from "./icon-button.tsx"
@@ -66,7 +66,7 @@ export function QueuePanel({
           The rest of this list plays after the current track. Play Next and Add to Queue land here.
         </Txt>
       ) : (
-        <VStack gap="xs" style={{ ...scrollY, maxHeight: 240 }}>
+        <VStack gap="xs" style={{ ...scrollY, maxHeight: measure.queueMax }}>
           {upcoming.map((path, index) => {
             const track = lookup(path)
             const title = track ? trackTitle(track) : path.split("/").at(-1) || path
@@ -136,7 +136,7 @@ function QueueJumpHit({
         if (isActivateKey(event.key ?? event.keyChar ?? "")) onPlay()
       }}
     >
-      <VStack gap="none" style={{ gap: 1 }}>
+      <VStack gap="none" style={{ gap: stroke.hairline }}>
         <Txt size="body" truncate>
           {title}
         </Txt>

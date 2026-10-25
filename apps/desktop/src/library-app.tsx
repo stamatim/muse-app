@@ -24,6 +24,7 @@ import {
 import { a11y, trackRowLabel } from "./a11y.ts"
 import { actionLabel, nextActionPhase, shouldClearFeedback, type ActionPhase } from "./action-state.ts"
 import { interpretKey, seekTarget } from "./app-keys.ts"
+import { interpretMenuKey } from "./menu-nav.ts"
 import { isNavigationKey, setFocusModality, useChromeFocused, useKeyboardModality } from "./chrome-focus.ts"
 import { buildPaletteCommands } from "./command-palette.ts"
 import { Button } from "./components/ui/button.tsx"
@@ -946,8 +947,11 @@ export function MuseApp() {
           else if (toasts.length) setToasts((queue) => queue.slice(0, -1))
         } else if (paletteOpen) {
           return
-        } else if ((menu || sortOpen) && command.type !== "play-pause") {
-          // An open menu owns arrows and Enter (its own handler runs first); the list must not move under it.
+        } else if (menu || sortOpen) {
+          // Space still play/pauses. Arrows / Home / End / Enter belong to the open menu.
+          if (command.type === "play-pause" && !interpretMenuKey(event.key ?? event.keyChar ?? "")) {
+            toggleOrStart(selected?.playable ? selected.path : nowPlaying)
+          }
           return
         } else if (command.type === "play-pause") {
           toggleOrStart(selected?.playable ? selected.path : nowPlaying)
@@ -1207,17 +1211,16 @@ export function MuseApp() {
                   }
                 />
               ) : null}
+              <Divider />
               <HStack
                 gap="md"
                 style={{
                   height: measure.controlSm,
                   minHeight: measure.controlSm,
                   maxHeight: measure.controlSm,
-                  paddingLeft: GAP.md,
-                  paddingRight: GAP.lg,
+                  paddingLeft: EDGE_INSET,
+                  paddingRight: EDGE_INSET,
                   flexShrink: 0,
-                  borderWidth: stroke.hairline,
-                  borderColor: color.borderSubtle,
                 }}
               >
                 <div style={{ width: measure.thumb, flexShrink: 0 }} />
@@ -1433,6 +1436,7 @@ export function MuseApp() {
           />
         ) : null}
 
+        <Divider />
         <HStack
           gap="sm"
           role="status"
@@ -1440,10 +1444,8 @@ export function MuseApp() {
           style={{
             height: measure.status,
             minHeight: measure.status,
-            borderWidth: stroke.hairline,
-            borderColor: color.borderSubtle,
-            paddingLeft: GAP.lg,
-            paddingRight: GAP.lg,
+            paddingLeft: EDGE_INSET,
+            paddingRight: EDGE_INSET,
           }}
         >
           {/* Busy reads from the progress bar and Cancel, not a pulse: nothing here moves on its own. */}
@@ -1605,12 +1607,12 @@ function TrackRow({
           style={{
             flexGrow: 1,
             minWidth: 0,
-            height: 32,
+            height: measure.controlSm,
             overflow: "hidden",
             display: "flex",
             flexDirection: "column",
             justifyContent: "center",
-            gap: 1,
+            gap: stroke.hairline,
           }}
         >
           <HStack gap="xs" style={{ minWidth: 0 }}>

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { useState } from "react"
 
 import { isBoundedScroller, scrollY, scrollYGrow } from "../../scroll.ts"
+import { measure } from "../../theme.ts"
 import { Button } from "./button.tsx"
 import { Chip } from "./chip.tsx"
 import { IconButton } from "./icon-button.tsx"
@@ -108,8 +109,8 @@ describe("primitive handlers fire", () => {
 describe("scroll containers stay bounded", () => {
   test("shared scroll helpers used by inspector, settings, queue, and menus", () => {
     expect(isBoundedScroller(scrollYGrow)).toBe(true)
-    expect(isBoundedScroller({ ...scrollY, maxHeight: 240 })).toBe(true)
-    expect(isBoundedScroller({ ...scrollY, maxHeight: 320 })).toBe(true)
+    expect(isBoundedScroller({ ...scrollY, maxHeight: measure.queueMax })).toBe(true)
+    expect(isBoundedScroller({ ...scrollY, maxHeight: measure.menuMax })).toBe(true)
     expect(isBoundedScroller({ overflowY: "scroll" })).toBe(false)
   })
 })
@@ -122,7 +123,7 @@ describe("primitive source contracts", () => {
       const motion = src.indexOf("<Motion.div")
       const pass = src.lastIndexOf("...passthrough")
       expect(src).toContain("passthrough")
-      expect(src).toContain("hitBox")
+      expect(src.includes("hitBox") || src.includes("expandHit")).toBe(true)
       expect(click).toBeGreaterThan(-1)
       expect(motion).toBeGreaterThan(click)
       expect(pass).toBeGreaterThan(motion)

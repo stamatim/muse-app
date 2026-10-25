@@ -151,9 +151,12 @@ export const motion = {
 export const measure = {
   /** Dense toolbar chips and compact icon hits. DS `sm` / `icon-sm` = 32. */
   controlSm: 32,
-  /** Fields and `lg` buttons. DS default button is 36 (`h-9`). */
+  /** Fields, `lg` buttons, and the desktop hit floor (~40). */
   control: 40,
   button: 36,
+  /** Default / md button and chip horizontal pad (DS `px-2.5`). */
+  buttonPad: 10,
+  iconXs: 24,
   iconSm: 32,
   icon: 36,
   row: 48,
@@ -171,6 +174,7 @@ export const measure = {
   seekTime: 52,
   /** The scrub track never collapses below this; narrower chrome gives way first. */
   seekTrackMin: 120,
+  playhead: 2,
   badgeCol: 108,
   visualizer: 96,
   visMini: 56,
@@ -178,10 +182,19 @@ export const measure = {
   nowPlaying: 168,
   palette: 480,
   paletteTop: 72,
+  paletteMax: 420,
   resize: 6,
   toast: 320,
   toastOffset: 16,
   menu: 220,
+  menuMax: 320,
+  queueMax: 240,
+  /** Slim chrome: switch track, tooltip chip. */
+  slim: 18,
+  switchThumb: 14,
+  /** Segmented track inner pad (design-language: 3px). */
+  segmentPad: 3,
+  chipXs: 20,
   player: 64,
   playerWrap: 8,
   playerCover: 32,
@@ -222,6 +235,8 @@ export function wash(surface: string, tint: string, amount: number): string {
   return mixRgb(surface, tint, amount)
 }
 
+const raised = wash(color.card, color.foreground, 0.06)
+
 export const fill = {
   primaryHover: wash(color.primary, color.background, 0.2),
   secondaryHover: wash(color.secondary, color.foreground, 0.08),
@@ -235,7 +250,12 @@ export const fill = {
    * Popover / menu / toast above `--card`. `--popover` hex equals `--card`;
    * gpuix has no alpha, so a 6% foreground wash is the raised step.
    */
-  raised: wash(color.card, color.foreground, 0.06),
+  raised,
+  /**
+   * Hover on a raised overlay. `--accent` is too close to `raised` to read
+   * (secondary / muted / accent share a hex; raised is only a 6% step up).
+   */
+  raisedHover: wash(raised, color.foreground, 0.1),
   /** Idle list row. Solid so GPUI hit-tests it; matches the canvas. */
   rowIdle: color.background,
 }

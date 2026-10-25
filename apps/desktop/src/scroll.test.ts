@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { isBoundedScroller, isScrollY, paneColumn, scrollY, scrollYGrow } from "./scroll.ts"
+import { measure } from "./theme.ts"
 
 describe("scroll region contracts", () => {
   test("vertical scrollers are overflow-y only, with minHeight 0", () => {
@@ -13,7 +14,7 @@ describe("scroll region contracts", () => {
 
   test("growing panes and max-height lists both count as bounded", () => {
     expect(isBoundedScroller(scrollYGrow)).toBe(true)
-    expect(isBoundedScroller({ ...scrollY, maxHeight: 240 })).toBe(true)
+    expect(isBoundedScroller({ ...scrollY, maxHeight: measure.queueMax })).toBe(true)
     expect(isBoundedScroller({ ...scrollY, height: "100%" })).toBe(true)
     expect(isBoundedScroller({ overflowY: "scroll", minHeight: 8 })).toBe(false)
     expect(paneColumn.minHeight).toBe(0)

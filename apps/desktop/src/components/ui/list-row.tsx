@@ -6,6 +6,13 @@ import { focusBorder } from "../../focus-style.ts"
 import { hitBox } from "../../hit.ts"
 import { color, fill, measure, radius } from "../../theme.ts"
 
+/** Selected wash wins. Focus is a ring, not the hover fill. */
+export const rowPaint = (state: { selected?: boolean; focused?: boolean }) => ({
+  fill: state.selected ? fill.selection : fill.rowIdle,
+  hover: state.selected ? fill.selection : color.accent,
+  ring: Boolean(state.focused),
+})
+
 export function ListRow({
   children,
   selected,
@@ -32,7 +39,7 @@ export function ListRow({
   role?: A11yRole
   style?: StyleDesc
 }) {
-  const painted = focused ? color.secondary : selected ? fill.selection : fill.rowIdle
+  const painted = rowPaint({ selected, focused })
   return (
     <div
       {...a11y({
@@ -55,10 +62,10 @@ export function ListRow({
         alignItems: "center",
         overflow: "hidden",
         flexShrink: 0,
-        backgroundColor: painted,
+        backgroundColor: painted.fill,
         borderRadius: radius.md,
-        ...focusBorder(ring ?? Boolean(focused), "transparent", radius.md),
-        hover: { backgroundColor: selected || focused ? painted : color.accent },
+        ...focusBorder(ring ?? painted.ring, "transparent", radius.md),
+        hover: { backgroundColor: painted.hover },
         ...style,
       }}
     >

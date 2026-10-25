@@ -26,6 +26,8 @@ describe("WCAG AA contrast of the dark tokens", () => {
     expect(fill.selection).not.toBe(color.accent)
     expect(fill.selection).not.toBe(fill.rowIdle)
     expect(fill.raised).not.toBe(color.card)
+    expect(fill.raisedHover).not.toBe(fill.raised)
+    expect(fill.raisedHover).not.toBe(color.accent)
     expect(fill.rowIdle).toBe(color.background)
   })
 })

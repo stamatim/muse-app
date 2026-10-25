@@ -35,7 +35,7 @@ import { repeatLabel, trackEnded, type RepeatMode } from "./play-queue.ts"
 import { player, requestFilePeaks, cancelFilePeaks, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
 import { innerSize, overlayEnter, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "./press-paint.ts"
 import { paintedTrackBounds, ratioFromPointer } from "./scrubber.ts"
-import { color, measure, radius, stroke, type } from "./theme.ts"
+import { color, fill, measure, radius, space, stroke, type } from "./theme.ts"
 import { usePress } from "./use-press.ts"
 import { HStack, VStack } from "./components/ui/stack.tsx"
 
@@ -193,7 +193,7 @@ export function PlayerBar({
                   loaded={loaded}
                   nowMs={nowMs}
                   width={measure.visualizer}
-                  height={48}
+                  height={measure.row}
                 />
                 {filePeaks ? (
                   <FileWaveform
@@ -438,7 +438,7 @@ function VolumeScrub({
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
-        gap: 2,
+        gap: measure.playhead,
         cursor: "default",
         flexShrink: 0,
         borderRadius: radius.sm,
@@ -454,8 +454,8 @@ function VolumeScrub({
             style={{
               ...passthrough,
               flexGrow: 1,
-              height: on ? 14 : 8,
-              borderRadius: 1,
+              height: on ? type.size.bodyLg : space[2],
+              borderRadius: stroke.hairline,
               backgroundColor: on ? color.primary : color.secondary,
             }}
           />
@@ -511,7 +511,8 @@ function SpeedChip({
         justifyContent: "center",
         cursor: "default",
         ...focusBorder(chrome.ring),
-        hover: { backgroundColor: color.accent },
+        backgroundColor: off ? "transparent" : color.secondary,
+        hover: { backgroundColor: off ? color.accent : fill.secondaryHover },
       }}
     >
       <Motion.div
@@ -524,7 +525,6 @@ function SpeedChip({
           paddingLeft: GAP.md,
           paddingRight: GAP.md,
           borderRadius: radius.md,
-          backgroundColor: off ? "transparent" : color.secondary,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",

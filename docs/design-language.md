@@ -65,13 +65,14 @@ gpuix has no alpha. Web `/20` and `color-mix` fills become solid mixes in `fill.
 | --- | --- | --- |
 | Canvas | `--background` `#0b0d13` | Window, idle list rows (`fill.rowIdle`) |
 | Panel | `--card` / `--sidebar` | Sidebar, inspector cards, player pill |
-| Hover / muted band | `--accent` / `--muted` / `--secondary` `#23262d` | Hover wash, tab track, focused chrome |
-| Selected | `fill.selection` (canvas × `--sidebar-primary` 22%) | The one chromatic emphasis in the list |
+| Hover / muted band | `--accent` / `--muted` / `--secondary` `#23262d` | Hover wash, tab track. Not a selected or on-state. |
+| Selected / on | `fill.selection` (canvas × `--sidebar-primary` 22%) | List selection and IconButton `active` (shuffle / repeat / inspector) |
 | Raised overlay | `fill.raised` (card × `--foreground` 6%) | Menus, ⌘K, toasts — sit above `--card` |
+| Raised hover | `fill.raisedHover` (raised × `--foreground` 10%) | Menu / palette row hover — `--accent` is too close to `raised` to read |
 
 One primary fill per area: play / default Button / seek use `--primary`. Sidebar active icon uses `--sidebar-primary`. List selection uses the blue wash, not a second filled button.
 
-`--accent` is a **surface**. Never use it as text (`Txt tone="accent"` maps to `--primary` for that reason). The playback-speed chip that painted `--accent` on `--secondary` was invisible.
+`--accent` is a **surface**. Never use it as text (`Txt tone="accent"` maps to `--primary` for that reason). The playback-speed chip that painted `--accent` on `--secondary` was invisible. Secondary-filled speed uses `fill.secondaryHover` on hover. IconButton `active` cannot use `--secondary` for the same reason: it equals `--accent` hover.
 
 ### Contrast (declared dark tokens, WCAG 2.2)
 
@@ -96,6 +97,7 @@ Rules now:
 2. Decorative children (`Txt`, `Icon`, `CoverArt`, press-inset paint, quality chips, tooltips) set `pointerEvents: "none"`. That does **not** inherit — every painted descendant needs it.
 3. Overlays (⌘K, menus, toasts, seek-capture) set `pointerEvents: "auto"` so they steal wheel from the list behind them.
 4. Idle rows/sidebar use a **solid** canvas/sidebar fill, never `"transparent"` (transparent quads punch through a blurred window and may still steal hits).
+5. Hits aim for `measure.control` (40). `IconButton` `xs`/`sm` keep a 24/32 visual; `expandHit` positions a 40px hitbox around it. Toggle rows and menu items use a 40px outer. Visual chrome may stay smaller.
 
 ### Scrolling
 
@@ -131,7 +133,7 @@ Rules now:
 
 ## Spacing, type, measure
 
-The design-system snapshot does not ship a space or type scale (Geist lives on the web). Muse keeps the 4px `space` / `GAP` scale in [layout.md](./layout.md) and the existing px type / `measure` hits. `measure.button` is 36 to match registry `h-9`; fields stay `measure.control` 40.
+The design-system snapshot does not ship a space or type scale (Geist lives on the web). Muse keeps the 4px `space` / `GAP` scale in [layout.md](./layout.md) and the existing px type / `measure` hits. `measure.button` is 36 to match registry `h-9`; fields and the desktop hit floor stay `measure.control` 40.
 
 ## Motion
 
@@ -149,17 +151,17 @@ The design-system snapshot does not ship a space or type scale (Geist lives on t
 
 | Design system | Muse | Notes |
 | --- | --- | --- |
-| `Button` default / secondary / outline / ghost / destructive / link; sizes xs–lg + icon | `Button`, `IconButton` | Press animation kept. `tone="accent"` on IconButton aliases `primary`. Focus uses `--ring`. |
+| `Button` default / secondary / outline / ghost / destructive / link; sizes xs–lg + icon | `Button`, `IconButton` | Press animation kept. `tone="accent"` on IconButton aliases `primary`. `tone="active"` is `fill.selection` + `--primary` icon (`aria-pressed`). Focus uses `--ring`. |
 | `Input` | `TextField` / `SearchField` | `--input` edge, `--ring` focus, `fill.input` wash. |
 | `Badge` / `tags` | `Chip`, `QualityBadge` | Pill radius. Playback speed (other PR) should be a `Chip` size `sm`, ghost at 1×, secondary otherwise. |
-| `Item` | `ListRow` | Track rows. Instant hover. Focus ring. `role="option"`. |
+| `Item` | `ListRow` | Track rows. Instant hover. Selected (`fill.selection`) wins over focused; focus is a `--ring`, not the hover wash. `role="option"`. |
 | `Card` / `Section` | `Panel`, `SectionCard` | `rounded-xl` + `--card` + `--border-subtle`. |
 | `Separator` | `Divider` | `--separator`. |
 | `Tooltip` | `Tooltip` | `--foreground` fill / `--background` text. No portal, arrow, or zoom. Seek times use this. |
 | `Tabs` | `Segmented` | Muted track, 3px pad, active `fill.input`. Instant; no indicator slide. |
-| `Switch` | `Toggle` | On = `--primary`, off = `--input`. |
+| `Switch` | `Toggle` | On = `--primary`, off = `--input`. `aria-checked`. 18px visual in a 40px row. |
 | `Dialog` / `Sheet` | In-inspector `SectionCard` confirms | gpuix has no modal portal or backdrop blur. Palette is `role="dialog"` on `--popover`. |
-| `DropdownMenu` | `ActionMenu`, `SortMenu` | Popover surface, fade in, no scale-from-origin. |
+| `DropdownMenu` | `ActionMenu`, `SortMenu` | Popover surface, fade in, no scale-from-origin. Arrow / Home / End / Enter via `menu-nav.ts`; Space stays play/pause. Focus first item on open. |
 | `Slider` / scrubber | `SeekBar`, volume segments | Fill `--primary`, track `--secondary`, playhead `--foreground`. |
 | `Toast` | `Toaster` | Popover card; error uses `--destructive` border. |
 | `Skeleton` | `Skeleton` | `--muted`. |
@@ -168,7 +170,7 @@ The design-system snapshot does not ship a space or type scale (Geist lives on t
 
 ## AccessKit
 
-Primitives spread `role` / `aria-label` from `a11y.ts` (button, slider, switch, tablist/tab, menu/menuitem, listbox/option, dialog, status, separator, tooltip, progressbar, searchbox/textbox). gpuix 0.8 exposes these to AccessKit. Keep `testId`, `tabIndex`, and the visible `--ring` focus hairline. Do not drop those when restyling.
+Primitives spread `role` / `aria-label` from `a11y.ts` (button, slider, switch, tablist/tab, menu/menuitem, listbox/option, dialog, status, separator, tooltip, progressbar, searchbox/textbox). Switches use `aria-checked`; toggle buttons use `aria-pressed`; list options keep `aria-selected`. gpuix 0.8 exposes these to AccessKit. Keep `testId`, `tabIndex`, and the visible `--ring` focus hairline. Do not drop those when restyling.
 
 ## Gaps (gpuix cannot match the web registry)
 

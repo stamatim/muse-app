@@ -1,6 +1,14 @@
 /** GPUI hit-testing. Clicks do not bubble; only filled or positioned nodes get a hitbox. */
 
+import { measure } from "./theme.ts"
+
 export const passthrough = { pointerEvents: "none" as const }
+
+/** Enlarge a visual control to the desktop hit floor without taking extra layout space. */
+export const expandHit = (visual: number, min = measure.control) => {
+  const hit = Math.max(visual, min)
+  return { visual, hit, inset: (visual - hit) / 2 }
+}
 
 /** Overlays must steal both clicks and wheel from whatever is painted behind. */
 export const capturePointer = { pointerEvents: "auto" as const }

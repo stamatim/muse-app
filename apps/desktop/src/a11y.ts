@@ -32,6 +32,8 @@ export type A11yProps = {
   "aria-description"?: string
   "aria-expanded"?: boolean
   "aria-selected"?: boolean
+  "aria-checked"?: boolean
+  "aria-pressed"?: boolean
   "aria-valuetext"?: string
   "aria-level"?: number
 }

@@ -55,10 +55,10 @@ const variants: Record<
 }
 
 const sizes: Record<ChipSize, { height: number; paddingX: number; fontSize: number }> = {
-  xs: { height: 20, paddingX: GAP.sm, fontSize: type.size.micro },
+  xs: { height: measure.chipXs, paddingX: GAP.sm, fontSize: type.size.micro },
   sm: { height: measure.controlSm, paddingX: GAP.md, fontSize: type.size.caption },
-  default: { height: measure.button, paddingX: 10, fontSize: type.size.body },
-  lg: { height: measure.control, paddingX: 10, fontSize: type.size.body },
+  default: { height: measure.button, paddingX: measure.buttonPad, fontSize: type.size.body },
+  lg: { height: measure.control, paddingX: measure.buttonPad, fontSize: type.size.body },
 }
 
 export function Chip({
