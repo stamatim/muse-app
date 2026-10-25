@@ -137,7 +137,16 @@ import {
 import { clampSpeed } from "./playback-speed.ts"
 import { PlayerBar } from "./player-bar.tsx"
 import { PLAYER_MIN } from "./player-chrome.ts"
-import { clampVolume, player, retargetPlayback, seekIfLoaded, stopIfPlaying, togglePlayback, tryPlayPath } from "./player-runtime.ts"
+import {
+  applyQueueStep,
+  clampVolume,
+  pendingPath,
+  player,
+  retargetPlayback,
+  seekIfLoaded,
+  stopIfPlaying,
+  togglePlayback,
+} from "./player-runtime.ts"
 import { formatProgress, inboxRefreshNote, INBOX_REFRESH_MS, nextStatusAfterRefresh } from "./job-status.ts"
 import {
   loadPlayQueue,
@@ -218,6 +227,8 @@ export function MuseApp() {
   const [nowPlaying, setNowPlaying] = useState<string | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [queue, setQueue] = useState<PlayQueue>(() => emptyQueue())
+  const queueRef = useRef(queue)
+  queueRef.current = queue
   const [queueReady, setQueueReady] = useState(false)
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const [sidebarWidth, setSidebarWidth] = useState<number>(measure.sidebar)
@@ -539,34 +550,22 @@ export function MuseApp() {
 
   const playableList = () => tracks.filter((track) => track.playable).map((track) => track.path)
 
+  const commitQueue = (next: PlayQueue) => {
+    queueRef.current = next
+    setQueue(next)
+  }
+
   const applyStep = (step: QueueStep) => {
-    let current = step
-    for (let i = 0; i < 24; i += 1) {
-      if (!current.play) {
-        setQueue(current.queue)
-        return
-      }
-      if (tryPlayPath(current.play)) {
-        setQueue(current.queue)
-        return
-      }
-      const failed = current.play
-      current = advanceQueue(
-        dropQueuePath(current.queue, failed),
-        (path) => path !== failed && isPlayable(path),
-      )
-    }
-    setQueue(current.queue)
+    void applyQueueStep(step, isPlayable, commitQueue)
   }
 
   const startFromList = (path: string) => {
-    const next = playFromList(queue, path, playableList())
-    if (tryPlayPath(path)) setQueue(next)
-    else applyStep(advanceQueue(dropQueuePath(next, path), isPlayable))
+    applyStep({ queue: playFromList(queueRef.current, path, playableList()), play: path, ended: false })
   }
 
   const toggleOrStart = (path?: string | null) => {
-    if (path && player.snapshot().path !== path) startFromList(path)
+    const current = pendingPath() ?? player.snapshot().path
+    if (path && current !== path) startFromList(path)
     else togglePlayback(path)
   }
 
@@ -748,7 +747,7 @@ export function MuseApp() {
         }
       }
       if (lostCurrent) applyStep(advanceQueue(nextQueue, isPlayable))
-      else setQueue(nextQueue)
+      else commitQueue(nextQueue)
       applySelection(emptySelection())
       const title = summarizeBulk("Moved to Trash", ok, fail)
       notify({
@@ -773,9 +772,10 @@ export function MuseApp() {
     }
     if (id === "play-next") {
       const paths = tracks.filter((track) => track.playable).map((track) => track.path)
-      const next = queuePlayNext(queue, paths)
-      setQueue(next)
-      if (!queue.current && next.current) applyStep({ queue: next, play: next.current, ended: false })
+      const current = queueRef.current
+      const next = queuePlayNext(current, paths)
+      if (!current.current && next.current) applyStep({ queue: next, play: next.current, ended: false })
+      else commitQueue(next)
       return
     }
     if (id === "add-queue") {
@@ -940,11 +940,11 @@ export function MuseApp() {
       return
     }
     if (id === "queue-next") {
-      applyStep(advanceQueue(queue, isPlayable, { manual: true }))
+      applyStep(advanceQueue(queueRef.current, isPlayable, { manual: true }))
       return
     }
     if (id === "queue-prev") {
-      applyStep(retreatQueue(queue, isPlayable, player.snapshot().positionSecs))
+      applyStep(retreatQueue(queueRef.current, isPlayable, player.snapshot().positionSecs))
       return
     }
     if (id === "queue-shuffle") {
@@ -1025,9 +1025,9 @@ export function MuseApp() {
         } else if (command.type === "play-selected") {
           if (selected?.playable) toggleOrStart(selected.path)
         } else if (command.type === "queue-prev") {
-          applyStep(retreatQueue(queue, isPlayable, player.snapshot().positionSecs))
+          applyStep(retreatQueue(queueRef.current, isPlayable, player.snapshot().positionSecs))
         } else if (command.type === "queue-next") {
-          applyStep(advanceQueue(queue, isPlayable, { manual: true }))
+          applyStep(advanceQueue(queueRef.current, isPlayable, { manual: true }))
         } else if (command.type === "toggle-mute") {
           toggleMute()
         } else if (command.type === "seek") {
@@ -1478,24 +1478,24 @@ export function MuseApp() {
               selected?.playable
                 ? () => toggleOrStart(selected.path)
                 : queue.current
-                  ? () => applyStep({ queue, play: queue.current, ended: false })
+                  ? () => applyStep({ queue: queueRef.current, play: queueRef.current.current, ended: false })
                   : upcoming(queue).length
-                    ? () => applyStep(advanceQueue(queue, isPlayable))
+                    ? () => applyStep(advanceQueue(queueRef.current, isPlayable))
                     : undefined
             }
-            onPrev={() => applyStep(retreatQueue(queue, isPlayable, player.snapshot().positionSecs))}
-            onNext={() => applyStep(advanceQueue(queue, isPlayable, { manual: true }))}
+            onPrev={() => applyStep(retreatQueue(queueRef.current, isPlayable, player.snapshot().positionSecs))}
+            onNext={() => applyStep(advanceQueue(queueRef.current, isPlayable, { manual: true }))}
             onShuffle={() => setQueue(setShuffle(queue, !queue.shuffle))}
             onRepeat={() => setQueue(cycleRepeat(queue))}
             onQueueMove={(index, delta) => setQueue(moveQueued(queue, index, delta))}
             onQueueRemove={(index) => setQueue(removeQueued(queue, index))}
             onQueueClear={() => setQueue(clearQueued(queue))}
-            onQueueJump={(index) => applyStep(jumpQueued(queue, index))}
+            onQueueJump={(index) => applyStep(jumpQueued(queueRef.current, index))}
             onPlayingPath={(path, playing) => {
               setNowPlaying(path)
               setIsPlaying(playing)
             }}
-            onTrackEnded={() => applyStep(advanceQueue(queue, isPlayable))}
+            onTrackEnded={() => applyStep(advanceQueue(queueRef.current, isPlayable))}
             onScrubDrag={(move, finish) => {
               scrubMove.current = move
               scrubEnd.current = finish

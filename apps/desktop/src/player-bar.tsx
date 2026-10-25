@@ -32,7 +32,7 @@ import {
   PLAYER_WRAP,
 } from "./player-chrome.ts"
 import { repeatLabel, trackEnded, type RepeatMode } from "./play-queue.ts"
-import { player, requestFilePeaks, cancelFilePeaks, takeSnapshot, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
+import { player, requestFilePeaks, cancelFilePeaks, takeSnapshot, togglePlayback, type PlayerSnapshot } from "./player-runtime.ts"
 import { trackAt, tracksByPath } from "./track-index.ts"
 import { innerSize, overlayEnter, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "./press-paint.ts"
 import { paintedTrackBounds, ratioFromPointer } from "./scrubber.ts"
@@ -42,8 +42,10 @@ import { HStack, VStack } from "./components/ui/stack.tsx"
 
 const VOL_STEPS = 10
 
-const discretePlayerChanged = (prev: JsPlayerSnapshot, next: JsPlayerSnapshot): boolean =>
+const discretePlayerChanged = (prev: PlayerSnapshot, next: PlayerSnapshot): boolean =>
   prev.path !== next.path ||
+  prev.pendingPath !== next.pendingPath ||
+  prev.loading !== next.loading ||
   prev.playing !== next.playing ||
   prev.ended !== next.ended ||
   prev.durationSecs !== next.durationSecs ||
@@ -117,30 +119,32 @@ export function PlayerBar({
   onMute?: () => void
   onVolumeChange?: (volume: number) => void
 }) {
-  const [snap, setSnap] = useState<JsPlayerSnapshot>(() => takeSnapshot())
+  const [snap, setSnap] = useState<PlayerSnapshot>(() => takeSnapshot())
   const onPlayingPathRef = useRef(onPlayingPath)
   const onTrackEndedRef = useRef(onTrackEnded)
   const prevSnap = useRef(snap)
   onPlayingPathRef.current = onPlayingPath
   onTrackEndedRef.current = onTrackEnded
 
-  const onClock = useCallback((next: JsPlayerSnapshot) => {
+  const onClock = useCallback((next: PlayerSnapshot) => {
     if (trackEnded(prevSnap.current, next) && next.path) onTrackEndedRef.current?.(next.path)
-    if (next.path) requestFilePeaks(next.path)
-    else if (prevSnap.current.path) cancelFilePeaks()
+    const peaksPath = next.pendingPath ?? next.path
+    if (peaksPath) requestFilePeaks(peaksPath)
+    else if (prevSnap.current.path || prevSnap.current.pendingPath) cancelFilePeaks()
     if (discretePlayerChanged(prevSnap.current, next)) setSnap(next)
     prevSnap.current = next
-    onPlayingPathRef.current?.(next.path ?? null, next.playing)
+    onPlayingPathRef.current?.(next.pendingPath ?? next.path ?? null, next.playing)
   }, [])
 
   const byPath = useMemo(() => tracksByPath(tracks), [tracks])
-  const track = trackAt(byPath, snap.path)
-  const title = track ? trackTitle(track) : snap.path?.split("/").at(-1) || "Nothing playing"
-  const artist = track ? trackArtistLine(track) || "Unknown artist" : snap.path ? "Unknown artist" : "Nothing playing"
+  const displayPath = snap.pendingPath ?? snap.path
+  const track = trackAt(byPath, displayPath)
+  const title = track ? trackTitle(track) : displayPath?.split("/").at(-1) || "Nothing playing"
+  const artist = track ? trackArtistLine(track) || "Unknown artist" : displayPath ? "Unknown artist" : "Nothing playing"
   const duration = snap.durationSecs || track?.durationSecs || 0
-  const loaded = Boolean(snap.path)
+  const loaded = Boolean(displayPath)
   const silent = snap.outputHost === "silent"
-  const filePeaks = peaksForPath(snap.path, snap.filePeaksPath, snap.filePeaks)
+  const filePeaks = peaksForPath(displayPath, snap.filePeaksPath, snap.filePeaks)
   const expandEnter = overlayEnter(prefersReducedMotion())
   const tempo = clampSpeed(speed ?? snap.speed ?? DEFAULT_SPEED)
   const hasQueue = loaded || (upcoming?.length ?? 0) > 0
@@ -198,7 +202,13 @@ export function PlayerBar({
                   {artist}
                   {silent ? " · silent output" : ""}
                 </Txt>
-                <LiveNowPlayingMotion playing={snap.playing} loaded={loaded} duration={duration} peaks={filePeaks} />
+                <LiveNowPlayingMotion
+                  playing={snap.playing}
+                  loaded={loaded}
+                  buffering={snap.loading}
+                  duration={duration}
+                  peaks={filePeaks}
+                />
                 {onReveal ? (
                   <div style={{ alignSelf: "flex-start" }}>
                     <Button size="sm" variant="outline" onClick={onReveal}>
@@ -295,7 +305,7 @@ export function PlayerBar({
           </HStack>
           <PlayerSeek
             duration={duration}
-            disabled={!snap.path || duration <= 0}
+            disabled={!snap.path || duration <= 0 || snap.loading}
             peaks={filePeaks}
             visualizer={Boolean(expanded)}
             onScrubDrag={onScrubDrag}
@@ -357,7 +367,7 @@ function PlayerSeek({
   peaks?: number[] | null
   visualizer?: boolean
   onScrubDrag?: (handler: ((x: number) => void) | null, finish: (() => void) | null) => void
-  onClock: (snap: JsPlayerSnapshot) => void
+  onClock: (snap: PlayerSnapshot) => void
 }) {
   const [positionSecs, setPositionSecs] = useState(() => takeSnapshot().positionSecs)
   const onClockRef = useRef(onClock)
@@ -398,11 +408,13 @@ function PlayerSeek({
 function LiveNowPlayingMotion({
   playing,
   loaded,
+  buffering,
   duration,
   peaks,
 }: {
   playing: boolean
   loaded: boolean
+  buffering?: boolean
   duration: number
   peaks?: number[] | null
 }) {
@@ -432,6 +444,7 @@ function LiveNowPlayingMotion({
         spectrum={spectrum}
         playing={playing}
         loaded={loaded}
+        buffering={buffering}
         nowMs={nowMs}
         width={measure.visualizer}
         height={measure.row}

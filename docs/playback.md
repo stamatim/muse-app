@@ -25,7 +25,7 @@ Unknown or overestimated duration therefore still stops. On EOF the discovered l
 
 ## Load
 
-`NativePlayer.load` is a synchronous native call with a 30s timeout and will stall the UI. Prefer `loadAsync` / `playPathAsync` / `tryPlayPathAsync` in `player-runtime.ts`. The sync `load` / `playPath` / `tryPlayPath` shims stay for current callers.
+`NativePlayer.load` is a synchronous native call with a 30s timeout and will stall the UI. The desktop UI loads through `loadAsync` / `playPathAsync` / `tryPlayPathAsync` in `player-runtime.ts`. Concurrent loads are generation-gated so only the latest request may start playback or overwrite now-playing. A pending path is exposed on `takeSnapshot()` as `loading` / `pendingPath` so the title can switch immediately.
 
 ## Snapshot / visualizer
 
