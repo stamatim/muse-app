@@ -32,7 +32,7 @@ import {
   PLAYER_WRAP,
 } from "./player-chrome.ts"
 import { repeatLabel, trackEnded, type RepeatMode } from "./play-queue.ts"
-import { player, requestFilePeaks, cancelFilePeaks, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
+import { player, requestFilePeaks, cancelFilePeaks, takeSnapshot, togglePlayback, type JsPlayerSnapshot } from "./player-runtime.ts"
 import { innerSize, overlayEnter, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "./press-paint.ts"
 import { paintedTrackBounds, ratioFromPointer } from "./scrubber.ts"
 import { color, measure, radius, stroke, type } from "./theme.ts"
@@ -66,6 +66,9 @@ export function PlayerBar({
   onScrubDrag,
   speed,
   onSpeedChange,
+  muted,
+  onMute,
+  onVolumeChange,
   onStart,
   cardMaxHeight,
 }: {
@@ -97,18 +100,23 @@ export function PlayerBar({
   onScrubDrag?: (handler: ((x: number) => void) | null, finish: (() => void) | null) => void
   speed?: number
   onSpeedChange?: (speed: number) => void
+  muted?: boolean
+  onMute?: () => void
+  onVolumeChange?: (volume: number) => void
 }) {
-  const [snap, setSnap] = useState<JsPlayerSnapshot>(() => player.snapshot())
+  const [snap, setSnap] = useState<JsPlayerSnapshot>(() => takeSnapshot())
   const [nowMs, setNowMs] = useState(() => Date.now())
   const onPlayingPathRef = useRef(onPlayingPath)
   const onTrackEndedRef = useRef(onTrackEnded)
+  const visualizerRef = useRef(Boolean(expanded))
   const prevSnap = useRef(snap)
   onPlayingPathRef.current = onPlayingPath
   onTrackEndedRef.current = onTrackEnded
+  visualizerRef.current = Boolean(expanded)
 
   useEffect(() => {
     const id = setInterval(() => {
-      const next = player.snapshot()
+      const next = takeSnapshot({ visualizer: visualizerRef.current })
       if (trackEnded(prevSnap.current, next) && next.path) onTrackEndedRef.current?.(next.path)
       if (next.path) requestFilePeaks(next.path)
       else if (prevSnap.current.path) cancelFilePeaks()
@@ -303,14 +311,35 @@ export function PlayerBar({
             positionSecs={snap.positionSecs}
             disabled={!snap.path || duration <= 0}
             peaks={filePeaks}
-            onSeek={(ratio) => duration > 0 && player.seek(ratio * duration)}
+            onSeek={(ratio) => {
+              if (!snap.path || duration <= 0) return
+              try {
+                player.seek(ratio * duration)
+              } catch {
+                // Nothing loaded, or the engine rejected the seek.
+              }
+            }}
             onScrubDrag={onScrubDrag}
           />
         </VStack>
 
         <HStack gap="sm" justify="end" style={{ width: PLAYER_SIDE_RIGHT, flexShrink: 0 }}>
-          <Icon name="volume" color={color.mutedForeground} size={PLAYER_VOLUME_ICON} />
-          <VolumeScrub value={snap.volume} onSeek={(ratio) => player.setVolume(ratio)} onScrubDrag={onScrubDrag} />
+          <div
+            {...a11y({ role: "button", "aria-label": muted ? "Unmute" : "Mute" })}
+            testId="volume-mute"
+            onClick={onMute}
+            style={{ opacity: muted ? 0.45 : 1 }}
+          >
+            <Icon name="volume" color={color.mutedForeground} size={PLAYER_VOLUME_ICON} />
+          </div>
+          <VolumeScrub
+            value={muted ? 0 : snap.volume}
+            onSeek={(ratio) => {
+              player.setVolume(ratio)
+              onVolumeChange?.(ratio)
+            }}
+            onScrubDrag={onScrubDrag}
+          />
           <SpeedChip
             speed={tempo}
             onChange={(next) => {

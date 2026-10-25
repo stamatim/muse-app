@@ -54,10 +54,16 @@ describe("incremental vault open", () => {
     expect(opened.cache.forView("inbox")).toHaveLength(2)
 
     resetFakeIdentity()
-    const again = await run(syncIndex(opened.settings, opened.cache))
+    const ticks: number[] = []
+    const again = await run(
+      syncIndex(opened.settings, opened.cache, {
+        onProgress: (progress) => ticks.push(progress.done),
+      }),
+    )
     expect(again.mode).toBe("incremental")
     expect(again.probed).toBe(0)
     expect(again.unchanged).toBe(2)
+    expect(ticks.at(-1)).toBe(2)
     expect(again.added).toBe(0)
     expect(again.updated).toBe(0)
     expect(again.removed).toBe(0)

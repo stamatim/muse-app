@@ -2,6 +2,23 @@ import { NativePlayer, type JsPlayerSnapshot } from "@muse/player"
 
 export const player = new NativePlayer()
 
+export const DEFAULT_VOLUME = 1
+
+export const clampVolume = (value: number | null | undefined): number => {
+  if (value == null || !Number.isFinite(value)) return DEFAULT_VOLUME
+  return Math.min(1, Math.max(0, value))
+}
+
+export const seekIfLoaded = (seconds: number): boolean => {
+  if (!takeSnapshot().path) return false
+  try {
+    player.seek(seconds)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Sync load+play. Blocks the UI thread for up to 30s. Prefer `playPathAsync`. */
 export const playPath = (path: string) => {
   player.load(path)
@@ -46,7 +63,7 @@ export const cancelFilePeaks = () => {
 }
 
 export const togglePlayback = (path?: string | null) => {
-  const snap = player.snapshot()
+  const snap = takeSnapshot()
   if (path && snap.path !== path) {
     playPath(path)
     return
@@ -57,7 +74,7 @@ export const togglePlayback = (path?: string | null) => {
 }
 
 export const retargetPlayback = (from: string, to: string) => {
-  const snap = player.snapshot()
+  const snap = takeSnapshot()
   if (snap.path !== from) return
   const wasPlaying = snap.playing
   player.load(to)
@@ -65,7 +82,7 @@ export const retargetPlayback = (from: string, to: string) => {
 }
 
 export const stopIfPlaying = (path: string) => {
-  if (player.snapshot().path === path) player.stop()
+  if (takeSnapshot().path === path) player.stop()
 }
 
 /** Transport snapshot. Request `visualizer` only when the spectrum is visible. */

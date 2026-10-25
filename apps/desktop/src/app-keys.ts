@@ -20,6 +20,7 @@ export type AppKey =
   | { type: "command-palette" }
   | { type: "queue-prev" }
   | { type: "queue-next" }
+  | { type: "toggle-mute" }
 
 const normalizeKey = (key: string): string => key.toLowerCase()
 
@@ -41,6 +42,7 @@ export const interpretKey = (
   if (k === "escape") return { type: "dismiss" }
   if (typing) return null
   if (chrome) return null
+  if (k === "m") return { type: "toggle-mute" }
   if (k === "space" || k === " ") return { type: "play-pause" }
   if (k === "enter") return { type: "play-selected" }
   if (k === "left") return { type: "seek", delta: -SEEK_STEP_SECS }
