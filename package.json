@@ -10,11 +10,18 @@
     "test": "bun run native:build && cargo test --workspace && bun test",
     "test:js": "bun test",
     "typecheck": "bun run --filter @muse/domain typecheck && bun run --filter muse-desktop typecheck",
+    "lint": "oxlint .",
+    "format": "oxfmt apps/desktop/src/library apps/desktop/src/library-app.tsx apps/desktop/src/library-app.test.tsx apps/desktop/src/menu-nav.test.ts apps/desktop/src/components/ui/segmented.tsx apps/desktop/src/components/ui/primitives.interact.test.tsx apps/desktop/src/contrast.test.ts packages/domain/src/filename.ts",
+    "format:check": "oxfmt --check apps/desktop/src/library apps/desktop/src/library-app.tsx apps/desktop/src/library-app.test.tsx apps/desktop/src/menu-nav.test.ts apps/desktop/src/components/ui/segmented.tsx apps/desktop/src/components/ui/primitives.interact.test.tsx apps/desktop/src/contrast.test.ts packages/domain/src/filename.ts",
     "ds:sync-tokens": "bun scripts/sync-ds-tokens.ts",
     "ds:refresh-snapshot": "bun scripts/refresh-ds-snapshot.ts",
     "package:macos": "bun scripts/package-macos.ts"
   },
   "engines": {
     "bun": ">=1.2.0"
+  },
+  "devDependencies": {
+    "oxfmt": "^0.74.0",
+    "oxlint": "^1.89.0"
   }
 }

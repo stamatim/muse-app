@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { AA_TEXT, AA_UI, contrastRatio, passesAaText, passesAaUi } from "./contrast.ts"
+import { AA_TEXT, AA_UI, contrastRatio, passesAaText } from "./contrast.ts"
 import { color, fill } from "./theme.ts"
 
 describe("WCAG AA contrast of the dark tokens", () => {

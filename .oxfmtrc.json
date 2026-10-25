@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 120,
+  "tabWidth": 2,
+  "semi": false,
+  "singleQuote": false,
+  "trailingComma": "all",
+  "sortPackageJson": false,
+  "ignorePatterns": [
+    "dist/**",
+    "target/**",
+    "node_modules/**",
+    "**/*.generated.ts",
+    "design/ds-snapshot/**",
+    "bun.lock",
+    "**/*.md",
+    "**/*.toml",
+    "**/package.json",
+    "**/*.json"
+  ]
+}

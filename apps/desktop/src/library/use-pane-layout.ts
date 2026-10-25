@@ -1,13 +1,7 @@
 import { useRef, useState } from "react"
 import type { AppSettings } from "@muse/domain"
 
-import {
-  applyResize,
-  INSPECTOR_MAX,
-  INSPECTOR_MIN,
-  SIDEBAR_MAX,
-  SIDEBAR_MIN,
-} from "../pane-resize.ts"
+import { applyResize, INSPECTOR_MAX, INSPECTOR_MIN, SIDEBAR_MIN } from "../pane-resize.ts"
 import { measure } from "../theme.ts"
 
 export function usePaneLayout(args: {

@@ -65,8 +65,8 @@ export function Segmented<T extends string>({
               if (isActivateKey(key)) onChange(option.id)
               if (key === "left") move(option.id, -1)
               if (key === "right") move(option.id, 1)
-              if (key === "home") options[0] && onChange(options[0].id)
-              if (key === "end") options.at(-1) && onChange(options.at(-1)!.id)
+              if (key === "home" && options[0]) onChange(options[0].id)
+              if (key === "end" && options.at(-1)) onChange(options.at(-1).id)
             }}
             onClick={() => onChange(option.id)}
             style={{
