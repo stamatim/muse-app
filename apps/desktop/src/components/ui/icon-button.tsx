@@ -2,10 +2,10 @@ import { motion as Motion } from "@gpuix/react"
 import { a11y, isActivateKey } from "../../a11y.ts"
 import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
-import { hitBox, passthrough } from "../../hit.ts"
+import { capturePointer, expandHit, passthrough } from "../../hit.ts"
 import type { IconName } from "../../icons.ts"
 import { innerSize, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "../../press-paint.ts"
-import { color, measure, radius } from "../../theme.ts"
+import { color, fill, measure, radius, space, type } from "../../theme.ts"
 import { usePress } from "../../use-press.ts"
 import { Icon } from "./icon.tsx"
 
@@ -13,10 +13,26 @@ export type IconButtonSize = "xs" | "sm" | "md" | "lg"
 export type IconButtonTone = "ghost" | "primary" | "accent" | "muted" | "active"
 
 const boxes: Record<IconButtonSize, { box: number; icon: number; radius: number }> = {
-  xs: { box: 24, icon: 12, radius: Math.min(radius.md, 8) },
-  sm: { box: measure.iconSm, icon: 14, radius: Math.min(radius.md, 10) },
-  md: { box: measure.icon, icon: 16, radius: radius.md },
-  lg: { box: measure.play, icon: 16, radius: radius.md },
+  xs: { box: measure.iconXs, icon: type.size.caption, radius: radius.md },
+  sm: { box: measure.iconSm, icon: type.size.bodyLg, radius: radius.md },
+  md: { box: measure.icon, icon: space[4], radius: radius.md },
+  lg: { box: measure.play, icon: space[4], radius: radius.md },
+}
+
+/** On-state uses the chromatic selection wash + primary icon, not secondary (same hex as hover). */
+export const iconButtonPaint = (tone: IconButtonTone) => {
+  const filled = tone === "primary" || tone === "accent"
+  return {
+    fill: filled
+      ? color.primary
+      : tone === "muted"
+        ? color.muted
+        : tone === "active"
+          ? fill.selection
+          : "transparent",
+    icon: filled ? color.primaryForeground : tone === "active" ? color.primary : color.mutedForeground,
+    hover: filled ? color.primary : color.accent,
+  }
 }
 
 export function IconButton({
@@ -41,15 +57,8 @@ export function IconButton({
   selected?: boolean
 }) {
   const box = boxes[size]
-  const filled = tone === "primary" || tone === "accent"
-  const fill = filled
-    ? color.primary
-    : tone === "muted"
-      ? color.muted
-      : tone === "active"
-        ? color.secondary
-        : "transparent"
-  const iconColor = filled ? color.primaryForeground : tone === "active" ? color.foreground : color.mutedForeground
+  const look = iconButtonPaint(tone)
+  const hit = expandHit(box.box)
   const chrome = useChromeFocus()
   const press = usePress(disabled)
   const reduced = prefersReducedMotion()
@@ -57,60 +66,83 @@ export function IconButton({
   const painted = innerSize(box.box, inset)
   return (
     <div
-      {...a11y({
-        role: "button",
-        "aria-label": label,
-        "aria-expanded": expanded,
-        "aria-selected": selected,
-      })}
-      testId={label}
-      tabIndex={disabled ? undefined : 0}
-      onFocus={chrome.onFocus}
-      onBlur={chrome.onBlur}
-      onKeyDown={(event) => {
-        if (disabled) return
-        press.onKeyDown(event)
-        if (isActivateKey(event.key ?? event.keyChar ?? "")) onClick?.()
-      }}
-      onKeyUp={press.onKeyUp}
-      onMouseDown={disabled ? undefined : press.onMouseDown}
-      onMouseUp={press.onMouseUp}
-      onMouseLeave={press.onMouseLeave}
-      onClick={disabled ? undefined : onClick}
       style={{
-        ...hitBox,
         width: box.box,
         height: box.box,
         minWidth: box.box,
         minHeight: box.box,
         flexShrink: 0,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        cursor: "default",
-        ...focusBorder(chrome.ring, "transparent", box.radius),
-        hover: disabled ? undefined : { backgroundColor: filled ? color.primary : color.accent },
+        position: "relative",
+        pointerEvents: "none",
       }}
     >
-      <Motion.div
-        initial={false}
-        animate={{
-          width: painted,
-          height: painted,
-          opacity: pressOpacity(press.pressed, Boolean(disabled)),
+      <div
+        {...a11y({
+          role: "button",
+          "aria-label": label,
+          "aria-expanded": expanded,
+          "aria-pressed": selected,
+        })}
+        testId={label}
+        tabIndex={disabled ? undefined : 0}
+        onFocus={chrome.onFocus}
+        onBlur={chrome.onBlur}
+        onKeyDown={(event) => {
+          if (disabled) return
+          press.onKeyDown(event)
+          if (isActivateKey(event.key ?? event.keyChar ?? "")) onClick?.()
         }}
-        transition={pressTransition(reduced)}
+        onKeyUp={press.onKeyUp}
+        onMouseDown={disabled ? undefined : press.onMouseDown}
+        onMouseUp={press.onMouseUp}
+        onMouseLeave={press.onMouseLeave}
+        onClick={disabled ? undefined : onClick}
         style={{
-          ...passthrough,
-          borderRadius: box.radius,
-          backgroundColor: fill,
+          ...capturePointer,
+          position: "absolute",
+          left: hit.inset,
+          top: hit.inset,
+          width: hit.hit,
+          height: hit.hit,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
+          cursor: "default",
+          hover: disabled ? undefined : { backgroundColor: look.hover },
         }}
       >
-        <Icon name={name} color={iconColor} size={box.icon} />
-      </Motion.div>
+        <div
+          style={{
+            ...passthrough,
+            width: box.box,
+            height: box.box,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            ...focusBorder(chrome.ring, "transparent", box.radius),
+          }}
+        >
+          <Motion.div
+            initial={false}
+            animate={{
+              width: painted,
+              height: painted,
+              opacity: pressOpacity(press.pressed, Boolean(disabled)),
+            }}
+            transition={pressTransition(reduced)}
+            style={{
+              ...passthrough,
+              borderRadius: box.radius,
+              backgroundColor: look.fill,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Icon name={name} color={look.icon} size={box.icon} />
+          </Motion.div>
+        </div>
+      </div>
     </div>
   )
 }

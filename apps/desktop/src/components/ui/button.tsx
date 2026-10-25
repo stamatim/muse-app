@@ -62,11 +62,11 @@ const variants: Record<
 }
 
 const sizes: Record<Size, { height: number; paddingX: number; fontSize: number; radius: number }> = {
-  xs: { height: 24, paddingX: GAP.sm, fontSize: type.size.caption, radius: Math.min(radius.md, 8) },
-  sm: { height: measure.controlSm, paddingX: 10, fontSize: type.size.caption, radius: Math.min(radius.md, 10) },
-  default: { height: measure.button, paddingX: 10, fontSize: type.size.body, radius: radius.md },
-  md: { height: measure.button, paddingX: 10, fontSize: type.size.body, radius: radius.md },
-  lg: { height: measure.control, paddingX: 10, fontSize: type.size.bodyLg, radius: radius.md },
+  xs: { height: measure.iconXs, paddingX: GAP.sm, fontSize: type.size.caption, radius: radius.md },
+  sm: { height: measure.controlSm, paddingX: measure.buttonPad, fontSize: type.size.caption, radius: radius.md },
+  default: { height: measure.button, paddingX: measure.buttonPad, fontSize: type.size.body, radius: radius.md },
+  md: { height: measure.button, paddingX: measure.buttonPad, fontSize: type.size.body, radius: radius.md },
+  lg: { height: measure.control, paddingX: measure.buttonPad, fontSize: type.size.bodyLg, radius: radius.md },
 }
 
 export function Button({

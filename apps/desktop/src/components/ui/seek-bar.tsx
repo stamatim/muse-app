@@ -23,7 +23,7 @@ import { elapsedLabel, PLAYER_SEEK_HIT, PLAYER_SEEK_TRACK, remainingLabel } from
 import { stackStyle } from "../../layout.ts"
 import { color, measure, radius, type } from "../../theme.ts"
 
-const TOOLTIP_WIDTH = 52
+const TOOLTIP_WIDTH = measure.seekTime
 
 export function SeekBar({
   progress,
@@ -265,7 +265,7 @@ export function SeekBar({
             <div
               testId="seek-playhead"
               style={{
-                width: 2,
+                width: measure.playhead,
                 height: PLAYER_SEEK_TRACK,
                 flexShrink: 0,
                 backgroundColor: color.foreground,

@@ -162,8 +162,12 @@ export const resolveCoverFile = async (audioPath: string): Promise<string | null
 
 type Listener = () => void
 
+type FrameHost = typeof globalThis & {
+  requestAnimationFrame?: (callback: () => void) => number
+}
+
 const scheduleFrame = (fn: () => void): void => {
-  const raf = globalThis.requestAnimationFrame
+  const raf = (globalThis as FrameHost).requestAnimationFrame
   if (typeof raf === "function") {
     raf(() => fn())
     return

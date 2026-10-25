@@ -160,6 +160,21 @@ This pass drove the real `MuseApp` in `@gpuix/react/testing` against a throwaway
 
 **Still open.** `layout-contract.test.tsx` measures the open Sort trigger at 30px, not 32 (also on `main`). The freedesktop trash tests fail on macOS (also on `main`).
 
+## Consistency / accessibility pass
+
+Review findings verified on `main` (`e91071e`) and fixed in this PR. Colors stay on the design-system tokens already mapped above; `fill.selection`, `fill.raised`, and `fill.raisedHover` exist because `--secondary` / `--muted` / `--accent` share a hex.
+
+| # | What | Where | Fix |
+| --- | --- | --- | --- |
+| 63 | Focused `ListRow` painted `--secondary` over `fill.selection` | `list-row.tsx` | Selected wash wins. Focus is a `--ring`, not the hover fill. |
+| 64 | IconButton `active` used `--secondary`, same hex as hover `--accent` | `icon-button.tsx` | On-state is `fill.selection` + `--primary` icon. |
+| 65 | Speed chip hover equaled its secondary fill; menu hover equaled `fill.raised` (`--accent` is ~1 step away) | `player-bar.tsx` SpeedChip, `menu.tsx` | Speed uses `fill.secondaryHover` on the filled hit node. Menus use `fill.raisedHover`. |
+| 66 | Hardcoded 2/3/10/14/18/24/240/320/420 sizes | ui primitives, seek, queue, palette | Named `measure` / `space` / `GAP` tokens. |
+| 67 | IconButton `sm`/`xs` 32/24, Toggle ~18, menu rows 32 | those files | Positioned 40px hit (`expandHit`); visual chrome may stay smaller. Menu rows and Toggle rows are 40. |
+| 68 | `EDGE_INSET` unused; column header and status bar drew boxes | `library-app.tsx` | Content starts at `EDGE_INSET`. Edge-to-edge `Divider`s, not boxes. |
+| 69 | Switch used `aria-selected`; toggle buttons used `aria-selected` | `toggle.tsx`, `icon-button.tsx` | `aria-checked` / `aria-pressed`. |
+| 70 | Menus had no Arrow / Home / End and did not focus on open; `menu-nav.ts` unused | `menu.tsx`, `sort-menu.tsx`, `library-app.tsx` | Wired `interpretMenuKey`. Auto-focus first item. App arrows while a menu is open go to the menu; Space still play/pauses. |
+
 ## Cross-discipline review pass (better-interface)
 
 | # | What | Where | Fix |
@@ -252,6 +267,14 @@ This pass drove the real `MuseApp` in `@gpuix/react/testing` against a throwaway
 54. Drag the seek from the first pixel of the track to the last; the playhead follows the pointer (painted bounds, not chrome insets). Drag off the bar — window capture still scrubs. Release commits. Hover shows a time chip. Remaining is `-m:ss`.
 55. Space on Play pauses. ← / → on the focused seek skip 10s; on volume they change the level. `MUSE_REDUCED_MOTION=1` keeps press as opacity only.
 56. Queue toggle opens the now-playing card. Inspector toggle opens the metadata pane. Cover art is 40px.
+
+### From the consistency / accessibility pass
+57. Select a track, then arrow so the same row is focused — it stays the blue `fill.selection` wash with a `--ring`, not the gray hover.
+58. Shuffle, Repeat, and Inspector when on: blue selection wash + brighter icon, not the same gray as hovering the off state.
+59. Non-1× speed chip: hover is a lighter wash than the secondary fill. Menu rows: hover is clearly above the raised menu surface.
+60. Tab to a small icon button (row `…`, queue move) — the hit is ~40px; the glyph stays 24/32. Toggle rows and menu items are 40px tall.
+61. Column header and status bar: content starts on the 20px spine; a single divider line, not a boxed border.
+62. VoiceOver: DJ switch is a checked switch, not selected. Shuffle on announces pressed. Open a row `…` menu — first item is focused; arrows / Home / End move; Enter picks; Space still play/pauses.
 
 ---
 

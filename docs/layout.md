@@ -53,7 +53,7 @@ Resize handles float over the inside edge of the pane they resize (`ResizeHandle
 ## Rules
 
 1. Drive `gap` / padding from these primitives. Raw `space[n]` is fine for a one-off optical nudge (icon inset, 1px title stack).
-2. Keep chrome measures (`measure.row` 48, `measure.player` 64, `measure.control` 40) as fixed hits. Primitives do not replace those.
+2. Keep chrome measures (`measure.row` 48, `measure.player` 64, `measure.control` 40) as fixed hits. `IconButton` `xs`/`sm` visuals stay 24/32; the positioned hitbox is 40. Primitives do not replace those.
 3. Do not add `transform`. gpuix `StyleDesc` has none. Press and overlay motion live in [motion.md](./motion.md).
 4. High-frequency list rows stay instant. Spacing changes here are layout, not motion.
 

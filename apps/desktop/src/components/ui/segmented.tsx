@@ -32,10 +32,10 @@ export function Segmented<T extends string>({
         height: measure.button,
         minHeight: measure.button,
         maxHeight: measure.button,
-        paddingLeft: 3,
-        paddingRight: 3,
-        paddingTop: 3,
-        paddingBottom: 3,
+        paddingLeft: measure.segmentPad,
+        paddingRight: measure.segmentPad,
+        paddingTop: measure.segmentPad,
+        paddingBottom: measure.segmentPad,
         borderRadius: radius.lg,
         backgroundColor: color.muted,
         ...stackStyle({ direction: "row", gap: "xs", align: "center" }),
@@ -71,7 +71,7 @@ export function Segmented<T extends string>({
             onClick={() => onChange(option.id)}
             style={{
               ...hitBox,
-              height: measure.button - 6,
+              height: measure.button - measure.segmentPad * 2,
               paddingLeft: GAP.md,
               paddingRight: GAP.md,
               borderRadius: radius.md,

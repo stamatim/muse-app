@@ -6,7 +6,7 @@ import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { hitBox } from "../../hit.ts"
 import { GAP } from "../../layout.ts"
-import { color, measure, radius } from "../../theme.ts"
+import { color, measure, radius, stroke } from "../../theme.ts"
 import { Button } from "./button.tsx"
 import { Divider } from "./divider.tsx"
 import { IconButton } from "./icon-button.tsx"
@@ -74,7 +74,7 @@ export function QueuePanel({
           itemCount={upcoming.length}
           windowStart={listStart}
           estimatedItemHeight={measure.control}
-          style={{ flexGrow: 1, minHeight: 0, maxHeight: 240, width: "100%" }}
+          style={{ flexGrow: 1, minHeight: 0, maxHeight: measure.queueMax, width: "100%" }}
           onVisibleRange={(event) =>
             setListStart(Math.max(0, Math.floor(event.startIndex ?? 0) - QUEUE_WINDOW / 4))
           }
@@ -149,7 +149,7 @@ function QueueJumpHit({
         if (isActivateKey(event.key ?? event.keyChar ?? "")) onPlay()
       }}
     >
-      <VStack gap="none" style={{ gap: 1 }}>
+      <VStack gap="none" style={{ gap: stroke.hairline }}>
         <Txt size="body" truncate>
           {title}
         </Txt>

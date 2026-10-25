@@ -17,6 +17,28 @@ describe("accesskit helpers", () => {
     })
   })
 
+  test("switch uses aria-checked and toggle buttons use aria-pressed", () => {
+    expect(a11y({ role: "switch", "aria-label": "DJ library", "aria-checked": true })).toEqual({
+      role: "switch",
+      "aria-label": "DJ library",
+      "aria-checked": true,
+    })
+    expect(a11y({ role: "button", "aria-label": "Shuffle on", "aria-pressed": true })).toEqual({
+      role: "button",
+      "aria-label": "Shuffle on",
+      "aria-pressed": true,
+    })
+  })
+
+  test("Toggle and IconButton source expose the correct ARIA state", async () => {
+    const toggle = await Bun.file(new URL("./components/ui/toggle.tsx", import.meta.url)).text()
+    const icon = await Bun.file(new URL("./components/ui/icon-button.tsx", import.meta.url)).text()
+    expect(toggle).toContain('"aria-checked"')
+    expect(toggle).not.toContain('"aria-selected"')
+    expect(icon).toContain('"aria-pressed"')
+    expect(icon).not.toContain('"aria-selected"')
+  })
+
   test("Enter and Space activate a focused control", () => {
     expect(isActivateKey("enter")).toBe(true)
     expect(isActivateKey("Enter")).toBe(true)

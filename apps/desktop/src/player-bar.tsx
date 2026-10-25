@@ -16,7 +16,7 @@ import { Txt } from "./components/ui/txt.tsx"
 import { inspectorShortcutLabel } from "./empty-copy.ts"
 import { peaksForPath } from "./file-peaks.ts"
 import { focusBorder } from "./focus-style.ts"
-import { capturePointer, hitBox, passthrough } from "./hit.ts"
+import { capturePointer, expandHit, hitBox, passthrough } from "./hit.ts"
 import { GAP, stackStyle } from "./layout.ts"
 import { clampSpeed, cycleSpeed, DEFAULT_SPEED, formatSpeed } from "./playback-speed.ts"
 import {
@@ -36,7 +36,7 @@ import { player, requestFilePeaks, cancelFilePeaks, takeSnapshot, togglePlayback
 import { trackAt, tracksByPath } from "./track-index.ts"
 import { innerSize, overlayEnter, prefersReducedMotion, pressInset, pressOpacity, pressTransition } from "./press-paint.ts"
 import { paintedTrackBounds, ratioFromPointer } from "./scrubber.ts"
-import { color, measure, radius, stroke, type } from "./theme.ts"
+import { color, fill, measure, motion, radius, space, stroke, type } from "./theme.ts"
 import { usePress } from "./use-press.ts"
 import { HStack, VStack } from "./components/ui/stack.tsx"
 
@@ -252,7 +252,7 @@ export function PlayerBar({
               "aria-label": nowPlayingAnnounce(title, artist, snap.playing, loaded),
             })}
             testId="now-playing-status"
-            style={{ width: PLAYER_TITLE, flexShrink: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}
+            style={{ width: PLAYER_TITLE, flexShrink: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: stroke.hairline }}
           >
             <Txt size="body" weight="medium" truncate>
               {title}
@@ -304,14 +304,7 @@ export function PlayerBar({
         </VStack>
 
         <HStack gap="sm" justify="end" style={{ width: PLAYER_SIDE_RIGHT, flexShrink: 0 }}>
-          <div
-            {...a11y({ role: "button", "aria-label": muted ? "Unmute" : "Mute" })}
-            testId="volume-mute"
-            onClick={onMute}
-            style={{ opacity: muted ? 0.45 : 1 }}
-          >
-            <Icon name="volume" color={color.mutedForeground} size={PLAYER_VOLUME_ICON} />
-          </div>
+          <VolumeMute muted={Boolean(muted)} onMute={onMute} />
           <VolumeScrub
             value={muted ? 0 : snap.volume}
             onSeek={(ratio) => {
@@ -441,7 +434,7 @@ function LiveNowPlayingMotion({
         loaded={loaded}
         nowMs={nowMs}
         width={measure.visualizer}
-        height={48}
+        height={measure.row}
       />
       {peaks ? (
         <FileWaveform testId="now-playing-waveform" peaks={peaks} progress={progress} height={measure.fileWave} />
@@ -491,6 +484,57 @@ function PlayerCoverButton({
       }}
     >
       <CoverArt src={coverSrc} loading={coverLoading} size={PLAYER_COVER} radius={radius.md} />
+    </div>
+  )
+}
+
+function VolumeMute({ muted, onMute }: { muted: boolean; onMute?: () => void }) {
+  const chrome = useChromeFocus()
+  const hit = expandHit(PLAYER_CONTROL)
+  return (
+    <div
+      style={{
+        width: PLAYER_CONTROL,
+        height: PLAYER_CONTROL,
+        minWidth: PLAYER_CONTROL,
+        minHeight: PLAYER_CONTROL,
+        flexShrink: 0,
+        position: "relative",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        {...a11y({
+          role: "button",
+          "aria-label": muted ? "Unmute" : "Mute",
+          "aria-pressed": muted,
+        })}
+        testId="volume-mute"
+        tabIndex={0}
+        onFocus={chrome.onFocus}
+        onBlur={chrome.onBlur}
+        onKeyDown={(event) => {
+          if (isActivateKey(event.key ?? event.keyChar ?? "")) onMute?.()
+        }}
+        onClick={onMute}
+        style={{
+          ...capturePointer,
+          position: "absolute",
+          left: hit.inset,
+          top: hit.inset,
+          width: hit.hit,
+          height: hit.hit,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          cursor: "default",
+          opacity: muted ? motion.disabledOpacity : 1,
+          ...focusBorder(chrome.ring, "transparent", radius.md),
+          hover: { backgroundColor: color.accent },
+        }}
+      >
+        <Icon name="volume" color={muted ? color.foreground : color.mutedForeground} size={PLAYER_VOLUME_ICON} />
+      </div>
     </div>
   )
 }
@@ -546,7 +590,7 @@ function VolumeScrub({
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
-        gap: 2,
+        gap: measure.playhead,
         cursor: "default",
         flexShrink: 0,
         borderRadius: radius.sm,
@@ -562,8 +606,8 @@ function VolumeScrub({
             style={{
               ...passthrough,
               flexGrow: 1,
-              height: on ? 14 : 8,
-              borderRadius: 1,
+              height: on ? type.size.bodyLg : space[2],
+              borderRadius: stroke.hairline,
               backgroundColor: on ? color.primary : color.secondary,
             }}
           />
@@ -619,7 +663,8 @@ function SpeedChip({
         justifyContent: "center",
         cursor: "default",
         ...focusBorder(chrome.ring),
-        hover: { backgroundColor: color.accent },
+        backgroundColor: off ? "transparent" : color.secondary,
+        hover: { backgroundColor: off ? color.accent : fill.secondaryHover },
       }}
     >
       <Motion.div
@@ -632,7 +677,6 @@ function SpeedChip({
           paddingLeft: GAP.md,
           paddingRight: GAP.md,
           borderRadius: radius.md,
-          backgroundColor: off ? "transparent" : color.secondary,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",

@@ -114,7 +114,7 @@ export function CommandPalette({
         style={{
           width: measure.palette,
           marginTop: measure.paletteTop,
-          maxHeight: 420,
+          maxHeight: measure.paletteMax,
           borderRadius: radius.xl,
           backgroundColor: fill.raised,
           borderWidth: stroke.hairline,
@@ -207,7 +207,7 @@ export function CommandPalette({
                         cursor: "default",
                         borderRadius: radius.sm,
                         ...focusBorder(active, "transparent"),
-                        hover: { backgroundColor: active ? color.secondary : color.accent },
+                        hover: { backgroundColor: active ? color.secondary : fill.raisedHover },
                       }}
                     >
                       <Txt size="body" style={{ flexGrow: 1, minWidth: 0 }} truncate>

@@ -76,9 +76,9 @@ describe("index cache queries", () => {
 
     const parses: string[] = []
     const original = JSON.parse
-    JSON.parse = ((value: string, ...rest: unknown[]) => {
+    JSON.parse = ((value: string, reviver?: Parameters<typeof JSON.parse>[1]) => {
       parses.push(value)
-      return original(value, ...rest)
+      return original(value, reviver)
     }) as typeof JSON.parse
     try {
       const listed = cache.forView("inbox")

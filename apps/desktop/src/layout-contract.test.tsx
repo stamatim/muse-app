@@ -69,7 +69,7 @@ describe("control layout contract", () => {
       const a = asPaintedBox(root.renderer.getElementBounds(artist.id))
       const b = asPaintedBox(root.renderer.getElementBounds(title.id))
       expect(a?.height).toBe(b?.height)
-      expect(a?.height).toBe(32)
+      expect(a?.height).toBe(40)
     }
     if (save) {
       const bounds = asPaintedBox(root.renderer.getElementBounds(save.id))

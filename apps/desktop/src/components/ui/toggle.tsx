@@ -3,7 +3,7 @@ import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
 import { hitBox, passthrough } from "../../hit.ts"
 import { stackStyle } from "../../layout.ts"
-import { color, motion, radius } from "../../theme.ts"
+import { color, measure, motion, radius } from "../../theme.ts"
 import { Txt } from "./txt.tsx"
 
 export function Toggle({
@@ -20,7 +20,7 @@ export function Toggle({
   const chrome = useChromeFocus()
   return (
     <div
-      {...a11y({ role: "switch", "aria-label": label, "aria-selected": on })}
+      {...a11y({ role: "switch", "aria-label": label, "aria-checked": on })}
       tabIndex={disabled ? undefined : 0}
       testId={label}
       onFocus={chrome.onFocus}
@@ -33,6 +33,7 @@ export function Toggle({
       style={{
         ...hitBox,
         ...stackStyle({ direction: "row", gap: "md", align: "center" }),
+        minHeight: measure.control,
         cursor: "default",
         opacity: disabled ? motion.disabledOpacity : 1,
         borderRadius: radius.md,
@@ -42,11 +43,11 @@ export function Toggle({
       <div
         style={{
           ...passthrough,
-          width: 32,
-          height: 18,
+          width: measure.controlSm,
+          height: measure.slim,
           borderRadius: radius.full,
-          paddingLeft: 2,
-          paddingRight: 2,
+          paddingLeft: measure.playhead,
+          paddingRight: measure.playhead,
           backgroundColor: on ? color.primary : color.input,
           display: "flex",
           flexDirection: "row",
@@ -57,8 +58,8 @@ export function Toggle({
         <div
           style={{
             ...passthrough,
-            width: 14,
-            height: 14,
+            width: measure.switchThumb,
+            height: measure.switchThumb,
             borderRadius: radius.full,
             backgroundColor: on ? color.primaryForeground : color.foreground,
           }}
