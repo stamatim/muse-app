@@ -96,4 +96,102 @@ describe("native player", () => {
     const player = spawn()
     expect(() => player.load(path)).toThrow()
   })
+
+  test("fill path: position at speed != 1 reaches the end", () => {
+    const dir = mkdtempSync(join(tmpdir(), "muse-player-"))
+    const path = join(dir, "tone.wav")
+    writeSineWav(path, 440, 0.4)
+    const player = spawn()
+    player.load(path)
+    player.setSpeed(2)
+    player.fillOutput(8820)
+    player.fillOutput(1024)
+    const doubled = player.snapshot()
+    expect(doubled.ended).toBe(true)
+    expect(doubled.playing).toBe(false)
+    expect(doubled.positionSecs).toBeGreaterThan(0.35)
+
+    player.seek(0)
+    player.setSpeed(0.5)
+    player.fillOutput(35280)
+    player.fillOutput(2048)
+    const half = player.snapshot()
+    expect(half.ended).toBe(true)
+    expect(half.playing).toBe(false)
+  })
+
+  test("fill path: speed change mid-track has no position jump", () => {
+    const dir = mkdtempSync(join(tmpdir(), "muse-player-"))
+    const path = join(dir, "tone.wav")
+    writeSineWav(path, 440, 1.2)
+    const player = spawn()
+    player.load(path)
+    player.fillOutput(4410)
+    const before = player.snapshot().positionSecs
+    expect(before).toBeGreaterThan(0.06)
+    expect(before).toBeLessThan(0.16)
+    player.setSpeed(2)
+    const after = player.snapshot().positionSecs
+    expect(Math.abs(after - before)).toBeLessThan(0.02)
+    player.fillOutput(4410)
+    const continued = player.snapshot().positionSecs
+    expect(continued).toBeGreaterThan(after + 0.12)
+    expect(continued).toBeLessThan(after + 0.28)
+  })
+
+  test("fill path: zero-duration track ends at EOF", () => {
+    const dir = mkdtempSync(join(tmpdir(), "muse-player-"))
+    const path = join(dir, "tone.wav")
+    writeSineWav(path, 440, 0.25)
+    const player = spawn()
+    player.load(path)
+    player.debugSetDurationSecs(0)
+    expect(player.snapshot().durationSecs).toBe(0)
+    for (let i = 0; i < 40 && !player.snapshot().ended; i += 1) {
+      player.fillOutput(4096)
+    }
+    const snap = player.snapshot()
+    expect(snap.ended).toBe(true)
+    expect(snap.playing).toBe(false)
+    expect(snap.positionSecs).toBeGreaterThan(0.15)
+  })
+
+  test("fill path: Play after end restarts from 0", () => {
+    const dir = mkdtempSync(join(tmpdir(), "muse-player-"))
+    const path = join(dir, "tone.wav")
+    writeSineWav(path, 440, 0.25)
+    const player = spawn()
+    player.load(path)
+    for (let i = 0; i < 40 && !player.snapshot().ended; i += 1) {
+      player.fillOutput(4096)
+    }
+    expect(player.snapshot().ended).toBe(true)
+    expect(player.snapshot().playing).toBe(false)
+    player.play()
+    const restarted = player.snapshot()
+    expect(restarted.playing).toBe(true)
+    expect(restarted.ended).toBe(false)
+    expect(restarted.positionSecs).toBeLessThan(0.04)
+    player.fillOutput(4410)
+    const moving = player.snapshot()
+    expect(moving.positionSecs).toBeGreaterThan(0.06)
+    expect(moving.positionSecs).toBeLessThan(0.16)
+  })
+
+  test("beginLoad exposes loading without blocking", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "muse-player-"))
+    const path = join(dir, "tone.wav")
+    writeSineWav(path, 440, 0.3)
+    const player = spawn()
+    player.beginLoad(path)
+    const first = player.snapshot()
+    expect(first.loading || first.path === path).toBe(true)
+    for (let i = 0; i < 80 && player.snapshot().loading; i += 1) {
+      await Bun.sleep(5)
+    }
+    const loaded = player.snapshot()
+    expect(loaded.loading).toBe(false)
+    expect(loaded.path).toBe(path)
+    expect(loaded.error).toBeUndefined()
+  })
 })

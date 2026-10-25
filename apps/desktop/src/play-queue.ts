@@ -328,12 +328,14 @@ export type EndSnap = {
   playing: boolean
   positionSecs: number
   durationSecs: number
+  ended?: boolean
 }
 
 /** Natural end — not a user pause. Pause leaves position short of duration. */
 export const trackEnded = (prev: EndSnap, next: EndSnap): boolean => {
   if (!next.path || next.playing) return false
   if (!prev.playing || prev.path !== next.path) return false
+  if (next.ended) return true
   const duration = next.durationSecs
   if (!Number.isFinite(duration) || duration <= 0) return false
   return next.positionSecs >= duration - END_EPS_SECS

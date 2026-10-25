@@ -4,6 +4,7 @@
 export declare class NativePlayer {
   constructor()
   load(path: string): JsTrackInfo
+  beginLoad(path: string): void
   play(): void
   pause(): void
   stop(): void
@@ -11,6 +12,9 @@ export declare class NativePlayer {
   setVolume(volume: number): void
   setSpeed(speed: number): void
   consume(frames: number): void
+  fillOutput(frames: number): void
+  setVisualizerEnabled(enabled: boolean): void
+  debugSetDurationSecs(secs: number): void
   snapshot(): JsPlayerSnapshot
   requestFilePeaks(path: string): void
   cancelFilePeaks(): void
@@ -30,6 +34,8 @@ export interface JsPlayerSnapshot {
   speed: number
   visualizer: JsVisFrame
   error?: string
+  loading: boolean
+  ended: boolean
   filePeaks?: Array<number>
   filePeaksPath?: string
   filePeaksError?: string

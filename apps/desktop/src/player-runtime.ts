@@ -3,7 +3,7 @@ import { NativePlayer, type JsPlayerSnapshot } from "@muse/player"
 export const player = new NativePlayer()
 
 export const playPath = (path: string) => {
-  player.load(path)
+  player.beginLoad(path)
   player.play()
 }
 
@@ -40,7 +40,7 @@ export const retargetPlayback = (from: string, to: string) => {
   const snap = player.snapshot()
   if (snap.path !== from) return
   const wasPlaying = snap.playing
-  player.load(to)
+  player.beginLoad(to)
   if (wasPlaying) player.play()
 }
 

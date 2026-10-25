@@ -107,6 +107,10 @@ export function PlayerBar({
   onTrackEndedRef.current = onTrackEnded
 
   useEffect(() => {
+    player.setVisualizerEnabled(Boolean(expanded))
+  }, [expanded])
+
+  useEffect(() => {
     const id = setInterval(() => {
       const next = player.snapshot()
       if (trackEnded(prevSnap.current, next) && next.path) onTrackEndedRef.current?.(next.path)
@@ -191,6 +195,7 @@ export function PlayerBar({
                   spectrum={spectrum}
                   playing={snap.playing}
                   loaded={loaded}
+                  buffering={snap.loading}
                   nowMs={nowMs}
                   width={measure.visualizer}
                   height={48}

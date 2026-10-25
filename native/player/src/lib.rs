@@ -34,6 +34,8 @@ pub struct JsPlayerSnapshot {
     pub speed: f64,
     pub visualizer: JsVisFrame,
     pub error: Option<String>,
+    pub loading: bool,
+    pub ended: bool,
     pub file_peaks: Option<Vec<f64>>,
     pub file_peaks_path: Option<String>,
     pub file_peaks_error: Option<String>,
@@ -61,6 +63,12 @@ impl NativePlayer {
             .load(&path)
             .map(to_js_info)
             .map_err(|err| Error::from_reason(err.to_string()))
+    }
+
+    /// Non-blocking load. `snapshot().loading` is true until the worker finishes.
+    #[napi]
+    pub fn begin_load(&self, path: String) {
+        self.inner.request_load(&path);
     }
 
     #[napi]
@@ -100,6 +108,22 @@ impl NativePlayer {
     #[napi]
     pub fn consume(&self, frames: u32) {
         self.inner.consume(frames as usize);
+    }
+
+    /// Drive the real output `fill` path (tests). Not the silent `consume()` path.
+    #[napi]
+    pub fn fill_output(&self, frames: u32) {
+        self.inner.fill_output(frames as usize);
+    }
+
+    #[napi]
+    pub fn set_visualizer_enabled(&self, enabled: bool) {
+        self.inner.set_visualizer_enabled(enabled);
+    }
+
+    #[napi]
+    pub fn debug_set_duration_secs(&self, secs: f64) {
+        self.inner.override_duration_secs(secs);
     }
 
     #[napi]
@@ -160,6 +184,8 @@ fn to_js_snapshot(snap: Snapshot, peaks: PeakView) -> JsPlayerSnapshot {
         speed: snap.speed as f64,
         visualizer: to_js_vis(snap.visualizer),
         error: snap.error,
+        loading: snap.loading,
+        ended: snap.ended,
         file_peaks,
         file_peaks_path: peaks.path,
         file_peaks_error: peaks.error,

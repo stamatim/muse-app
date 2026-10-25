@@ -177,5 +177,9 @@ describe("play queue", () => {
     expect(trackEnded(ended, ended)).toBe(false)
     expect(trackEnded(playing, { ...ended, path: "/b" })).toBe(false)
     expect(trackEnded(playing, { ...playing, positionSecs: 12 })).toBe(false)
+    expect(trackEnded(playing, { path: "/a", playing: false, positionSecs: 4, durationSecs: 0 })).toBe(false)
+    expect(
+      trackEnded(playing, { path: "/a", playing: false, positionSecs: 4, durationSecs: 0, ended: true }),
+    ).toBe(true)
   })
 })
