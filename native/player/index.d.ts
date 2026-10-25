@@ -4,6 +4,7 @@
 export declare class NativePlayer {
   constructor()
   load(path: string): JsTrackInfo
+  /** Non-blocking load. `snapshot().loading` is true until the worker finishes. */
   beginLoad(path: string): void
   play(): void
   pause(): void
@@ -12,6 +13,7 @@ export declare class NativePlayer {
   setVolume(volume: number): void
   setSpeed(speed: number): void
   consume(frames: number): void
+  /** Drive the real output `fill` path (tests). Not the silent `consume()` path. */
   fillOutput(frames: number): void
   setVisualizerEnabled(enabled: boolean): void
   debugSetDurationSecs(secs: number): void
