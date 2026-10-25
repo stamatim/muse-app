@@ -3,7 +3,9 @@
 
 export declare class NativePlayer {
   constructor()
+  /** Blocking load. Prefer `loadAsync` from the UI thread. */
   load(path: string): JsTrackInfo
+  /** Opens the file on the libuv pool so the JS thread is not blocked. */
   loadAsync(path: string): Promise<JsTrackInfo>
   play(): void
   pause(): void
@@ -12,6 +14,7 @@ export declare class NativePlayer {
   setVolume(volume: number): void
   setSpeed(speed: number): void
   consume(frames: number): void
+  /** Transport snapshot. Pass `true` only when the spectrum is on screen. */
   snapshot(visualizer?: boolean | undefined | null): JsPlayerSnapshot
   requestFilePeaks(path: string): void
   cancelFilePeaks(): void
