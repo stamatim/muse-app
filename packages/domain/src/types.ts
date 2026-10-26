@@ -5,6 +5,8 @@ export type TrackSort =
   | "title"
   | "album"
   | "duration"
+  | "bpm"
+  | "key"
   | "format"
   | "sampleRate"
   | "source"
@@ -28,6 +30,10 @@ export type AudioTags = {
   genres?: string | null
   remixer?: string | null
   label?: string | null
+  /** Raw TBPM / Vorbis BPM / MP4 tmpo text. Not written back. */
+  bpm?: string | null
+  /** Raw TKEY / INITIALKEY / key atom text. Not written back. */
+  key?: string | null
   hasCover: boolean
 }
 
@@ -94,6 +100,14 @@ export type TrackRecord = {
   remixer?: string | null
   label?: string | null
   hasCover: boolean
+  /** Resolved BPM from tags or a user edit. */
+  bpm?: number | null
+  /** Canonical Camelot key (`8A`) from tags or a user edit. */
+  musicalKey?: string | null
+  /** When true, a rescan must not replace `bpm` with the file tag. */
+  bpmUserEdited?: boolean
+  /** When true, a rescan must not replace `musicalKey` with the file tag. */
+  keyUserEdited?: boolean
   receipt?: string | null
   source?: string | null
   durationSecs: number
@@ -127,6 +141,8 @@ export type AppSettings = {
   volume?: number | null
   /** When true, output is silent and `volume` is the unmute restore level. */
   muted?: boolean | null
+  /** Track-list / inspector key spelling. Default Camelot (`8A`). */
+  keyNotation?: "camelot" | "musical" | null
   /**
    * Legacy in-file play queue. New writes go to queue.json beside settings.json.
    * Still accepted on load when the sidecar is missing.

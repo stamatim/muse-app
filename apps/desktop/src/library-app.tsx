@@ -1,9 +1,12 @@
 import { useWindowSize } from "@gpuix/react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import {
+  formatBpm,
   formatIdentifyStatus,
   formatIngestStatus,
+  formatKey,
   isJobCancelled,
+  resolveKeyNotation,
   trackTitle,
   type NearMissDecision,
   type NearMissRecord,
@@ -162,7 +165,8 @@ export function MuseApp() {
     return tracksByPaths(library.session, selection.paths)
   }, [library.session, selection.paths, jobs.tick])
 
-  const inspector = useInspectorDraft(selected)
+  const keyNotation = resolveKeyNotation(library.settings.keyNotation)
+  const inspector = useInspectorDraft(selected, keyNotation)
   const allTracks = useMemo(() => {
     void jobs.tick
     return library.session ? library.session.allTracks() : []
@@ -213,7 +217,25 @@ export function MuseApp() {
     proceed()
   }
 
+  const persistLibraryFields = () => {
+    if (!library.session || !selected) return
+    const next = library.session.saveLibraryFields(selected.path, {
+      bpm: inspector.bpm,
+      key: inspector.key,
+    })
+    if (!next) return
+    inspector.setBpm(formatBpm(next.bpm))
+    inspector.setKey(formatKey(next.musicalKey, keyNotation))
+    const changed =
+      next.bpm !== selected.bpm ||
+      next.musicalKey !== selected.musicalKey ||
+      next.bpmUserEdited !== selected.bpmUserEdited ||
+      next.keyUserEdited !== selected.keyUserEdited
+    if (changed) jobs.setTick((value) => value + 1)
+  }
+
   const applySelectionGuarded = (next: Selection) => {
+    if (selected && next.anchor !== selected.path) persistLibraryFields()
     guardThen(next.anchor, () => {
       inspector.setCoverPath("")
       inspector.setCoverHint(null)
@@ -222,6 +244,7 @@ export function MuseApp() {
   }
 
   const goView = (next: View, stayPath: string | null) => {
+    persistLibraryFields()
     guardThen(stayPath, () => {
       library.setView(next)
       search.setListStart(listStartForQueryChange)
@@ -732,6 +755,9 @@ export function MuseApp() {
           onSavePaths={async (next) => {
             await library.openVault(next.vaultPath ?? library.session!.settings.vaultPath, next)
           }}
+          onChangeKeyNotation={(notation) => {
+            void library.persistSettings({ ...library.settings, keyNotation: notation })
+          }}
           onAddField={() =>
             jobs.act("Saving field", async () => {
               const field = {
@@ -805,6 +831,7 @@ export function MuseApp() {
           compactBar={mainWidth - (layout.inspectorOpen ? layout.inspectorWidth : 0) < SELECTION_BAR_FULL_MIN}
           coverFor={coverFor}
           coverPending={coverPending}
+          keyNotation={keyNotation}
           onClearSearch={search.clearSearch}
           onPlayNext={() => void performAction("play-next", selection.paths)}
           onAddQueue={() => void performAction("add-queue", selection.paths)}
@@ -831,6 +858,10 @@ export function MuseApp() {
           setTags={inspector.setTags}
           fields={inspector.fields}
           setFields={inspector.setFields}
+          bpm={inspector.bpm}
+          setBpm={inspector.setBpm}
+          musicalKey={inspector.key}
+          setMusicalKey={inspector.setKey}
           schema={library.schema}
           coverPath={inspector.coverPath}
           setCoverPath={inspector.setCoverPath}
@@ -851,6 +882,7 @@ export function MuseApp() {
             } else inspector.setCoverHint("Drop a JPEG, PNG, GIF, or WebP file.")
           }}
           onSave={() => selected && jobs.act("Writing tags", () => saveSelectedTags())}
+          onSaveLibraryFields={persistLibraryFields}
           onProcessed={() => selected && void performAction("process", [selected.path])}
           onDj={(on) => selected && void performAction(on ? "dj-on" : "dj-off", [selected.path])}
           onAskTrash={() => {

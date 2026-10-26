@@ -1,5 +1,5 @@
 import { useState } from "react"
-import type { AppSettings, SchemaField } from "@muse/domain"
+import { resolveKeyNotation, type AppSettings, type KeyNotation, type SchemaField } from "@muse/domain"
 
 import { Button } from "../components/ui/button.tsx"
 import { TextField } from "../components/ui/field.tsx"
@@ -7,6 +7,7 @@ import { Page } from "../components/ui/page.tsx"
 import { SectionCard } from "../components/ui/section-card.tsx"
 import { Segmented } from "../components/ui/segmented.tsx"
 import { HStack } from "../components/ui/stack.tsx"
+import { Toggle } from "../components/ui/toggle.tsx"
 import { Txt } from "../components/ui/txt.tsx"
 import { folderPickHint } from "../empty-copy.ts"
 import { pickFolder } from "../folder-picker.ts"
@@ -23,6 +24,7 @@ export function SettingsPane({
   setNewFieldKey,
   setNewFieldLabel,
   onSavePaths,
+  onChangeKeyNotation,
   onAddField,
   onRemoveField,
   busy,
@@ -36,6 +38,7 @@ export function SettingsPane({
   setNewFieldKey: (value: string) => void
   setNewFieldLabel: (value: string) => void
   onSavePaths: (settings: AppSettings) => void
+  onChangeKeyNotation: (notation: KeyNotation) => void
   onAddField: () => void
   onRemoveField: (key: string) => void
   busy: boolean
@@ -129,65 +132,77 @@ export function SettingsPane({
           ) : null}
         </SectionCard>
       ) : (
-        <SectionCard
-          title="Metadata system"
-          description="Empty by default. Fields live in the vault under .muse/, keyed by acoustic identity — not beside the wavs."
-          actions={
-            <Button disabled={!canSaveNewField(newFieldKey, busy)} onClick={onAddField}>
-              Add field
-            </Button>
-          }
-        >
-          {schema.length === 0 ? (
-            <Txt tone="muted" size="body">
-              No custom fields yet. Add a key and label below, then Add field.
-            </Txt>
-          ) : (
-            schema.map((field) => (
-              <div key={field.key} style={{ ...stackStyle({ direction: "row", gap: "sm", align: "center" }) }}>
-                <Txt size="body" style={{ flexGrow: 1 }}>
-                  {field.label} ({field.key})
-                </Txt>
-                {removeAsk === field.key ? (
-                  <>
-                    <Button variant="outline" size="sm" onClick={() => setRemoveAsk(null)}>
-                      Keep field
+        <>
+          <SectionCard
+            title="Key notation"
+            description="The track list and inspector show Camelot (8A) unless you switch to musical (Am)."
+          >
+            <Toggle
+              on={resolveKeyNotation(settings.keyNotation) === "musical"}
+              label="Musical notation"
+              onChange={(on) => onChangeKeyNotation(on ? "musical" : "camelot")}
+            />
+          </SectionCard>
+          <SectionCard
+            title="Metadata system"
+            description="Empty by default. Fields live in the vault under .muse/, keyed by acoustic identity — not beside the wavs."
+            actions={
+              <Button disabled={!canSaveNewField(newFieldKey, busy)} onClick={onAddField}>
+                Add field
+              </Button>
+            }
+          >
+            {schema.length === 0 ? (
+              <Txt tone="muted" size="body">
+                No custom fields yet. Add a key and label below, then Add field.
+              </Txt>
+            ) : (
+              schema.map((field) => (
+                <div key={field.key} style={{ ...stackStyle({ direction: "row", gap: "sm", align: "center" }) }}>
+                  <Txt size="body" style={{ flexGrow: 1 }}>
+                    {field.label} ({field.key})
+                  </Txt>
+                  {removeAsk === field.key ? (
+                    <>
+                      <Button variant="outline" size="sm" onClick={() => setRemoveAsk(null)}>
+                        Keep field
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          setRemoveAsk(null)
+                          onRemoveField(field.key)
+                        }}
+                      >
+                        Remove field
+                      </Button>
+                    </>
+                  ) : (
+                    <Button variant="outline" size="sm" onClick={() => setRemoveAsk(field.key)}>
+                      Remove…
                     </Button>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => {
-                        setRemoveAsk(null)
-                        onRemoveField(field.key)
-                      }}
-                    >
-                      Remove field
-                    </Button>
-                  </>
-                ) : (
-                  <Button variant="outline" size="sm" onClick={() => setRemoveAsk(field.key)}>
-                    Remove…
-                  </Button>
-                )}
-              </div>
-            ))
-          )}
-          <TextField
-            label="Field key"
-            value={newFieldKey}
-            onChange={setNewFieldKey}
-            onSubmit={() => canSaveNewField(newFieldKey, busy) && onAddField()}
-            onFocusChange={onTyping}
-          />
-          <TextField
-            label="Field label"
-            value={newFieldLabel}
-            onChange={setNewFieldLabel}
-            onSubmit={() => canSaveNewField(newFieldKey, busy) && onAddField()}
-            onFocusChange={onTyping}
-          />
-        </SectionCard>
+                  )}
+                </div>
+              ))
+            )}
+            <TextField
+              label="Field key"
+              value={newFieldKey}
+              onChange={setNewFieldKey}
+              onSubmit={() => canSaveNewField(newFieldKey, busy) && onAddField()}
+              onFocusChange={onTyping}
+            />
+            <TextField
+              label="Field label"
+              value={newFieldLabel}
+              onChange={setNewFieldLabel}
+              onSubmit={() => canSaveNewField(newFieldKey, busy) && onAddField()}
+              onFocusChange={onTyping}
+            />
+          </SectionCard>
+        </>
       )}
     </Page>
   )

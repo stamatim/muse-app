@@ -17,6 +17,7 @@ import {
   rebuildIndex,
   refreshInbox,
   resolveNearMiss,
+  saveLibraryFields,
   saveMetadata,
   syncIndex,
 } from "./library.ts"
@@ -163,6 +164,31 @@ describe("incremental vault open", () => {
     expect(rebuilt).toHaveLength(2)
     expect(probeCallCount()).toBe(2)
     expect(opened.cache.forView("inbox")).toHaveLength(2)
+  })
+
+  test("user-edited BPM and key survive a re-probe and a full rebuild", async () => {
+    const root = mkdtempSync(join(tmpdir(), "muse-sync-"))
+    const opened = await run(openResolved({ vaultPath: root }))
+    const path = join(root, "inbox", "edit.wav")
+    writeSineWav(path, { freq: 220 })
+    await run(identifyPath(opened.settings, opened.cache, path))
+    const edited = saveLibraryFields(opened.cache, path, { bpm: "99", key: "5A" })
+    expect(edited?.bpm).toBe(99)
+    expect(edited?.musicalKey).toBe("5A")
+    expect(edited?.bpmUserEdited).toBe(true)
+
+    const later = new Date(Date.now() + 5_000)
+    utimesSync(path, later, later)
+    await run(syncIndex(opened.settings, opened.cache))
+    expect(opened.cache.byPath(path)?.bpm).toBe(99)
+    expect(opened.cache.byPath(path)?.musicalKey).toBe("5A")
+    expect(opened.cache.byPath(path)?.bpmUserEdited).toBe(true)
+
+    resetFakeIdentity()
+    await run(rebuildIndex(opened.settings, opened.cache))
+    expect(opened.cache.byPath(path)?.bpm).toBe(99)
+    expect(opened.cache.byPath(path)?.musicalKey).toBe("5A")
+    expect(opened.cache.byPath(path)?.keyUserEdited).toBe(true)
   })
 
   test("inbox refresh picks up Finder drops without touching other rooms", async () => {

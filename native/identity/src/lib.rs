@@ -12,6 +12,8 @@ pub struct JsAudioTags {
     pub genres: Option<String>,
     pub remixer: Option<String>,
     pub label: Option<String>,
+    pub bpm: Option<String>,
+    pub key: Option<String>,
     pub has_cover: bool,
 }
 
@@ -107,6 +109,8 @@ fn to_js_tags(tags: muse_identity::AudioTags) -> JsAudioTags {
         genres: tags.genres,
         remixer: tags.remixer,
         label: tags.label,
+        bpm: tags.bpm,
+        key: tags.key,
         has_cover: tags.has_cover,
     }
 }
@@ -122,6 +126,8 @@ fn from_js_tags(tags: JsAudioTags) -> muse_identity::AudioTags {
         genres: tags.genres,
         remixer: tags.remixer,
         label: tags.label,
+        bpm: tags.bpm,
+        key: tags.key,
         has_cover: tags.has_cover,
     }
 }

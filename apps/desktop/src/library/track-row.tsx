@@ -1,4 +1,13 @@
-import { formatDuration, formatQualityBadge, trackArtistLine, trackTitle, type TrackRecord } from "@muse/domain"
+import {
+  formatBpm,
+  formatDuration,
+  formatKey,
+  formatQualityBadge,
+  trackArtistLine,
+  trackTitle,
+  type KeyNotation,
+  type TrackRecord,
+} from "@muse/domain"
 
 import { trackRowLabel } from "../a11y.ts"
 import { CoverArt } from "../components/ui/cover-art.tsx"
@@ -11,6 +20,7 @@ import { Txt } from "../components/ui/txt.tsx"
 import { hitBox } from "../hit.ts"
 import { GAP, stackStyle } from "../layout.ts"
 import { color, measure, stroke } from "../theme.ts"
+import { QUALITY_GUTTER, ROW_TRAIL } from "./types.ts"
 
 export function TrackRow({
   track,
@@ -21,6 +31,7 @@ export function TrackRow({
   playing,
   coverSrc,
   coverLoading,
+  keyNotation,
   onSelect,
   onPlay,
   onMenu,
@@ -34,6 +45,7 @@ export function TrackRow({
   playing: boolean
   coverSrc: string | null
   coverLoading?: boolean
+  keyNotation: KeyNotation
   onSelect: (event: { modifiers?: { shift?: boolean; cmd?: boolean; ctrl?: boolean }; clickCount?: number }) => void
   onPlay: () => void
   onMenu: (x: number, y: number) => void
@@ -114,9 +126,16 @@ export function TrackRow({
             ) : null
           })()}
         </div>
+        <Txt tone="muted" size="micro" mono style={{ width: measure.bpmCol, flexShrink: 0 }}>
+          {formatBpm(track.bpm) || "—"}
+        </Txt>
+        <Txt tone="muted" size="micro" mono style={{ width: measure.keyCol, flexShrink: 0 }}>
+          {formatKey(track.musicalKey, keyNotation) || "—"}
+        </Txt>
         <Txt tone="muted" size="micro" mono style={{ width: measure.durationCol, flexShrink: 0 }}>
           {formatDuration(track.durationSecs)}
         </Txt>
+        <div style={{ width: QUALITY_GUTTER, flexShrink: 0 }} />
         <QualityBadge label={quality} />
       </div>
       {selected || focused ? (
@@ -129,6 +148,7 @@ export function TrackRow({
       ) : (
         <div style={{ width: measure.iconSm, height: measure.iconSm, flexShrink: 0 }} />
       )}
+      <div style={{ width: ROW_TRAIL, flexShrink: 0 }} />
     </ListRow>
   )
 }

@@ -1,4 +1,4 @@
-import type { TrackRecord } from "@muse/domain"
+import type { KeyNotation, TrackRecord } from "@muse/domain"
 
 import { a11y } from "../a11y.ts"
 import { Button } from "../components/ui/button.tsx"
@@ -13,7 +13,7 @@ import { measure } from "../theme.ts"
 import { leavingDirtyTrack } from "../dirty-guard.ts"
 import { prefetchListStart, windowEnd } from "./track-query.ts"
 import { TrackRow } from "./track-row.tsx"
-import type { View } from "./types.ts"
+import { QUALITY_GUTTER, ROW_TRAIL, type View } from "./types.ts"
 
 export function TrackColumnHeader() {
   return (
@@ -32,12 +32,21 @@ export function TrackColumnHeader() {
       <Txt tone="muted" size="micro" style={{ flexGrow: 1 }}>
         Name
       </Txt>
+      <Txt tone="muted" size="micro" style={{ width: measure.bpmCol, flexShrink: 0 }}>
+        BPM
+      </Txt>
+      <Txt tone="muted" size="micro" style={{ width: measure.keyCol, flexShrink: 0 }}>
+        Key
+      </Txt>
       <Txt tone="muted" size="micro" style={{ width: measure.durationCol, flexShrink: 0 }}>
         Time
       </Txt>
+      <div style={{ width: QUALITY_GUTTER, flexShrink: 0 }} />
       <Txt tone="muted" size="micro" style={{ width: measure.badgeCol, flexShrink: 0 }}>
         Quality
       </Txt>
+      <div style={{ width: measure.iconSm, flexShrink: 0 }} />
+      <div style={{ width: ROW_TRAIL, flexShrink: 0 }} />
     </HStack>
   )
 }
@@ -55,6 +64,7 @@ export function TrackList({
   compactBar,
   coverFor,
   coverPending,
+  keyNotation,
   onClearSearch,
   onPlayNext,
   onAddQueue,
@@ -78,6 +88,7 @@ export function TrackList({
   compactBar: boolean
   coverFor: (path: string | null | undefined) => string | null
   coverPending: (path: string | null | undefined) => boolean
+  keyNotation: KeyNotation
   onClearSearch: () => void
   onPlayNext: () => void
   onAddQueue: () => void
@@ -138,6 +149,7 @@ export function TrackList({
               playing={track.path === nowPlaying && isPlaying}
               coverSrc={coverFor(track.path)}
               coverLoading={coverPending(track.path)}
+              keyNotation={keyNotation}
               onSelect={(event) => {
                 onSelect(clickSelect(orderedPaths, selection, track.path, clickModsFromEvent(event)))
               }}

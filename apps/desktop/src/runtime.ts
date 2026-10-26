@@ -19,6 +19,7 @@ import {
   removeSchemaField,
   restoreFromTrash,
   syncIndex,
+  saveLibraryFields,
   saveMetadata,
   setDjLibrary,
   type AppSettings,
@@ -34,6 +35,7 @@ import {
   type NearMissDecision,
   type Room,
   type SchemaField,
+  type LibraryFieldDraft,
   type TrackQuery,
   type TrackRecord,
   YtDlpLive,
@@ -108,6 +110,15 @@ export class MuseSession {
 
   async saveMetadata(path: string, input: MetadataInput) {
     return run(saveMetadata(this.settings, this.cache, path, input))
+  }
+
+  /** BPM / key stay in the cache. Never written back to the audio file. */
+  saveLibraryFields(path: string, input: LibraryFieldDraft) {
+    return saveLibraryFields(this.cache, path, input)
+  }
+
+  schemaVersion(): number {
+    return this.cache.schemaVersion
   }
 
   async markProcessed(path: string) {

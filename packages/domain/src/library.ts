@@ -14,6 +14,13 @@ import {
   type NearMissDecision,
 } from "./near-miss.ts"
 import { formatFilename } from "./filename.ts"
+import {
+  applyLibraryFieldEdits,
+  mergeLibraryFields,
+  preserveUserLibraryEdits,
+  type LibraryFieldDraft,
+  type LibraryFields,
+} from "./library-fields.ts"
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
 import { classifyComparison, decideIdentity } from "./identity-policy.ts"
@@ -65,6 +72,8 @@ const asProbe = (track: TrackRecord): ProbeSnapshot => ({
     genres: track.genres,
     remixer: track.remixer,
     label: track.label,
+    bpm: track.bpm != null ? String(track.bpm) : null,
+    key: track.musicalKey,
     hasCover: track.hasCover,
   },
 })
@@ -81,6 +90,7 @@ const toTrack = (args: {
   work: WorkRecord
   mtimeMs: number
   size: number
+  existing?: LibraryFields
 }): TrackRecord => ({
   identity: args.identity,
   path: args.path,
@@ -100,6 +110,7 @@ const toTrack = (args: {
   remixer: args.probe.tags.remixer,
   label: args.probe.tags.label,
   hasCover: args.probe.tags.hasCover,
+  ...mergeLibraryFields(args.existing, args.probe.tags),
   receipt: args.work.acquired?.receipt ?? null,
   source: args.work.acquired?.kind ?? null,
   durationSecs: args.probe.durationSecs,
@@ -210,6 +221,7 @@ const upsertProbed = (
       work: { ...work, identity: id },
       mtimeMs: info.mtimeMs,
       size: info.size,
+      existing: cache.byPath(path),
     })
     cache.upsert(record)
     if (probe.playable) known.push({ identity: id, probe })
@@ -340,10 +352,11 @@ export const rebuildIndex = (
   signal?: AbortSignal,
 ) =>
   Effect.gen(function* () {
+    const preserved = new Map(cache.all().map((track) => [track.path, track]))
     const staging = IndexCache.memory()
     const result = yield* syncIndex(resolved, staging, { force: true, refreshWorks: false, onProgress, signal })
     yield* checkAbort(signal, "Rebuild")
-    cache.replaceAll(result.tracks)
+    cache.replaceAll(result.tracks.map((track) => preserveUserLibraryEdits(track, preserved.get(track.path))))
     return cache.all()
   })
 
@@ -410,6 +423,7 @@ export const identifyPath = (
       return { kind: "missing" as const, path }
     }
     const probe = yield* identity.probe(path)
+    const cachedRow = cache.byPath(path)
     const snapshot: ProbeSnapshot = { ...probe, path }
     const others = cache.all().filter((track) => track.path !== path && track.playable)
     let existing: TrackRecord | undefined
@@ -456,6 +470,7 @@ export const identifyPath = (
           work: nextWork,
           mtimeMs: info.mtimeMs,
           size: info.size,
+          existing: cachedRow,
         }),
       )
       return { kind: "unplayable" as const, path }
@@ -466,6 +481,7 @@ export const identifyPath = (
       const storedAt = yield* moveIntoDuplicates(resolved, drop)
       cache.removePath(drop)
       const keepPath = decision.keepPath === drop ? path : decision.keepPath
+      const keepExisting = keepPath === path ? cachedRow : cache.byPath(keepPath)
       const keepProbe = keepPath === path ? probe : yield* identity.probe(keepPath)
       const keepInfo = yield* fs.stat(keepPath)
       const room = roomForPath(resolved, keepPath) ?? "inbox"
@@ -480,6 +496,7 @@ export const identifyPath = (
           work: nextWork,
           mtimeMs: keepInfo.mtimeMs,
           size: keepInfo.size,
+          existing: keepExisting,
         }),
       )
       return {
@@ -511,6 +528,7 @@ export const identifyPath = (
           work: nextWork,
           mtimeMs: loserInfo.mtimeMs,
           size: loserInfo.size,
+          existing: loser === path ? cachedRow : loserTrack,
         }),
       )
       const keepPath = keeperPath === loser ? coldPath : keeperPath
@@ -529,6 +547,7 @@ export const identifyPath = (
             work: nextWork,
             mtimeMs: keepInfo.mtimeMs,
             size: keepInfo.size,
+            existing: keepPath === path ? cachedRow : cache.byPath(keepPath),
           }),
         )
       }
@@ -564,6 +583,7 @@ export const identifyPath = (
         work: nextWork,
         mtimeMs: renamedInfo.mtimeMs,
         size: renamedInfo.size,
+        existing: cachedRow,
       }),
     )
     if (nearMiss && !existing) {
@@ -717,10 +737,20 @@ export const saveMetadata = (
         work: { ...work, fields: input.fields },
         mtimeMs: info.mtimeMs,
         size: info.size,
+        existing: current,
       }),
     )
     return dest
   })
+
+/** Persist BPM / key in the SQLite cache only. Never writes audio tags. */
+export const saveLibraryFields = (cache: IndexCache, path: string, input: LibraryFieldDraft) => {
+  const current = cache.byPath(path)
+  if (!current) return null
+  const next = applyLibraryFieldEdits(current, input)
+  cache.upsert(next)
+  return next
+}
 
 export const markProcessed = (resolved: ResolvedSettings, cache: IndexCache, path: string) =>
   Effect.gen(function* () {
@@ -746,6 +776,7 @@ export const markProcessed = (resolved: ResolvedSettings, cache: IndexCache, pat
         work: processed,
         mtimeMs: info.mtimeMs,
         size: info.size,
+        existing: current,
       }),
     )
     return dest
@@ -785,6 +816,7 @@ export const setDjLibrary = (
         work,
         mtimeMs: info.mtimeMs,
         size: info.size,
+        existing: current,
       }),
     )
     return dest
@@ -851,6 +883,7 @@ export const relocateToRoom = (
         work,
         mtimeMs: info.mtimeMs,
         size: info.size,
+        existing: current,
       }),
     )
     return dest
