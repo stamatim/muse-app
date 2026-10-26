@@ -13,6 +13,8 @@ export interface JsAudioTags {
   genres?: string
   remixer?: string
   label?: string
+  bpm?: string
+  key?: string
   hasCover: boolean
 }
 
