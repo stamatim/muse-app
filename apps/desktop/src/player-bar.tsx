@@ -23,6 +23,7 @@ import {
   PLAYER_CONTROL,
   PLAYER_COVER,
   PLAYER_HEIGHT,
+  PLAYER_PLAY,
   PLAYER_SIDE_LEFT,
   PLAYER_SIDE_RIGHT,
   PLAYER_SPEED_MIN,
@@ -30,6 +31,8 @@ import {
   PLAYER_VOLUME_ICON,
   PLAYER_VOLUME_WIDTH,
   PLAYER_WRAP,
+  playButtonPaint,
+  playButtonState,
 } from "./player-chrome.ts"
 import { repeatLabel, trackEnded, type RepeatMode } from "./play-queue.ts"
 import { player, requestFilePeaks, cancelFilePeaks, takeSnapshot, togglePlayback, type PlayerSnapshot } from "./player-runtime.ts"
@@ -275,7 +278,17 @@ export function PlayerBar({
         </HStack>
 
         <VStack gap="xs" grow style={{ minWidth: 0, justifyContent: "center" }}>
-          <HStack gap="sm" justify="center" style={{ flexShrink: 0 }}>
+          <HStack
+            gap="sm"
+            justify="center"
+            style={{
+              flexShrink: 0,
+              height: PLAYER_PLAY,
+              minHeight: PLAYER_PLAY,
+              maxHeight: PLAYER_PLAY,
+              alignItems: "center",
+            }}
+          >
             <IconButton
               name="shuffle"
               label={shuffle ? "Shuffle on" : "Shuffle off"}
@@ -285,12 +298,10 @@ export function PlayerBar({
               onClick={onShuffle}
             />
             <IconButton name="skipBack" label="Previous" size="sm" disabled={!hasQueue} onClick={onPrev} />
-            <IconButton
-              name={snap.playing ? "pause" : "play"}
-              label={snap.playing ? "Pause" : "Play"}
-              size="lg"
-              tone="primary"
-              disabled={!loaded && !onStart}
+            <PlayButton
+              playing={snap.playing}
+              loaded={loaded}
+              canStart={Boolean(onStart)}
               onClick={() => (loaded ? togglePlayback() : onStart?.())}
             />
             <IconButton name="skipForward" label="Next" size="sm" disabled={!hasQueue} onClick={onNext} />
@@ -351,6 +362,101 @@ export function PlayerBar({
         </HStack>
       </HStack>
     </VStack>
+  )
+}
+
+function PlayButton({
+  playing,
+  loaded,
+  canStart,
+  onClick,
+}: {
+  playing: boolean
+  loaded: boolean
+  canStart: boolean
+  onClick?: () => void
+}) {
+  const look = playButtonPaint(playButtonState(loaded, playing, canStart))
+  const disabled = look.disabled
+  const chrome = useChromeFocus()
+  const press = usePress(disabled)
+  const reduced = prefersReducedMotion()
+  const inset = pressInset(press.pressed, disabled, reduced)
+  const painted = innerSize(PLAYER_PLAY, inset)
+  const fillColor = look.fill === "primary" ? color.primary : "transparent"
+  const iconColor = look.fill === "primary" ? color.primaryForeground : color.mutedForeground
+  return (
+    <div
+      style={{
+        width: PLAYER_PLAY,
+        height: PLAYER_PLAY,
+        minWidth: PLAYER_PLAY,
+        minHeight: PLAYER_PLAY,
+        maxHeight: PLAYER_PLAY,
+        flexShrink: 0,
+        position: "relative",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        {...a11y({ role: "button", "aria-label": look.label })}
+        testId={look.label}
+        tabIndex={disabled ? undefined : 0}
+        onFocus={chrome.onFocus}
+        onBlur={chrome.onBlur}
+        onKeyDown={(event) => {
+          if (disabled) return
+          press.onKeyDown(event)
+          if (isActivateKey(event.key ?? event.keyChar ?? "")) onClick?.()
+        }}
+        onKeyUp={press.onKeyUp}
+        onMouseDown={disabled ? undefined : press.onMouseDown}
+        onMouseUp={press.onMouseUp}
+        onMouseLeave={press.onMouseLeave}
+        onClick={disabled ? undefined : onClick}
+        style={{
+          ...capturePointer,
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: PLAYER_PLAY,
+          height: PLAYER_PLAY,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          cursor: "default",
+          borderRadius: radius.full,
+          opacity: disabled ? motion.disabledOpacity : 1,
+          ...focusBorder(chrome.ring, "transparent", radius.full),
+          hover: disabled ? undefined : { backgroundColor: look.fill === "primary" ? color.primary : color.accent },
+        }}
+      >
+        <Motion.div
+          initial={false}
+          animate={{
+            width: painted,
+            height: painted,
+            opacity: pressOpacity(press.pressed, disabled),
+          }}
+          transition={pressTransition(reduced)}
+          style={{
+            ...passthrough,
+            width: painted,
+            height: painted,
+            borderRadius: radius.full,
+            backgroundColor: fillColor,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Icon name={look.icon} color={iconColor} size={space[4]} />
+        </Motion.div>
+      </div>
+    </div>
   )
 }
 

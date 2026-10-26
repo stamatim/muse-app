@@ -4,7 +4,6 @@ import { buildPaletteCommands } from "../command-palette.ts"
 import { CommandPalette } from "../components/ui/command-palette.tsx"
 import { ActionMenu } from "../components/ui/menu.tsx"
 import { Toaster } from "../components/ui/toaster.tsx"
-import { GAP } from "../layout.ts"
 import { TITLEBAR_CLEARANCE } from "../theme.ts"
 import { actionsForTracks, type TrackActionId } from "../track-actions.ts"
 import type { Toast } from "../toast-queue.ts"
@@ -52,20 +51,15 @@ export function LibraryOverlays({
         />
       ) : null}
       {menu ? (
-        <anchored
-          position={menu.x > 8 ? { x: menu.x, y: menu.y } : { x: 0, y: TITLEBAR_CLEARANCE + 120 }}
-          anchor="topLeft"
-          fit="switch"
-          snapMargin={GAP.sm}
-        >
-          <ActionMenu
-            items={actionsForTracks(menuTracks.length ? menuTracks : selected ? [selected] : [])}
-            onPick={(id) =>
-              void onPickAction(id as TrackActionId, selectionPaths.length ? selectionPaths : [menu.path])
-            }
-            onClose={onCloseMenu}
-          />
-        </anchored>
+        <ActionMenu
+          items={actionsForTracks(menuTracks.length ? menuTracks : selected ? [selected] : [])}
+          overlay={{
+            position: menu.x > 8 ? { x: menu.x, y: menu.y } : { x: 0, y: TITLEBAR_CLEARANCE + 120 },
+            anchor: "topLeft",
+          }}
+          onPick={(id) => void onPickAction(id as TrackActionId, selectionPaths.length ? selectionPaths : [menu.path])}
+          onClose={onCloseMenu}
+        />
       ) : null}
     </>
   )

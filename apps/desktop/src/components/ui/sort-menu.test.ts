@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { measure, radius } from "../../theme.ts"
+import { MENU_ROW_HEIGHT } from "./menu.tsx"
 import { SORT_CHECK_SLOT, SORT_KEYS, SORT_MENU_WIDTH } from "./sort-menu.tsx"
 
 describe("sort menu", () => {
@@ -18,5 +19,6 @@ describe("sort menu", () => {
       "Rate",
       "Source",
     ])
+    expect(MENU_ROW_HEIGHT).toBe(40)
   })
 })
