@@ -25,7 +25,7 @@ describe("shared menu surface", () => {
     expect(idle.backgroundColor).toBe(fill.raised)
     expect(active.backgroundColor).toBe(fill.raisedHover)
     expect(disabled.opacity).toBeLessThan(1)
-    expect(SORT_KEYS).toHaveLength(7)
+    expect(SORT_KEYS).toHaveLength(9)
   })
 
   test("ActionMenu and SortMenu paint on a deferred occluding layer", async () => {
