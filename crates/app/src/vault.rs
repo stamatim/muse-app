@@ -1,8 +1,9 @@
 //! Vault path resolution. CLI and env win; settings.json is the last fallback.
 
 use std::env;
-use std::fs;
 use std::path::{Path, PathBuf};
+
+use muse_domain::read_app_settings;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VaultSource {
@@ -44,42 +45,19 @@ pub fn cache_path(vault: &Path) -> PathBuf {
     vault.join(".muse").join("cache.sqlite")
 }
 
-/// Same locations as `packages/domain/src/settings.ts` `defaultSettingsPath`.
+/// Same locations as `packages/domain` / `muse_domain::default_settings_path`.
 pub fn default_settings_path() -> PathBuf {
-    if let Ok(path) = env::var("MUSE_SETTINGS_PATH") {
-        let path = path.trim();
-        if !path.is_empty() {
-            return PathBuf::from(path);
-        }
-    }
-    if cfg!(target_os = "macos") {
-        return home_dir()
-            .join("Library")
-            .join("Application Support")
-            .join("Muse")
-            .join("settings.json");
-    }
-    let base = env::var("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home_dir().join(".config"));
-    base.join("muse").join("settings.json")
+    muse_domain::default_settings_path()
 }
 
 pub fn vault_from_settings(path: &Path) -> Option<PathBuf> {
-    let raw = fs::read_to_string(path).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
-    value
-        .get("vaultPath")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+    let loaded = read_app_settings(path).ok()?;
+    loaded
+        .settings
+        .vault_path
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-}
-
-fn home_dir() -> PathBuf {
-    env::var("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."))
 }
 
 pub fn parse_cli_vault(args: impl IntoIterator<Item = String>) -> Result<Option<PathBuf>, String> {
@@ -89,7 +67,9 @@ pub fn parse_cli_vault(args: impl IntoIterator<Item = String>) -> Result<Option<
         match arg.as_str() {
             "--help" | "-h" => return Err("help".into()),
             "--vault" | "-v" => {
-                let value = args.next().ok_or_else(|| "--vault needs a path".to_string())?;
+                let value = args
+                    .next()
+                    .ok_or_else(|| "--vault needs a path".to_string())?;
                 vault = Some(PathBuf::from(value));
             }
             other if other.starts_with('-') => return Err(format!("unknown flag: {other}")),
@@ -102,6 +82,7 @@ pub fn parse_cli_vault(args: impl IntoIterator<Item = String>) -> Result<Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::io::Write;
 
     #[test]
