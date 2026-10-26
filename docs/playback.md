@@ -34,3 +34,9 @@ Unknown or overestimated duration therefore still stops. On EOF the discovered l
 ## Output thread
 
 The cpal callback pops a preallocated scratch buffer from a lock-free `AtomicU32` SPSC ring (`crates/player/src/ring.rs`). It does not allocate per buffer and does not take the decoder lock.
+
+The ring holds 384k interleaved samples — 4.0 s of stereo 48 kHz, about 4.35 s at 44.1 k. The decode thread must never drop a mapped chunk when the ring is only partly free: leftovers go to `pending_out` and wait for space. Dropping the tail (the old `free < 1024` sample check vs a 1024-frame stereo decode) kept pitch but skipped every other chunk, so tracks ran ~2× starting about 5 s in. Re-applying the same speed value does not seek or drain.
+
+## Core Audio
+
+macOS CoreAudio / cpal 0.15 is unreliable if the stream asks for the file rate or the first supported range (often mono, or `with_max_sample_rate()` = 96 kHz). The device can start at the current hardware format and then switch; a 1↔2 channel flip also sounds like ~2×. The engine pins the **default device rate and channel count** and resamples to that. It does not re-read `default_output_config` after the stream is open.

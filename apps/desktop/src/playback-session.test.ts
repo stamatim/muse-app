@@ -153,6 +153,22 @@ describe("async playback session", () => {
     expect(playback.pendingPath()).toBeNull()
   })
 
+  test("a load followed by a quick second load leaves only one active producer", async () => {
+    const fake = fakeEngine()
+    const playback = createPlayback(fake.engine)
+    const first = playback.playPathAsync("/one")
+    const second = playback.playPathAsync("/two")
+    expect(playback.pendingPath()).toBe("/two")
+    fake.resolve("/one")
+    fake.resolve("/two")
+    expect(await first).toBe("stale")
+    expect(await second).toBe("played")
+    expect(fake.playCalls).toEqual(["/two"])
+    expect(fake.path).toBe("/two")
+    expect(fake.playing).toBe(true)
+    expect(playback.pendingPath()).toBeNull()
+  })
+
   test("toggle during a pending load does not throw", () => {
     const fake = fakeEngine()
     const playback = createPlayback(fake.engine)

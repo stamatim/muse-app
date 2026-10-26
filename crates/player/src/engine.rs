@@ -10,6 +10,11 @@ use crate::ring::SampleRing;
 use crate::visualizer::{VisFrame, Visualizer, FFT_SIZE};
 use crate::PlayerError;
 
+/// Lock-free output ring, in interleaved samples. Stereo 48 kHz holds 4.0 s
+/// (≈4.35 s at 44.1 k). After that the producer refills behind the callback.
+/// A `free < 1024` check (samples, not frames) used to decode 1024 stereo
+/// frames into a half-full slot and drop the tail — same pitch, ~2× timeline,
+/// starting about 5 s into every track.
 const RING_CAP: usize = 384_000;
 
 pub struct Shared {
@@ -26,11 +31,13 @@ pub struct Shared {
     pub output_rate: AtomicU32,
     pub out_channels: AtomicU32,
     pub queue: SampleRing,
+    pub pending_out: Mutex<Vec<f32>>,
     pub tap: Mutex<Vec<f32>>,
     pub vis: Mutex<Visualizer>,
     pub path: Mutex<Option<String>>,
     pub host: Mutex<String>,
     pub error: Mutex<Option<String>>,
+    pub load_generation: AtomicU64,
 }
 
 #[derive(Debug, Clone)]
@@ -86,6 +93,11 @@ enum Cmd {
         frames: usize,
         reply: Sender<()>,
     },
+    ForceOutput {
+        sample_rate: u32,
+        channels: u32,
+        reply: Sender<()>,
+    },
     Shutdown,
 }
 
@@ -111,11 +123,13 @@ impl Player {
             output_rate: AtomicU32::new(0),
             out_channels: AtomicU32::new(0),
             queue: SampleRing::with_capacity(RING_CAP),
+            pending_out: Mutex::new(Vec::new()),
             tap: Mutex::new(Vec::new()),
             vis: Mutex::new(Visualizer::new()),
             path: Mutex::new(None),
             host: Mutex::new("idle".into()),
             error: Mutex::new(None),
+            load_generation: AtomicU64::new(0),
         });
         let (tx, rx) = mpsc::channel();
         let shared_worker = Arc::clone(&shared);
@@ -206,9 +220,39 @@ impl Player {
 
     /// Test helper: pretend the file advertised a different duration.
     pub fn override_duration_frames(&self, frames: u64) {
-        self.shared
-            .duration_frames
-            .store(frames, Ordering::Relaxed);
+        self.shared.duration_frames.store(frames, Ordering::Relaxed);
+    }
+
+    /// Test helper: pin the sink format the way a real device would after `Play`.
+    ///
+    /// Rebuilds the ring at the new rate/channel count so queued file-rate
+    /// samples are not played as if they were already device-rate.
+    pub fn force_output_format(&self, sample_rate: u32, channels: u32) {
+        let (reply, rx) = mpsc::channel();
+        if self
+            .cmd
+            .send(Cmd::ForceOutput {
+                sample_rate: sample_rate.max(1),
+                channels: channels.max(1),
+                reply,
+            })
+            .is_err()
+        {
+            return;
+        }
+        let _ = rx.recv_timeout(Duration::from_secs(2));
+    }
+
+    pub fn load_generation(&self) -> u64 {
+        self.shared.load_generation.load(Ordering::Relaxed)
+    }
+
+    pub fn queued_samples(&self) -> usize {
+        self.shared.queue.len() + self.shared.pending_out.lock().unwrap().len()
+    }
+
+    pub fn tap_samples(&self) -> Vec<f32> {
+        self.shared.tap.lock().unwrap().clone()
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -219,7 +263,11 @@ impl Player {
         let playing = self.shared.playing.load(Ordering::Relaxed);
         let output_rate = self.shared.output_rate.load(Ordering::Relaxed);
         let file_rate = self.shared.file_rate.load(Ordering::Relaxed);
-        let rate = if output_rate > 0 { output_rate } else { file_rate };
+        let rate = if output_rate > 0 {
+            output_rate
+        } else {
+            file_rate
+        };
         let channels = self.shared.out_channels.load(Ordering::Relaxed).max(1);
         let vis_frame = {
             let mut vis = self.shared.vis.lock().unwrap();
@@ -296,13 +344,16 @@ fn worker_main(cmd_rx: Receiver<Cmd>, shared: Arc<Shared>) {
                     shared.playing.store(false, Ordering::Relaxed);
                     shared.ended.store(false, Ordering::Relaxed);
                     shared.decoder_eof.store(false, Ordering::Relaxed);
+                    shared.load_generation.fetch_add(1, Ordering::Relaxed);
                     drop(stream.take());
                     silent = true;
                     reset_transport(&shared);
                     shared.tap.lock().unwrap().clear();
                     shared.vis.lock().unwrap().reset();
                     let result = StreamingDecoder::open(&path).map(|opened| {
-                        shared.file_rate.store(opened.sample_rate, Ordering::Relaxed);
+                        shared
+                            .file_rate
+                            .store(opened.sample_rate, Ordering::Relaxed);
                         shared
                             .file_channels
                             .store(opened.channels, Ordering::Relaxed);
@@ -344,7 +395,7 @@ fn worker_main(cmd_rx: Receiver<Cmd>, shared: Arc<Shared>) {
                     drop(stream.take());
                     let result = match try_start_output(&shared) {
                         Ok((started, info)) => {
-                            apply_output_info(&shared, &info, decoder.as_ref());
+                            apply_output_info(&shared, &info, decoder.as_mut());
                             stream = Some(started);
                             silent = false;
                             *shared.host.lock().unwrap() = info.host;
@@ -404,17 +455,21 @@ fn worker_main(cmd_rx: Receiver<Cmd>, shared: Arc<Shared>) {
                         .store(volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
                 }
                 Cmd::SetSpeed(speed) => {
-                    shared
-                        .speed
-                        .store(speed.clamp(0.5, 2.0).to_bits(), Ordering::Relaxed);
-                    if let Some(dec) = decoder.as_mut() {
-                        let rate = shared.output_rate.load(Ordering::Relaxed).max(1);
-                        let seconds =
-                            shared.position_frames.load(Ordering::Relaxed) as f64 / rate as f64;
-                        if dec.seek(seconds).is_ok() {
-                            drain_queue(&shared);
-                            shared.tap.lock().unwrap().clear();
-                            shared.decoder_eof.store(false, Ordering::Relaxed);
+                    let speed = speed.clamp(0.5, 2.0);
+                    let prev = playback_speed(&shared);
+                    shared.speed.store(speed.to_bits(), Ordering::Relaxed);
+                    // Re-applying 1× (settings restore, player-bar effect) must
+                    // not seek or drain. That would skip queued audio.
+                    if (speed - prev).abs() >= f32::EPSILON {
+                        if let Some(dec) = decoder.as_mut() {
+                            let rate = shared.output_rate.load(Ordering::Relaxed).max(1);
+                            let seconds =
+                                shared.position_frames.load(Ordering::Relaxed) as f64 / rate as f64;
+                            if dec.seek(seconds).is_ok() {
+                                drain_queue(&shared);
+                                shared.tap.lock().unwrap().clear();
+                                shared.decoder_eof.store(false, Ordering::Relaxed);
+                            }
                         }
                     }
                 }
@@ -438,6 +493,22 @@ fn worker_main(cmd_rx: Receiver<Cmd>, shared: Arc<Shared>) {
                     {
                         shared.playing.store(false, Ordering::Relaxed);
                     }
+                    let _ = reply.send(());
+                }
+                Cmd::ForceOutput {
+                    sample_rate,
+                    channels,
+                    reply,
+                } => {
+                    apply_output_info(
+                        &shared,
+                        &OutputInfo {
+                            host: shared.host.lock().unwrap().clone(),
+                            sample_rate,
+                            channels,
+                        },
+                        decoder.as_mut(),
+                    );
                     let _ = reply.send(());
                 }
             }
@@ -466,16 +537,33 @@ fn try_start_output(shared: &Arc<Shared>) -> Result<(cpal::Stream, OutputInfo), 
     output::start_stream(Arc::clone(shared))
 }
 
-fn apply_output_info(shared: &Shared, info: &OutputInfo, decoder: Option<&StreamingDecoder>) {
-    shared.output_rate.store(info.sample_rate, Ordering::Relaxed);
+fn apply_output_info(shared: &Shared, info: &OutputInfo, decoder: Option<&mut StreamingDecoder>) {
+    let old_rate = shared.output_rate.load(Ordering::Relaxed);
+    let old_ch = shared.out_channels.load(Ordering::Relaxed);
+    let seconds = if old_rate > 0 {
+        shared.position_frames.load(Ordering::Relaxed) as f64 / old_rate as f64
+    } else {
+        0.0
+    };
+    shared
+        .output_rate
+        .store(info.sample_rate, Ordering::Relaxed);
     shared.out_channels.store(info.channels, Ordering::Relaxed);
-    if let Some(dec) = decoder {
+    if let Some(dec) = decoder.as_ref() {
         let duration = if dec.sample_rate == 0 || info.sample_rate == 0 {
             0
         } else {
-            (dec.duration_frames as u128 * info.sample_rate as u128 / dec.sample_rate as u128) as u64
+            (dec.duration_frames as u128 * info.sample_rate as u128 / dec.sample_rate as u128)
+                as u64
         };
         shared.duration_frames.store(duration, Ordering::Relaxed);
+    }
+    let changed = old_rate != info.sample_rate || old_ch != info.channels;
+    if changed {
+        if let Some(dec) = decoder {
+            let _ = dec.seek(seconds);
+        }
+        after_decoder_seek(shared, seconds);
     }
 }
 
@@ -521,6 +609,7 @@ fn should_restart_from_start(shared: &Shared, decoder: Option<&StreamingDecoder>
 }
 
 pub fn drain_queue(shared: &Shared) {
+    shared.pending_out.lock().unwrap().clear();
     shared.queue.clear();
 }
 
@@ -535,16 +624,24 @@ pub fn try_pop_samples(shared: &Shared, buf: &mut [f32]) -> usize {
 fn fill_queue(shared: &Shared, decoder: &mut StreamingDecoder, min_frames: usize) {
     if decoder.eof {
         shared.decoder_eof.store(true, Ordering::Relaxed);
+        flush_pending(shared);
         return;
     }
     let out_rate = shared.output_rate.load(Ordering::Relaxed).max(1);
     let out_ch = shared.out_channels.load(Ordering::Relaxed).max(1) as usize;
-    let file_rate = decoder.sample_rate.max(1);
-    let file_ch = decoder.channels.max(1) as usize;
     let min_samples = min_frames * out_ch;
-    let mut pushed = 0usize;
+    let mut pushed = flush_pending(shared);
     loop {
-        if shared.queue.free() < 1024 || pushed >= min_samples || decoder.eof {
+        if pushed >= min_samples || decoder.eof {
+            break;
+        }
+        let file_rate = decoder.sample_rate.max(1);
+        let from = source_rate(file_rate, playback_speed(shared));
+        // 1024 file frames, worst-case output samples after speed + rate + channel map.
+        let chunk_out_frames =
+            ((1024u64 * out_rate as u64 + u64::from(from) - 1) / u64::from(from)).max(1) as usize;
+        let chunk_out_samples = chunk_out_frames * out_ch;
+        if shared.queue.free() < chunk_out_samples {
             break;
         }
         let Ok(frames) = decoder.read_frames(1024) else {
@@ -555,14 +652,37 @@ fn fill_queue(shared: &Shared, decoder: &mut StreamingDecoder, min_frames: usize
             decoder.eof = true;
             break;
         }
-        let from = source_rate(file_rate, playback_speed(shared));
+        let file_ch = decoder.channels.max(1) as usize;
+        let from = source_rate(decoder.sample_rate.max(1), playback_speed(shared));
         let resampled = resample_interleaved(&frames, file_ch, from, out_rate);
         let mapped = map_channels(&resampled, file_ch, out_ch);
-        pushed += shared.queue.push(&mapped);
+        pushed += push_mapped(shared, &mapped);
     }
     if decoder.eof {
         shared.decoder_eof.store(true, Ordering::Relaxed);
     }
+}
+
+fn flush_pending(shared: &Shared) -> usize {
+    let mut pending = shared.pending_out.lock().unwrap();
+    if pending.is_empty() {
+        return 0;
+    }
+    let n = shared.queue.push(&pending);
+    pending.drain(..n);
+    n
+}
+
+fn push_mapped(shared: &Shared, mapped: &[f32]) -> usize {
+    let n = shared.queue.push(mapped);
+    if n < mapped.len() {
+        shared
+            .pending_out
+            .lock()
+            .unwrap()
+            .extend_from_slice(&mapped[n..]);
+    }
+    n
 }
 
 fn consume_frames(shared: &Shared, frames: usize) {
@@ -662,7 +782,7 @@ pub fn resample_interleaved(samples: &[f32], channels: usize, from: u32, to: u32
         return samples.to_vec();
     }
     let in_frames = samples.len() / channels;
-    let out_frames = (in_frames as u64 * to as u64 / from as u64).max(1) as usize;
+    let out_frames = ((in_frames as f64 * to as f64 / from as f64).round() as usize).max(1);
     let mut out = vec![0.0f32; out_frames * channels];
     for of in 0..out_frames {
         let src = of as f64 * from as f64 / to as f64;
