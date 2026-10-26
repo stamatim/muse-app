@@ -61,3 +61,25 @@ export const remainingLabel = (positionSecs: number, duration: number, dragRatio
   `-${formatTime(remainingSecs(positionSecs, duration, dragRatio))}`
 
 export const controlBox = (kind: "play" | "control"): number => (kind === "play" ? PLAYER_PLAY : PLAYER_CONTROL)
+
+export type PlayButtonState = "disabled" | "idle" | "ready" | "playing"
+
+/** Nothing loaded is idle/disabled, never the filled primary circle. */
+export const playButtonState = (loaded: boolean, playing: boolean, canStart: boolean): PlayButtonState => {
+  if (!loaded && !canStart) return "disabled"
+  if (!loaded) return "idle"
+  if (playing) return "playing"
+  return "ready"
+}
+
+export const playButtonPaint = (state: PlayButtonState) => {
+  const live = state === "ready" || state === "playing"
+  return {
+    fill: live ? ("primary" as const) : ("none" as const),
+    icon: (state === "playing" ? "pause" : "play") as "play" | "pause",
+    radius: "full" as const,
+    size: PLAYER_PLAY,
+    disabled: state === "disabled",
+    label: state === "playing" ? "Pause" : "Play",
+  }
+}

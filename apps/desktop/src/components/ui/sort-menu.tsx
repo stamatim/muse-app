@@ -1,21 +1,19 @@
 import type { TrackSort } from "@muse/domain"
-import { motion as Motion } from "@gpuix/react"
 import { useEffect, useState } from "react"
 
 import { a11y, isActivateKey } from "../../a11y.ts"
 import { useChromeFocus } from "../../chrome-focus.ts"
 import { focusBorder } from "../../focus-style.ts"
-import { capturePointer, hitBox } from "../../hit.ts"
+import { hitBox } from "../../hit.ts"
 import { GAP, stackStyle } from "../../layout.ts"
 import { applyMenuKey, interpretMenuKey } from "../../menu-nav.ts"
-import { overlayEnter, prefersReducedMotion } from "../../press-paint.ts"
-import { color, fill, measure, radius, stroke, type } from "../../theme.ts"
-import { Divider } from "./divider.tsx"
+import { color, fill, measure, radius, type } from "../../theme.ts"
 import { Icon } from "./icon.tsx"
+import { MENU_SURFACE_FILL, MenuSeparator, MenuSurface, menuRowStyle } from "./menu.tsx"
 import { Txt } from "./txt.tsx"
 
 export const SORT_CHECK_SLOT = 16
-export const SORT_MENU_WIDTH = 220
+export const SORT_MENU_WIDTH = measure.menu
 
 export const SORT_KEYS: { id: TrackSort; label: string }[] = [
   { id: "title", label: "Title" },
@@ -62,7 +60,6 @@ export function SortMenu({
   onSortDir: (value: "asc" | "desc") => void
 }) {
   const chrome = useChromeFocus()
-  const enter = overlayEnter(prefersReducedMotion())
   const [active, setActive] = useState(0)
 
   useEffect(() => {
@@ -148,59 +145,36 @@ export function SortMenu({
         <Icon name="chevronDown" color={open ? color.foreground : color.mutedForeground} size={type.size.bodyLg} />
       </div>
       {open ? (
-        <Motion.div
-          initial={enter.initial}
-          animate={enter.animate}
-          transition={enter.transition}
-          style={{
-            position: "absolute",
-            top: measure.controlSm + GAP.xs,
-            right: 0,
-            width: SORT_MENU_WIDTH,
-          }}
+        <MenuSurface
+          testId="sort-menu-panel"
+          label="Sort tracks"
+          width={SORT_MENU_WIDTH}
+          overlay={{ side: "bottom", align: "end", gap: GAP.xs }}
+          onKeyDown={onMenuKey}
+          onMouseDownOutside={() => onOpenChange(false)}
         >
-          <div
-            {...a11y({ role: "menu", "aria-label": "Sort tracks" })}
-            testId="sort-menu-panel"
-            tabIndex={0}
-            autoFocus
-            onKeyDown={onMenuKey}
-            style={{
-              ...capturePointer,
-              paddingTop: GAP.xs,
-              paddingBottom: GAP.xs,
-              borderRadius: radius.lg,
-              backgroundColor: fill.raised,
-              borderWidth: stroke.hairline,
-              borderColor: color.border,
-              ...stackStyle({ direction: "column", gap: "none" }),
-            }}
-          >
-            {SORT_KEYS.map((entry, index) => (
-              <SortMenuItem
-                key={entry.id}
-                label={entry.label}
-                checked={sortBy === entry.id}
-                active={index === active}
-                onClick={() => pick({ kind: "key", id: entry.id, label: entry.label })}
-                onMenuKey={onMenuKey}
-              />
-            ))}
-            <div style={{ paddingLeft: GAP.md, paddingRight: GAP.md, paddingTop: GAP.xs, paddingBottom: GAP.xs }}>
-              <Divider />
-            </div>
-            {DIRS.map((entry, index) => (
-              <SortMenuItem
-                key={entry.id}
-                label={entry.label}
-                checked={sortDir === entry.id}
-                active={SORT_KEYS.length + index === active}
-                onClick={() => pick({ kind: "dir", id: entry.id, label: entry.label })}
-                onMenuKey={onMenuKey}
-              />
-            ))}
-          </div>
-        </Motion.div>
+          {SORT_KEYS.map((entry, index) => (
+            <SortMenuItem
+              key={entry.id}
+              label={entry.label}
+              checked={sortBy === entry.id}
+              active={index === active}
+              onClick={() => pick({ kind: "key", id: entry.id, label: entry.label })}
+              onMenuKey={onMenuKey}
+            />
+          ))}
+          <MenuSeparator />
+          {DIRS.map((entry, index) => (
+            <SortMenuItem
+              key={entry.id}
+              label={entry.label}
+              checked={sortDir === entry.id}
+              active={SORT_KEYS.length + index === active}
+              onClick={() => pick({ kind: "dir", id: entry.id, label: entry.label })}
+              onMenuKey={onMenuKey}
+            />
+          ))}
+        </MenuSurface>
       ) : null}
     </div>
   )
@@ -230,19 +204,9 @@ function SortMenuItem({
       onClick={onClick}
       onKeyDown={onMenuKey}
       style={{
-        ...hitBox,
-        height: measure.control,
-        minHeight: measure.control,
-        maxHeight: measure.control,
-        flexShrink: 0,
-        ...stackStyle({ direction: "row", gap: "sm", align: "center" }),
-        paddingLeft: GAP.md,
-        paddingRight: GAP.md,
+        ...menuRowStyle(active),
         overflow: "hidden",
-        backgroundColor: active ? fill.raisedHover : fill.raised,
-        cursor: "default",
         ...focusBorder(chrome.ring || active),
-        hover: { backgroundColor: fill.raisedHover },
       }}
     >
       <Txt
@@ -262,6 +226,7 @@ function SortMenuItem({
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
+          backgroundColor: active ? fill.raisedHover : MENU_SURFACE_FILL,
         }}
       >
         {checked ? <Icon name="check" color={color.foreground} size={type.size.bodyLg} /> : null}
