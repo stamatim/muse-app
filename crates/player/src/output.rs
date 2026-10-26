@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SampleFormat, SizedSample, Stream};
+use cpal::{FromSample, SampleFormat, SizedSample, Stream, SupportedStreamConfig};
 
 use crate::engine::{apply_output_samples, try_pop_samples, Shared};
 
@@ -23,33 +23,15 @@ pub fn start_stream(shared: Arc<Shared>) -> Result<(Stream, OutputInfo), String>
     let device = host
         .default_output_device()
         .ok_or_else(|| "no output device".to_string())?;
-    let file_rate = shared.file_rate.load(Ordering::Relaxed);
     let default = device
         .default_output_config()
         .map_err(|err| err.to_string())?;
 
-    let mut chosen = default.clone();
-    if let Ok(configs) = device.supported_output_configs() {
-        let ranges: Vec<_> = configs.collect();
-        let pick = |want_f32: bool| {
-            ranges.iter().find_map(|range| {
-                if want_f32 && range.sample_format() != SampleFormat::F32 {
-                    return None;
-                }
-                if file_rate > 0
-                    && range.min_sample_rate().0 <= file_rate
-                    && range.max_sample_rate().0 >= file_rate
-                {
-                    range.try_with_sample_rate(cpal::SampleRate(file_rate))
-                } else {
-                    Some(range.with_max_sample_rate())
-                }
-            })
-        };
-        if let Some(config) = pick(true).or_else(|| pick(false)) {
-            chosen = config;
-        }
-    }
+    // Pin the device default. On CoreAudio (cpal 0.15) a non-default rate or
+    // channel count often starts at the current hardware format and then the
+    // HAL switches. A 1↔2 channel flip sounds like ~2×; 48k↔96k is exactly 2×.
+    // Resample in the engine instead of asking the device to change.
+    let chosen = prefer_f32_matching_default(&device, default);
 
     let sample_rate = chosen.sample_rate().0;
     let channels = chosen.channels() as u32;
@@ -70,6 +52,40 @@ pub fn start_stream(shared: Arc<Shared>) -> Result<(Stream, OutputInfo), String>
     };
     stream.play().map_err(|err| err.to_string())?;
     Ok((stream, info))
+}
+
+/// Keep the default rate and channel count. Only upgrade the sample format to
+/// f32 when the device offers that pair. Never pick the first supported range
+/// (often mono, or `with_max_sample_rate()` = 96 kHz).
+pub fn prefer_f32_matching_default(
+    device: &cpal::Device,
+    default: SupportedStreamConfig,
+) -> SupportedStreamConfig {
+    if default.sample_format() == SampleFormat::F32 {
+        return default;
+    }
+    let want_rate = default.sample_rate();
+    let want_ch = default.channels();
+    if let Ok(configs) = device.supported_output_configs() {
+        for range in configs {
+            if range.sample_format() != SampleFormat::F32 || range.channels() != want_ch {
+                continue;
+            }
+            if range.min_sample_rate() > want_rate || range.max_sample_rate() < want_rate {
+                continue;
+            }
+            if let Some(cfg) = range.try_with_sample_rate(want_rate) {
+                return cfg;
+            }
+        }
+    }
+    default
+}
+
+/// Rate/channel pick used by tests. Always follows the device default so a
+/// later HAL switch cannot reinterpret queued frames.
+pub fn pick_device_format(default_rate: u32, default_channels: u32, _file_rate: u32) -> (u32, u32) {
+    (default_rate.max(1), default_channels.max(1))
 }
 
 fn build<T>(
