@@ -35,7 +35,7 @@ This player is for listening, not A→B mix tries. Mix graph, timed sets, and cu
 
 ## Develop
 
-Needs Bun, a current stable Rust toolchain (1.89+), ALSA headers on Linux (`libasound2-dev`), and on macOS the usual gpuix/GPU stack.
+Needs Bun, a current stable Rust toolchain (1.99.1; required by the gpui-kit spike), ALSA headers on Linux (`libasound2-dev`), and on macOS the usual gpuix/GPU stack. The gpuix app itself still builds with 1.89; the workspace pin is 1.99.1 so `cargo test --workspace` can compile `muse-kit`.
 
 ```bash
 bun install
@@ -58,7 +58,7 @@ Linux cannot produce a real `.dmg` (`hdiutil` is macOS-only). Do not rename a zi
 
 ### On a Mac (Stamati)
 
-Needs Bun 1.4+, Rust 1.89, and Xcode CLT. Signing is optional for a private pass-around.
+Needs Bun 1.4+, Rust 1.99.1, and Xcode CLT. Signing is optional for a private pass-around.
 
 ```bash
 bun install
@@ -103,6 +103,7 @@ apps/desktop          gpuix UI (boot.ts is the packaged entry)
 packages/domain       Effect library workflows
 crates/identity       decode + chromaprint + tags
 crates/player         hi-fi output + visualizer FFT
+crates/app            gpui-kit spike (`muse-kit`); see docs/gpui-kit-spike.md
 native/identity       napi bindings
 native/player         napi bindings
 scripts/package-macos.ts   Mac .app / .dmg packager
