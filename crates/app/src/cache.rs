@@ -1,9 +1,8 @@
 //! Read-only adapter for `{vault}/.muse/cache.sqlite`.
 //!
-//! Current Muse writes schema v1 (`fields` JSON). The spike brief asked for
-//! schema v2 (`bpm` / `musical_key` columns). This reader accepts both: a
-//! dedicated column wins, then `fields.bpm` / `fields.musical_key` /
-//! `fields.key`.
+//! Muse writes schema v2 (`bpm` / `musical_key` columns, PR #45). This reader
+//! also accepts v1 (`fields` JSON). A dedicated column wins, then
+//! `fields.bpm` / `fields.musical_key` / `fields.key`.
 
 use std::collections::HashSet;
 use std::path::Path;

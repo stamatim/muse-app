@@ -18,7 +18,7 @@ It reads `{vault}/.muse/cache.sqlite` read-only. No vault argument falls back to
 - `Sidebar` was enough for a room stub.
 - Theme mapping: `Theme::change(Dark)` then `Theme::update` to write Muse hex tokens. Kit documents that mode changes must not share a closure with color edits.
 - Headless `#[gpui_kit::test]` ran on Linux (this CI image). `test-support` plus cell `ElementId`s made row and sort assertions straightforward.
-- Cache reader accepted today's schema (`fields` JSON) and a v2-shaped table (`bpm` / `musical_key` columns). Current `packages/domain` still writes v1 only; BPM/key live in `fields` until a later domain change.
+- Cache reader accepted both schema v1 (`fields` JSON) and schema v2 (`bpm` / `musical_key` columns). Main now writes v2 via `packages/domain` (PR #45); column values win when both are present.
 
 ## What fought back
 
@@ -90,7 +90,7 @@ Recommended next step if this spike looks right on a Mac: keep `muse-kit` as a n
 
 ## macOS run
 
-Needs Xcode CLT and the same Rust 1.89 toolchain as the rest of the repo (or newer, if Kit refuses 1.89).
+Needs Xcode CLT and Rust **1.99.1** (`rust-toolchain.toml`). Kit will not compile on 1.89.
 
 ```bash
 git checkout <this-branch>
