@@ -135,6 +135,7 @@ fn hex_lower(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lofty::file::{AudioFile, TaggedFileExt};
     use std::io::Write;
     use tempfile::tempdir;
 
@@ -223,6 +224,8 @@ mod tests {
                 genres: Some("minimal, techno".into()),
                 remixer: Some("A Friend".into()),
                 label: Some("Workshop".into()),
+                bpm: None,
+                key: None,
                 has_cover: false,
             },
         )
@@ -234,5 +237,36 @@ mod tests {
         assert_eq!(read.genres.as_deref(), Some("minimal, techno"));
         assert_eq!(read.remixer.as_deref(), Some("A Friend"));
         assert_eq!(read.label.as_deref(), Some("Workshop"));
+    }
+
+    #[test]
+    fn reads_bpm_and_initial_key_from_embedded_tags() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("keyed.wav");
+        sine_wav(&path, 440.0, 1.0, 44100);
+        let p = path.to_str().unwrap();
+        write_tags(
+            p,
+            &AudioTags {
+                title: Some("Keyed".into()),
+                ..AudioTags::default()
+            },
+        )
+        .unwrap();
+        let mut tagged = lofty::probe::Probe::open(p).unwrap().read().unwrap();
+        let tag = tagged.primary_tag_mut().expect("primary tag");
+        tag.insert_text(lofty::tag::ItemKey::IntegerBpm, "128".into());
+        tag.insert_text(lofty::tag::ItemKey::Bpm, "128.0".into());
+        tag.insert_text(lofty::tag::ItemKey::InitialKey, "8A".into());
+        tagged
+            .save_to_path(p, lofty::config::WriteOptions::default())
+            .unwrap();
+        let read = read_tags(p).unwrap();
+        assert!(
+            read.bpm.as_deref() == Some("128") || read.bpm.as_deref() == Some("128.0"),
+            "bpm={:?}",
+            read.bpm
+        );
+        assert_eq!(read.key.as_deref(), Some("8A"));
     }
 }

@@ -37,6 +37,7 @@ describe("app settings", () => {
       volume: 0.4,
       muted: true,
       playbackSpeed: 1.25,
+      keyNotation: "musical" as const,
     }
     await saveAppSettings(next, path)
     await flushAppSettings()

@@ -1,4 +1,4 @@
-import type { NearMissDecision, NearMissRecord, TrackRecord, TrackSort } from "@muse/domain"
+import type { KeyNotation, NearMissDecision, NearMissRecord, TrackRecord, TrackSort } from "@muse/domain"
 
 import { Divider } from "../components/ui/divider.tsx"
 import { ResizeHandle } from "../components/ui/resize-handle.tsx"
@@ -49,6 +49,7 @@ export function LibraryRoom({
   compactBar,
   coverFor,
   coverPending,
+  keyNotation,
   onClearSearch,
   onPlayNext,
   onAddQueue,
@@ -64,6 +65,10 @@ export function LibraryRoom({
   setTags,
   fields,
   setFields,
+  bpm,
+  setBpm,
+  musicalKey,
+  setMusicalKey,
   schema,
   coverPath,
   setCoverPath,
@@ -73,6 +78,7 @@ export function LibraryRoom({
   onBrowseCover,
   onDropCover,
   onSave,
+  onSaveLibraryFields,
   onProcessed,
   onDj,
   onAskTrash,
@@ -117,6 +123,7 @@ export function LibraryRoom({
   compactBar: boolean
   coverFor: (path: string | null | undefined) => string | null
   coverPending: (path: string | null | undefined) => boolean
+  keyNotation: KeyNotation
   onClearSearch: () => void
   onPlayNext: () => void
   onAddQueue: () => void
@@ -132,6 +139,10 @@ export function LibraryRoom({
   setTags: (tags: TagDraft) => void
   fields: Record<string, string>
   setFields: (fields: Record<string, string>) => void
+  bpm: string
+  setBpm: (value: string) => void
+  musicalKey: string
+  setMusicalKey: (value: string) => void
   schema: import("@muse/domain").SchemaField[]
   coverPath: string
   setCoverPath: (value: string) => void
@@ -141,6 +152,7 @@ export function LibraryRoom({
   onBrowseCover: () => void
   onDropCover: (path: string) => void
   onSave: () => void
+  onSaveLibraryFields: () => void
   onProcessed: () => void
   onDj: (on: boolean) => void
   onAskTrash: () => void
@@ -192,6 +204,7 @@ export function LibraryRoom({
           compactBar={compactBar}
           coverFor={coverFor}
           coverPending={coverPending}
+          keyNotation={keyNotation}
           onClearSearch={onClearSearch}
           onPlayNext={onPlayNext}
           onAddQueue={onAddQueue}
@@ -215,6 +228,11 @@ export function LibraryRoom({
         setTags={setTags}
         fields={fields}
         setFields={setFields}
+        bpm={bpm}
+        setBpm={setBpm}
+        musicalKey={musicalKey}
+        setMusicalKey={setMusicalKey}
+        keyNotation={keyNotation}
         schema={schema}
         onTyping={onTyping}
         coverSrc={coverFor(selected?.path)}
@@ -229,6 +247,7 @@ export function LibraryRoom({
         onBrowseCover={onBrowseCover}
         onDropCover={onDropCover}
         onSave={onSave}
+        onSaveLibraryFields={onSaveLibraryFields}
         onProcessed={onProcessed}
         onDj={onDj}
         trashAsk={trashAsk}

@@ -2,7 +2,7 @@ use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe;
-use lofty::tag::{Accessor, ItemKey, Tag};
+use lofty::tag::{Accessor, ItemKey, ItemValue, Tag};
 
 use crate::IdentityError;
 
@@ -17,6 +17,8 @@ pub struct AudioTags {
     pub genres: Option<String>,
     pub remixer: Option<String>,
     pub label: Option<String>,
+    pub bpm: Option<String>,
+    pub key: Option<String>,
     pub has_cover: bool,
 }
 
@@ -49,6 +51,8 @@ pub fn read_tags(path: &str) -> Result<AudioTags, IdentityError> {
         genres: nonempty(tag.genre().map(|s| s.to_string())),
         remixer: text(tag, ItemKey::Remixer),
         label: text(tag, ItemKey::Label).or_else(|| text(tag, ItemKey::Publisher)),
+        bpm: first_text(tag, &[ItemKey::Bpm, ItemKey::IntegerBpm]),
+        key: first_text(tag, &[ItemKey::InitialKey]),
         has_cover: tagged.tags().iter().any(|entry| !entry.pictures().is_empty()),
     })
 }
@@ -131,7 +135,19 @@ fn ensure_primary_tag(
 }
 
 fn text(tag: &Tag, key: ItemKey) -> Option<String> {
-    nonempty(tag.get_string(&key).map(|s| s.to_string()))
+    nonempty(tag.get_string(&key).map(|s| s.to_string())).or_else(|| item_text(tag, &key))
+}
+
+fn first_text(tag: &Tag, keys: &[ItemKey]) -> Option<String> {
+    keys.iter().find_map(|key| text(tag, key.clone()))
+}
+
+fn item_text(tag: &Tag, key: &ItemKey) -> Option<String> {
+    let item = tag.get(key)?;
+    match item.value() {
+        ItemValue::Text(value) => nonempty(Some(value.to_string())),
+        _ => None,
+    }
 }
 
 fn nonempty(value: Option<String>) -> Option<String> {

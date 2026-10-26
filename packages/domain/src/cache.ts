@@ -2,7 +2,10 @@ import { Database } from "bun:sqlite"
 
 import type { Room, TrackQuery, TrackRecord, TrackSort } from "./types.ts"
 
-const SCHEMA = `
+/** Unversioned vaults created before this table are treated as version 1. */
+export const SCHEMA_VERSION = 2
+
+const SCHEMA_V1 = `
 CREATE TABLE IF NOT EXISTS tracks (
   path TEXT PRIMARY KEY,
   identity TEXT NOT NULL,
@@ -37,7 +40,66 @@ CREATE TABLE IF NOT EXISTS tracks (
 );
 CREATE INDEX IF NOT EXISTS tracks_identity ON tracks(identity);
 CREATE INDEX IF NOT EXISTS tracks_room ON tracks(room);
+CREATE TABLE IF NOT EXISTS schema_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 `
+
+const COLUMN_MIGRATIONS: Record<number, { table: string; name: string; decl: string }[]> = {
+  2: [
+    { table: "tracks", name: "bpm", decl: "REAL" },
+    { table: "tracks", name: "musical_key", decl: "TEXT" },
+    { table: "tracks", name: "bpm_user_edited", decl: "INTEGER NOT NULL DEFAULT 0" },
+    { table: "tracks", name: "key_user_edited", decl: "INTEGER NOT NULL DEFAULT 0" },
+  ],
+}
+
+type TableInfoRow = { name: string }
+
+const tableExists = (db: Database, table: string): boolean => {
+  const row = db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = $name").get({
+    $name: table,
+  }) as { name: string } | null
+  return Boolean(row)
+}
+
+const columnNames = (db: Database, table: string): Set<string> => {
+  const rows = db.query(`PRAGMA table_info(${table})`).all() as TableInfoRow[]
+  return new Set(rows.map((row) => row.name))
+}
+
+const addColumnIfMissing = (db: Database, table: string, name: string, decl: string): void => {
+  if (!tableExists(db, table)) return
+  if (columnNames(db, table).has(name)) return
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${decl}`)
+}
+
+export const readSchemaVersion = (db: Database): number => {
+  if (!tableExists(db, "schema_meta")) return tableExists(db, "tracks") ? 1 : 0
+  const row = db.query("SELECT value FROM schema_meta WHERE key = 'version'").get() as { value: string } | null
+  const parsed = row ? Number.parseInt(row.value, 10) : Number.NaN
+  if (Number.isFinite(parsed) && parsed > 0) return parsed
+  return tableExists(db, "tracks") ? 1 : 0
+}
+
+const writeSchemaVersion = (db: Database, version: number): void => {
+  db.query("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('version', $value)").run({
+    $value: String(version),
+  })
+}
+
+/** Idempotent: v1 CREATE is IF NOT EXISTS; later versions only ADD missing columns. */
+export const migrateCache = (db: Database): number => {
+  db.exec(SCHEMA_V1)
+  for (let next = 2; next <= SCHEMA_VERSION; next++) {
+    for (const column of COLUMN_MIGRATIONS[next] ?? []) {
+      addColumnIfMissing(db, column.table, column.name, column.decl)
+    }
+  }
+  writeSchemaVersion(db, SCHEMA_VERSION)
+  return SCHEMA_VERSION
+}
 
 type TrackRow = {
   path: string
@@ -57,6 +119,10 @@ type TrackRow = {
   genres: string | null
   remixer: string | null
   label: string | null
+  bpm?: number | null
+  musical_key?: string | null
+  bpm_user_edited?: number | null
+  key_user_edited?: number | null
   has_cover: number
   receipt: string | null
   source: string | null
@@ -91,6 +157,10 @@ export const LIST_COLUMNS = [
   "genres",
   "remixer",
   "label",
+  "bpm",
+  "musical_key",
+  "bpm_user_edited",
+  "key_user_edited",
   "has_cover",
   "receipt",
   "source",
@@ -138,6 +208,10 @@ const toRecord = (row: TrackRow): TrackRecord => {
     remixer: row.remixer,
     label: row.label,
     hasCover: Boolean(row.has_cover),
+    bpm: row.bpm ?? null,
+    musicalKey: row.musical_key ?? null,
+    bpmUserEdited: Boolean(row.bpm_user_edited),
+    keyUserEdited: Boolean(row.key_user_edited),
     receipt: row.receipt,
     source: row.source,
     durationSecs: row.duration_secs,
@@ -158,8 +232,10 @@ const toRecord = (row: TrackRow): TrackRecord => {
 }
 
 export class IndexCache {
+  readonly schemaVersion: number
+
   constructor(private readonly db: Database) {
-    this.db.exec(SCHEMA)
+    this.schemaVersion = migrateCache(this.db)
   }
 
   static open(path: string): IndexCache {
@@ -188,11 +264,13 @@ export class IndexCache {
       `INSERT OR REPLACE INTO tracks (
         path, identity, format, room, processed, keeper, playable, unplayable_reason,
         title, artist, album_artist, album, date, track_number, genres, remixer, label,
+        bpm, musical_key, bpm_user_edited, key_user_edited,
         has_cover, receipt, source, duration_secs, sample_rate, channels, bits_per_sample,
         codec, fingerprint, pcm_sha256, fields, mtime_ms, size
       ) VALUES (
         $path, $identity, $format, $room, $processed, $keeper, $playable, $unplayable_reason,
         $title, $artist, $album_artist, $album, $date, $track_number, $genres, $remixer, $label,
+        $bpm, $musical_key, $bpm_user_edited, $key_user_edited,
         $has_cover, $receipt, $source, $duration_secs, $sample_rate, $channels, $bits_per_sample,
         $codec, $fingerprint, $pcm_sha256, $fields, $mtime_ms, $size
       )`,
@@ -214,6 +292,10 @@ export class IndexCache {
       $genres: track.genres ?? null,
       $remixer: track.remixer ?? null,
       $label: track.label ?? null,
+      $bpm: track.bpm ?? null,
+      $musical_key: track.musicalKey ?? null,
+      $bpm_user_edited: track.bpmUserEdited ? 1 : 0,
+      $key_user_edited: track.keyUserEdited ? 1 : 0,
       $has_cover: track.hasCover ? 1 : 0,
       $receipt: track.receipt ?? null,
       $source: track.source ?? null,
@@ -303,6 +385,10 @@ const SORT_SQL: Record<TrackSort, string> = {
   title: "title COLLATE NOCASE",
   album: "album COLLATE NOCASE",
   duration: "duration_secs",
+  bpm: "CASE WHEN bpm IS NULL THEN 1 ELSE 0 END, bpm",
+  key: `CASE WHEN musical_key IS NULL OR musical_key = '' THEN 1 ELSE 0 END,
+        CAST(substr(musical_key, 1, length(musical_key) - 1) AS INTEGER),
+        substr(musical_key, -1)`,
   format: "format COLLATE NOCASE",
   sampleRate: "sample_rate",
   source: "source COLLATE NOCASE",

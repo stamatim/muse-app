@@ -3,6 +3,7 @@ import {
   formatSource,
   trackArtistLine,
   trackTitle,
+  type KeyNotation,
   type SchemaField,
   type TrackRecord,
 } from "@muse/domain"
@@ -49,6 +50,11 @@ export function Inspector({
   setTags,
   fields,
   setFields,
+  bpm,
+  setBpm,
+  musicalKey,
+  setMusicalKey,
+  keyNotation,
   schema,
   coverSrc,
   coverLoading,
@@ -58,6 +64,7 @@ export function Inspector({
   playing,
   onPlay,
   onSave,
+  onSaveLibraryFields,
   onProcessed,
   onDj,
   trashAsk,
@@ -80,6 +87,11 @@ export function Inspector({
   setTags: (tags: TagDraft) => void
   fields: Record<string, string>
   setFields: (fields: Record<string, string>) => void
+  bpm: string
+  setBpm: (value: string) => void
+  musicalKey: string
+  setMusicalKey: (value: string) => void
+  keyNotation: KeyNotation
   schema: SchemaField[]
   onTyping: (focused: boolean) => void
   coverSrc: string | null
@@ -91,6 +103,7 @@ export function Inspector({
   playing: boolean
   onPlay: () => void
   onSave: () => void
+  onSaveLibraryFields: () => void
   onProcessed: () => void
   onDj: (on: boolean) => void
   trashAsk: PendingTrash | null
@@ -249,6 +262,34 @@ export function Inspector({
                 Browse or type a path. Drop an image onto the cover.
               </Txt>
             )}
+          </SectionCard>
+          <SectionCard
+            compact
+            title="BPM & key"
+            description="Saved in this vault. Muse does not write these back to the file."
+          >
+            <TextField
+              label="BPM"
+              value={bpm}
+              placeholder="128"
+              onChange={setBpm}
+              onSubmit={onSaveLibraryFields}
+              onFocusChange={(focused) => {
+                onTyping(focused)
+                if (!focused) onSaveLibraryFields()
+              }}
+            />
+            <TextField
+              label={keyNotation === "musical" ? "Key" : "Key (Camelot)"}
+              value={musicalKey}
+              placeholder={keyNotation === "musical" ? "Am" : "8A"}
+              onChange={setMusicalKey}
+              onSubmit={onSaveLibraryFields}
+              onFocusChange={(focused) => {
+                onTyping(focused)
+                if (!focused) onSaveLibraryFields()
+              }}
+            />
           </SectionCard>
           <SectionCard compact title="Playback" description="Play this file or move it to the next room.">
             <HStack gap="sm">

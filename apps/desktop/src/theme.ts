@@ -171,6 +171,8 @@ export const measure = {
   seek: 10,
   fileWave: 36,
   durationCol: 56,
+  bpmCol: 48,
+  keyCol: 48,
   seekTime: 52,
   /** The scrub track never collapses below this; narrower chrome gives way first. */
   seekTrackMin: 120,

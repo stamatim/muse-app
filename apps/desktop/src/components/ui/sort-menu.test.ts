@@ -14,6 +14,8 @@ describe("sort menu", () => {
       "Artist",
       "Album",
       "Time",
+      "BPM",
+      "Key",
       "Format",
       "Rate",
       "Source",

@@ -22,6 +22,8 @@ export const SORT_KEYS: { id: TrackSort; label: string }[] = [
   { id: "artist", label: "Artist" },
   { id: "album", label: "Album" },
   { id: "duration", label: "Time" },
+  { id: "bpm", label: "BPM" },
+  { id: "key", label: "Key" },
   { id: "format", label: "Format" },
   { id: "sampleRate", label: "Rate" },
   { id: "source", label: "Source" },
