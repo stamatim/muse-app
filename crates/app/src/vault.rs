@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use muse_domain::{read_app_settings, resolve_path};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VaultSource {
     Cli,
     Env,

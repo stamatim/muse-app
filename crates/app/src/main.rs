@@ -6,7 +6,7 @@ use gpui_kit::{
 };
 use muse_kit::{
     apply_muse_theme, cache_path, default_settings_path, open_vault_tracks, parse_cli_vault,
-    resolve_vault, settings_vault_path_raw, LibraryApp, VaultSource,
+    resolve_vault, settings_vault_path_raw, LibraryApp,
 };
 
 fn main() {
