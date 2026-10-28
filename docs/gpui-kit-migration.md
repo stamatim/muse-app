@@ -23,7 +23,7 @@ Stamati approved moving Muse off gpuix onto gpui-kit after the Step 1 spike (`mu
 - `.muse/works/*.yaml` and `schema.yaml` read/write
 - Filename sanitizing (for later identify / relocate)
 
-`muse-kit` now calls `IndexCache::open_existing`, which migrates v1 → v2 in place. That is the same write the gpuix `IndexCache` constructor already does. Opening a missing cache still fails; the spike does not create an empty vault.
+`muse-kit` opens a vault the same way gpuix does: create `.muse/` and `works/` if missing, open `cache.sqlite` read-write (creating it), migrate v1 → v2 in place, and run `sync_index` when the cache is empty or new so on-disk audio shows up. A failed open shows the real error and path in the window, not only stderr. CLI / `MUSE_VAULT` / `settings.json` paths expand `~` and resolve relative and trailing-slash values.
 
 Tag reading goes through `crates/identity` (`muse_identity::probe` / `read_tags`). BPM and key edits are SQLite-only and are never written to audio files.
 
@@ -52,7 +52,7 @@ Leave these in `packages/domain` until the Kit UI needs them. Do not half-port.
 
 ## macOS check (Stamati)
 
-Needs Rust **1.99.1**. Point both apps at the same vault that already has `.muse/cache.sqlite`.
+Needs Rust **1.99.1**. Point both apps at the same vault. muse-kit now creates `.muse/` when it is missing.
 
 ```bash
 # gpuix (shipped app)

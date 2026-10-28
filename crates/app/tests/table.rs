@@ -74,7 +74,10 @@ fn table_renders_fixture_rows_and_sorts_by_title(cx: &mut TestAppContext) {
         assert_eq!(window.find("cell-2-title").label(), Some("Bravo"));
         assert_eq!(window.find("cell-0-key").label(), Some("8A"));
         assert_eq!(window.find("cell-1-time").label(), Some("1:30"));
-        assert_eq!(window.find("cell-2-quality").label(), Some("24-bit 44.1kHz"));
+        assert_eq!(
+            window.find("cell-2-quality").label(),
+            Some("24-bit 44.1kHz")
+        );
 
         assert!(window.find("cell-0-title").bounds().size.width > px(0.));
         assert!(window.find("col-title").visible());
@@ -99,4 +102,25 @@ fn table_renders_fixture_rows_and_sorts_by_title(cx: &mut TestAppContext) {
         assert_eq!(library.read(cx).titles(cx), ["Alpha", "Bravo", "Charlie"]);
         assert_eq!(library.read(cx).selected_row(cx), Some(1));
     });
+}
+
+#[gpui_kit::test]
+fn open_error_is_visible_in_the_window(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        apply_muse_theme(cx);
+    });
+
+    let message = "open cache failed for /vault/.muse/cache.sqlite: unable to open database file";
+    let (handle, _) = common::open_window(cx, |window, cx| {
+        cx.new(|cx| LibraryApp::with_open_error(Vec::new(), "/vault  ·  cli", message, window, cx))
+    });
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("open-error").label(), Some(message));
+        assert_eq!(window.find("status").label(), Some(message));
+        assert_eq!(window.find("vault-path").label(), Some("/vault  ·  cli"));
+    })
+    .unwrap();
 }

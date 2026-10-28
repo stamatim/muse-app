@@ -3,16 +3,31 @@ use std::path::{Component, Path, PathBuf};
 use crate::error::{assert_supported_platform, DomainError};
 use crate::types::{AppSettings, ResolvedSettings, Room, DEFAULT_FILENAME_PATTERN};
 
+/// Expand `~` / `~/…`, then resolve like Node `path.resolve` (absolute, `.`/`..`,
+/// trailing slash). CLI, `MUSE_VAULT`, and `resolveSettings` all go through this.
 pub fn resolve_path(path: impl AsRef<Path>) -> PathBuf {
-    let path = path.as_ref();
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
+    let expanded = expand_tilde(path.as_ref());
+    let absolute = if expanded.is_absolute() {
+        expanded
     } else {
         std::env::current_dir()
             .unwrap_or_else(|_| PathBuf::from("."))
-            .join(path)
+            .join(expanded)
     };
     normalize_path(&absolute)
+}
+
+fn expand_tilde(path: &Path) -> PathBuf {
+    let Some(raw) = path.to_str() else {
+        return path.to_path_buf();
+    };
+    if raw == "~" {
+        return crate::settings::home_dir();
+    }
+    if let Some(rest) = raw.strip_prefix("~/") {
+        return crate::settings::home_dir().join(rest);
+    }
+    path.to_path_buf()
 }
 
 pub fn normalize_path(path: &Path) -> PathBuf {
@@ -201,6 +216,28 @@ mod tests {
             destination_directory(&settings, Room::Collection).unwrap(),
             PathBuf::from("/music/vault/collection")
         );
+    }
+
+    #[test]
+    fn expands_tilde_and_strips_trailing_slashes() {
+        let home = crate::settings::home_dir();
+        assert_eq!(resolve_path("~"), home);
+        assert_eq!(
+            resolve_path("~/Documents/Syncthing/Muse/"),
+            home.join("Documents").join("Syncthing").join("Muse")
+        );
+        assert_eq!(
+            resolve_path("/Users/smtx/Documents/Muse/"),
+            PathBuf::from("/Users/smtx/Documents/Muse")
+        );
+    }
+
+    #[test]
+    fn resolves_relative_paths_against_the_current_directory() {
+        let cwd = std::env::current_dir().unwrap();
+        assert_eq!(resolve_path("./inbox/"), cwd.join("inbox"));
+        assert_eq!(resolve_path("vault/"), cwd.join("vault"));
+        assert_eq!(resolve_path("a/../b/./c"), cwd.join("b").join("c"));
     }
 
     #[test]

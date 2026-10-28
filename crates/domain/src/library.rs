@@ -10,7 +10,7 @@ use crate::library_fields::{
     LibraryFieldDraft, LibraryFields,
 };
 use crate::muse_system::{ensure_muse_system, list_works, read_work, write_work};
-use crate::rooms::{resolve_settings, room_for_path};
+use crate::rooms::{resolve_path, resolve_settings, room_for_path};
 use crate::types::{
     AppSettings, IndexProgress, IndexSyncMode, IndexSyncReport, ProbeResult, ResolvedSettings,
     Room, TrackRecord, WorkRecord,
@@ -43,6 +43,25 @@ pub fn open_resolved(settings: &AppSettings) -> Result<Library, DomainError> {
         settings: resolved,
         cache,
     })
+}
+
+/// Open a vault path the way the TypeScript app does: create room dirs and
+/// `.muse/works` if missing, open `cache.sqlite` read-write (creating it),
+/// migrate the schema, and index on-disk audio when the cache is empty or new.
+pub fn open_vault(path: impl AsRef<Path>) -> Result<Library, DomainError> {
+    let vault_path = resolve_path(path);
+    let library = open_resolved(&AppSettings {
+        vault_path: Some(vault_path.to_string_lossy().into_owned()),
+        ..AppSettings::default()
+    })?;
+    if library.cache.all()?.is_empty() {
+        sync_index(
+            &library.settings,
+            &library.cache,
+            SyncIndexOptions::default(),
+        )?;
+    }
+    Ok(library)
 }
 
 pub trait ProbeEngine {
@@ -542,6 +561,7 @@ pub fn save_library_fields(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cache::SCHEMA_VERSION;
     use crate::types::AppSettings;
     use std::fs::File;
     use std::io::Write;
@@ -607,7 +627,7 @@ mod tests {
         file.write_all(&data).unwrap();
     }
 
-    fn open_vault() -> (tempfile::TempDir, Library) {
+    fn temp_library() -> (tempfile::TempDir, Library) {
         let dir = tempdir().unwrap();
         let library = open_resolved(&AppSettings {
             vault_path: Some(dir.path().to_string_lossy().into()),
@@ -618,8 +638,83 @@ mod tests {
     }
 
     #[test]
+    fn opens_a_fresh_vault_without_muse_and_lists_audio() {
+        let dir = tempdir().unwrap();
+        let inbox = dir.path().join("inbox");
+        std::fs::create_dir(&inbox).unwrap();
+        sine_wav(&inbox.join("fresh.wav"), 220.0);
+        assert!(!dir.path().join(".muse").exists());
+
+        let library = open_vault(dir.path()).unwrap();
+        assert!(library.settings.muse_dir.is_dir());
+        assert!(library.settings.works_dir.is_dir());
+        assert!(library.settings.cache_path.is_file());
+        let tracks = library.cache.all().unwrap();
+        assert_eq!(tracks.len(), 1);
+        assert!(tracks[0].path.ends_with("fresh.wav"), "{}", tracks[0].path);
+    }
+
+    #[test]
+    fn opens_an_existing_v1_cache_and_lists_its_tracks() {
+        let dir = tempdir().unwrap();
+        let muse = dir.path().join(".muse");
+        std::fs::create_dir_all(muse.join("works")).unwrap();
+        std::fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/v1-unversioned.sqlite"),
+            muse.join("cache.sqlite"),
+        )
+        .unwrap();
+
+        let library = open_vault(dir.path()).unwrap();
+        assert_eq!(library.cache.schema_version, SCHEMA_VERSION);
+        let tracks = library.cache.all().unwrap();
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].title.as_deref(), Some("Night Bus"));
+        assert_eq!(tracks[0].artist.as_deref(), Some("Dusk"));
+        assert_eq!(tracks[0].bpm, None);
+    }
+
+    #[test]
+    fn opens_an_existing_v2_cache_and_lists_its_tracks() {
+        let dir = tempdir().unwrap();
+        let first = open_resolved(&AppSettings {
+            vault_path: Some(dir.path().to_string_lossy().into()),
+            ..AppSettings::default()
+        })
+        .unwrap();
+        sine_wav(&first.settings.inbox_path.join("cached.wav"), 180.0);
+        sync_index(&first.settings, &first.cache, SyncIndexOptions::default()).unwrap();
+        assert_eq!(first.cache.schema_version, SCHEMA_VERSION);
+        assert_eq!(first.cache.all().unwrap().len(), 1);
+        drop(first);
+
+        let library = open_vault(dir.path()).unwrap();
+        assert_eq!(library.cache.schema_version, SCHEMA_VERSION);
+        let tracks = library.cache.all().unwrap();
+        assert_eq!(tracks.len(), 1);
+        assert!(tracks[0].path.ends_with("cached.wav"), "{}", tracks[0].path);
+    }
+
+    #[test]
+    fn open_vault_error_includes_the_cache_path() {
+        let dir = tempdir().unwrap();
+        let vault = dir.path().join("vault");
+        std::fs::create_dir(&vault).unwrap();
+        std::fs::write(vault.join(".muse"), "not a directory").unwrap();
+        let err = match open_vault(&vault) {
+            Ok(_) => panic!("expected open_vault to fail when .muse is a file"),
+            Err(error) => error,
+        };
+        let message = err.to_string();
+        assert!(
+            message.contains(".muse") && vault.join(".muse").exists(),
+            "{message}"
+        );
+    }
+
+    #[test]
     fn reopening_reuses_the_cache_without_redecoding() {
-        let (_dir, library) = open_vault();
+        let (_dir, library) = temp_library();
         sine_wav(&library.settings.inbox_path.join("one.wav"), 220.0);
         sine_wav(&library.settings.inbox_path.join("two.wav"), 330.0);
         let probe = CountingProbe::new();
@@ -664,7 +759,7 @@ mod tests {
 
     #[test]
     fn only_new_changed_and_removed_files_are_processed() {
-        let (_dir, library) = open_vault();
+        let (_dir, library) = temp_library();
         let stable = library.settings.inbox_path.join("stable.wav");
         let changing = library.settings.inbox_path.join("changing.wav");
         let leaving = library.settings.inbox_path.join("leaving.wav");
@@ -715,7 +810,7 @@ mod tests {
 
     #[test]
     fn mtime_only_changes_are_redecoded() {
-        let (_dir, library) = open_vault();
+        let (_dir, library) = temp_library();
         let path = library.settings.inbox_path.join("touched.wav");
         sine_wav(&path, 180.0);
         sync_index(
@@ -747,7 +842,7 @@ mod tests {
 
     #[test]
     fn yaml_only_work_edits_are_picked_up_without_decoding() {
-        let (_dir, library) = open_vault();
+        let (_dir, library) = temp_library();
         let path = library.settings.inbox_path.join("yaml.wav");
         sine_wav(&path, 160.0);
         sync_index(
@@ -815,7 +910,7 @@ mod tests {
 
     #[test]
     fn explicit_rebuild_redecodes_every_file() {
-        let (_dir, library) = open_vault();
+        let (_dir, library) = temp_library();
         sine_wav(&library.settings.inbox_path.join("a.wav"), 90.0);
         sine_wav(&library.settings.inbox_path.join("b.wav"), 91.0);
         sync_index(
@@ -833,7 +928,7 @@ mod tests {
 
     #[test]
     fn user_edited_bpm_and_key_survive_reprobe_and_rebuild() {
-        let (_dir, library) = open_vault();
+        let (_dir, library) = temp_library();
         let path = library.settings.inbox_path.join("edit.wav");
         sine_wav(&path, 220.0);
         sync_index(
@@ -886,7 +981,7 @@ mod tests {
 
     #[test]
     fn inbox_refresh_does_not_touch_other_rooms() {
-        let (_dir, library) = open_vault();
+        let (_dir, library) = temp_library();
         sine_wav(&library.settings.inbox_path.join("keep-me.wav"), 77.0);
         sine_wav(&library.settings.collection_path.join("kept.wav"), 66.0);
         sync_index(
@@ -930,7 +1025,7 @@ mod tests {
 
     #[test]
     fn failed_rebuild_leaves_the_previous_index() {
-        let (_dir, library) = open_vault();
+        let (_dir, library) = temp_library();
         sine_wav(&library.settings.inbox_path.join("kept.wav"), 64.0);
         sync_index(
             &library.settings,

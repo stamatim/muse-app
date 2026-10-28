@@ -27,8 +27,8 @@ pub use filename::{
 };
 pub use fs::{exists, mkdirp, stat, walk_audio, FileInfo};
 pub use library::{
-    open_resolved, rebuild_index, refresh_inbox, save_library_fields, sync_index, IndexSyncResult,
-    Library, NativeProbe, ProbeEngine, SyncIndexOptions,
+    open_resolved, open_vault, rebuild_index, refresh_inbox, save_library_fields, sync_index,
+    IndexSyncResult, Library, NativeProbe, ProbeEngine, SyncIndexOptions,
 };
 pub use library_fields::{
     apply_library_field_edits, library_draft_from_track, merge_library_fields,

@@ -9,7 +9,7 @@ cargo run -p muse-kit -- /path/to/vault
 MUSE_VAULT=/path/to/vault cargo run -p muse-kit
 ```
 
-It reads `{vault}/.muse/cache.sqlite` through `crates/domain`. Opening an existing cache migrates schema v1 → v2 in place (same as gpuix). No vault argument falls back to `vaultPath` in Muse `settings.json`.
+It opens `{vault}` through `crates/domain` the same way gpuix does: creates `.muse/` if missing, opens `cache.sqlite` read-write, migrates schema v1 → v2, and indexes audio when the cache is empty. `~`, relative, and trailing-slash paths are resolved. No vault argument falls back to `vaultPath` in Muse `settings.json`.
 
 ## What worked
 

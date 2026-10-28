@@ -1,6 +1,8 @@
 //! Sidebar stub + virtualized track table.
 
-use gpui_kit::component::sidebar::{Sidebar, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuItem};
+use gpui_kit::component::sidebar::{
+    Sidebar, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuItem,
+};
 use gpui_kit::component::table::{Column, ColumnSort, DataTable, TableDelegate, TableState};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::{
@@ -28,7 +30,6 @@ impl Room {
             Self::Cold => "Cold storage",
         }
     }
-
 }
 
 const ROOMS: [Room; 4] = [Room::Inbox, Room::Collection, Room::Dj, Room::Cold];
@@ -47,7 +48,10 @@ impl TrackTableDelegate {
     }
 
     pub fn titles(&self) -> Vec<String> {
-        self.tracks.iter().map(|track| track.title.clone()).collect()
+        self.tracks
+            .iter()
+            .map(|track| track.title.clone())
+            .collect()
     }
 }
 
@@ -58,8 +62,13 @@ fn columns() -> Vec<Column> {
         Column::new("album", "Album").width(160.).sortable(),
         Column::new("bpm", "BPM").width(72.).sortable().text_right(),
         Column::new("key", "Key").width(72.).sortable(),
-        Column::new("time", "Time").width(72.).sortable().text_right(),
-        Column::new("quality", "Format/Quality").width(140.).sortable(),
+        Column::new("time", "Time")
+            .width(72.)
+            .sortable()
+            .text_right(),
+        Column::new("quality", "Format/Quality")
+            .width(140.)
+            .sortable(),
     ]
 }
 
@@ -146,12 +155,33 @@ pub struct LibraryApp {
     room: Room,
     vault_label: SharedString,
     status: SharedString,
+    open_error: Option<SharedString>,
 }
 
 impl LibraryApp {
     pub fn new(
         tracks: Vec<Track>,
         vault_label: impl Into<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::open(tracks, vault_label, None, window, cx)
+    }
+
+    pub fn with_open_error(
+        tracks: Vec<Track>,
+        vault_label: impl Into<SharedString>,
+        error: impl Into<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::open(tracks, vault_label, Some(error.into()), window, cx)
+    }
+
+    fn open(
+        tracks: Vec<Track>,
+        vault_label: impl Into<SharedString>,
+        open_error: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -164,11 +194,16 @@ impl LibraryApp {
                 .col_resizable(true)
                 .sortable(true)
         });
+        let status = match &open_error {
+            Some(error) => SharedString::from(error.clone()),
+            None => SharedString::from(format!("{count} tracks · read only")),
+        };
         Self {
             table,
             room: Room::Collection,
             vault_label: vault_label.into(),
-            status: SharedString::from(format!("{count} tracks · read only")),
+            status,
+            open_error: open_error.map(SharedString::from),
         }
     }
 
@@ -220,34 +255,38 @@ impl LibraryApp {
             .w(px(232.))
             .header(
                 SidebarHeader::new().child(
-                    div().flex().flex_col().gap_1().child(
-                        div()
-                            .id("sidebar-title")
-                            .test_support()
-                            .aria_label("Muse")
-                            .text_lg()
-                            .font_weight(FontWeight::BOLD)
-                            .child("Muse"),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("Kit spike · read only"),
-                    ),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id("sidebar-title")
+                                .test_support()
+                                .aria_label("Muse")
+                                .text_lg()
+                                .font_weight(FontWeight::BOLD)
+                                .child("Muse"),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child("Kit spike · read only"),
+                        ),
                 ),
             )
             .child(
-                SidebarGroup::new("Library").child(SidebarMenu::new().children(ROOMS.into_iter().map(
-                    |entry| {
+                SidebarGroup::new("Library").child(SidebarMenu::new().children(
+                    ROOMS.into_iter().map(|entry| {
                         SidebarMenuItem::new(entry.label())
                             .active(entry == room)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.room = entry;
                                 cx.notify();
                             }))
-                    },
-                ))),
+                    }),
+                )),
             )
     }
 
@@ -289,6 +328,19 @@ impl LibraryApp {
                             ),
                     ),
             )
+            .children(self.open_error.clone().map(|error| {
+                div()
+                    .id("open-error")
+                    .test_support()
+                    .aria_label(error.clone())
+                    .px_4()
+                    .py_3()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .text_xs()
+                    .text_color(cx.theme().danger)
+                    .child(error)
+            }))
             .child(
                 div()
                     .id("track-table")

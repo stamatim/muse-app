@@ -268,7 +268,23 @@ impl IndexCache {
     }
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DomainError> {
-        Self::new(Connection::open(path)?)
+        let path = path.as_ref();
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            crate::fs::mkdirp(parent)?;
+        }
+        let db = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
+        )
+        .map_err(|error| DomainError::FileIo {
+            op: "open cache",
+            path: path.display().to_string(),
+            cause: error.to_string(),
+        })?;
+        Self::new(db)
     }
 
     /// Open an existing file for read+write (migrate) without creating a new database.
