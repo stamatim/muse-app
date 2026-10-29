@@ -1,27 +1,20 @@
 //! Track row model and the same display rules the gpuix library uses.
 
-use std::cmp::Ordering;
 use std::path::Path;
 
-use muse_domain::{format_bpm, format_key, KeyNotation, TrackRecord};
+use muse_domain::{camelot_of, format_bpm, format_key, KeyNotation, Room, TrackRecord};
 
-/// One library row, already flattened for the table.
+/// One library row, already flattened for the table and inspector.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Track {
-    pub path: String,
-    pub title: String,
-    pub artist: String,
-    pub album: String,
-    pub bpm: Option<f64>,
-    pub musical_key: Option<String>,
-    pub duration_secs: f64,
-    pub format: String,
-    pub sample_rate: i64,
-    pub bits_per_sample: i64,
-    pub codec: String,
+    pub record: TrackRecord,
 }
 
 impl Track {
+    pub fn from_record(record: TrackRecord) -> Self {
+        Self { record }
+    }
+
     pub fn from_parts(
         path: impl Into<String>,
         title: Option<String>,
@@ -36,45 +29,70 @@ impl Track {
         codec: impl Into<String>,
     ) -> Self {
         let path = path.into();
-        let title = title
-            .and_then(|value| {
-                let trimmed = value.trim().to_string();
-                (!trimmed.is_empty()).then_some(trimmed)
-            })
-            .unwrap_or_else(|| file_stem(&path));
-        Self {
-            path,
-            title,
-            artist: artist.unwrap_or_default(),
-            album: album.unwrap_or_default(),
+        let format = format.into();
+        let codec = codec.into();
+        Self::from_record(TrackRecord {
+            identity: path.clone(),
+            path: path.clone(),
+            format,
+            room: Room::Inbox,
+            processed: false,
+            keeper: true,
+            playable: true,
+            unplayable_reason: None,
+            title: nonempty(title),
+            artist: nonempty(artist),
+            album_artist: None,
+            album: nonempty(album),
+            date: None,
+            track_number: None,
+            genres: None,
+            remixer: None,
+            label: None,
+            has_cover: false,
             bpm,
-            musical_key,
+            musical_key: musical_key.and_then(|value| camelot_of(Some(&value))),
+            bpm_user_edited: false,
+            key_user_edited: false,
+            receipt: None,
+            source: None,
             duration_secs,
-            format: format.into(),
-            sample_rate,
-            bits_per_sample,
-            codec: codec.into(),
-        }
+            sample_rate: sample_rate.max(0) as u32,
+            channels: 2,
+            bits_per_sample: bits_per_sample.max(0) as u32,
+            codec,
+            fingerprint: Vec::new(),
+            pcm_sha256: None,
+            fields: Default::default(),
+            mtime_ms: 0.0,
+            size: 0,
+        })
     }
 
-    pub fn from_record(record: &TrackRecord) -> Self {
-        Self::from_parts(
-            record.path.clone(),
-            record.title.clone(),
-            record.artist.clone(),
-            record.album.clone(),
-            record.bpm,
-            record.musical_key.clone(),
-            record.duration_secs,
-            record.format.clone(),
-            i64::from(record.sample_rate),
-            i64::from(record.bits_per_sample),
-            record.codec.clone(),
-        )
+    pub fn with_room(mut self, room: Room) -> Self {
+        self.record.room = room;
+        self.record.processed = room != Room::Inbox;
+        self
+    }
+
+    pub fn path(&self) -> &str {
+        &self.record.path
+    }
+
+    pub fn title(&self) -> String {
+        track_title(&self.record)
+    }
+
+    pub fn artist(&self) -> String {
+        track_artist_line(&self.record)
+    }
+
+    pub fn album(&self) -> String {
+        self.record.album.clone().unwrap_or_default()
     }
 
     pub fn bpm_label(&self) -> String {
-        let label = format_bpm(self.bpm);
+        let label = format_bpm(self.record.bpm);
         if label.is_empty() {
             "—".into()
         } else {
@@ -82,8 +100,8 @@ impl Track {
         }
     }
 
-    pub fn key_label(&self) -> String {
-        let label = format_key(self.musical_key.as_deref(), KeyNotation::Camelot);
+    pub fn key_label(&self, notation: KeyNotation) -> String {
+        let label = format_key(self.record.musical_key.as_deref(), notation);
         if label.is_empty() {
             "—".into()
         } else {
@@ -92,43 +110,73 @@ impl Track {
     }
 
     pub fn time_label(&self) -> String {
-        format_duration(self.duration_secs)
+        format_duration(self.record.duration_secs)
     }
 
     pub fn quality_label(&self) -> String {
-        format_quality(self.bits_per_sample, self.sample_rate, &self.format)
+        format_quality(
+            i64::from(self.record.bits_per_sample),
+            i64::from(self.record.sample_rate),
+            &self.record.format,
+        )
     }
 
-    pub fn cell(&self, key: &str) -> String {
+    pub fn cell(&self, key: &str, notation: KeyNotation) -> String {
         match key {
-            "title" => self.title.clone(),
-            "artist" => empty_dash(&self.artist),
-            "album" => empty_dash(&self.album),
+            "title" => self.title(),
+            "artist" => empty_dash(&self.artist()),
+            "album" => empty_dash(&self.album()),
             "bpm" => self.bpm_label(),
-            "key" => self.key_label(),
+            "key" => self.key_label(notation),
             "time" => self.time_label(),
             "quality" => empty_dash(&self.quality_label()),
             _ => String::new(),
         }
     }
 
-    pub fn cmp_by(&self, other: &Self, key: &str) -> Ordering {
-        match key {
-            "title" => cmp_text(&self.title, &other.title),
-            "artist" => cmp_text(&self.artist, &other.artist),
-            "album" => cmp_text(&self.album, &other.album),
-            "bpm" => cmp_opt_f64(self.bpm, other.bpm),
-            "key" => cmp_text(&self.key_label(), &other.key_label()),
-            "time" => self
-                .duration_secs
-                .partial_cmp(&other.duration_secs)
-                .unwrap_or(Ordering::Equal),
-            "quality" => cmp_text(&self.quality_label(), &other.quality_label()),
-            _ => Ordering::Equal,
-        }
-        .then_with(|| cmp_text(&self.title, &other.title))
-        .then_with(|| self.path.cmp(&other.path))
+    pub fn initial(&self) -> String {
+        self.title()
+            .chars()
+            .next()
+            .map(|ch| ch.to_uppercase().to_string())
+            .unwrap_or_else(|| "·".into())
     }
+}
+
+pub fn track_title(record: &TrackRecord) -> String {
+    record
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| file_stem(&record.path))
+}
+
+pub fn track_artist_line(record: &TrackRecord) -> String {
+    record
+        .artist
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("")
+        .to_string()
+}
+
+pub fn format_source(source: Option<&str>) -> String {
+    match source.map(str::trim).filter(|value| !value.is_empty()) {
+        Some("ytdlp") => "yt-dlp".into(),
+        Some("manual") => "manual".into(),
+        Some("unknown") | None => String::new(),
+        Some(other) => other.to_string(),
+    }
+}
+
+fn nonempty(value: Option<String>) -> Option<String> {
+    value.and_then(|value| {
+        let trimmed = value.trim().to_string();
+        (!trimmed.is_empty()).then_some(trimmed)
+    })
 }
 
 fn empty_dash(value: &str) -> String {
@@ -136,19 +184,6 @@ fn empty_dash(value: &str) -> String {
         "—".into()
     } else {
         value.to_string()
-    }
-}
-
-fn cmp_text(a: &str, b: &str) -> Ordering {
-    a.to_lowercase().cmp(&b.to_lowercase())
-}
-
-fn cmp_opt_f64(a: Option<f64>, b: Option<f64>) -> Ordering {
-    match (a, b) {
-        (Some(a), Some(b)) => a.partial_cmp(&b).unwrap_or(Ordering::Equal),
-        (Some(_), None) => Ordering::Less,
-        (None, Some(_)) => Ordering::Greater,
-        (None, None) => Ordering::Equal,
     }
 }
 

@@ -1,4 +1,9 @@
-//! Map Stamati / Muse dark tokens (`apps/desktop/src/theme.ts`) onto gpui-kit.
+//! Map Stamati design-system dark tokens onto gpui-kit.
+//!
+//! Hex values match `apps/desktop/src/theme.generated.ts` `dsHex.dark`, which
+//! is generated from `design/ds-snapshot/tokens.css` (the in-repo snapshot of
+//! `stamatim/design-system`). Kit has no CSS-variable importer; this mapping
+//! is the token file, rewritten as `ThemeColor` fields.
 
 use gpui_kit::component::{Theme, ThemeColor, ThemeMode};
 use gpui_kit::{px, rgb, App, Hsla, Rgba};

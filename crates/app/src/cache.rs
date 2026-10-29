@@ -2,11 +2,26 @@
 
 use std::path::Path;
 
-use muse_domain::{DomainError, IndexCache, TrackRecord};
+use muse_domain::{
+    open_resolved, sync_index, AppSettings, DomainError, IndexCache, Library, SyncIndexOptions,
+    TrackRecord,
+};
 
 use crate::tracks::Track;
 
 pub type CacheError = DomainError;
+
+pub fn open_library_from_settings(settings: &AppSettings) -> Result<Library, CacheError> {
+    let library = open_resolved(settings)?;
+    if library.cache.all()?.is_empty() {
+        sync_index(
+            &library.settings,
+            &library.cache,
+            SyncIndexOptions::default(),
+        )?;
+    }
+    Ok(library)
+}
 
 pub fn open_vault_tracks(vault: &Path) -> Result<Vec<Track>, CacheError> {
     let library = muse_domain::open_vault(vault)?;
@@ -25,7 +40,7 @@ fn tracks_from_cache(cache: &IndexCache) -> Result<Vec<Track>, CacheError> {
     Ok(cache
         .all_list()?
         .into_iter()
-        .map(|record| Track::from_record(&record))
+        .map(Track::from_record)
         .collect())
 }
 
@@ -76,7 +91,11 @@ mod tests {
 
         let tracks = open_vault_tracks(dir.path()).unwrap();
         assert_eq!(tracks.len(), 1);
-        assert!(tracks[0].path.ends_with("kit.wav"), "{}", tracks[0].path);
+        assert!(
+            tracks[0].path().ends_with("kit.wav"),
+            "{}",
+            tracks[0].path()
+        );
         assert!(dir.path().join(".muse").join("cache.sqlite").is_file());
     }
 }
