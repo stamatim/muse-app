@@ -52,7 +52,7 @@ Leave these in `packages/domain` until the Kit UI needs them. Do not half-port.
 | Table | gpui-kit `DataTable`: cover placeholder, title, artist, album, BPM, key, time, format/quality. Default sort artist ASC. Sort keys go through domain SQL, including Camelot key. Resizable columns, row selection, Enter / double-click to play. Key column follows `keyNotation` from settings.json. |
 | Inspector | Right panel. Tags, cover path, mark processed, DJ toggle, and Trash are read-only with a note. BPM and key save through `save_library_fields` into SQLite only (`bpm_user_edited` / `key_user_edited`); never written to files. |
 | Player bar | `crates/player` on a background thread. Play/pause (40px circle, idle until a track is loaded), prev/next in the current room list, scrubber, elapsed/remaining, volume, speed cycle `0.5…2` (same speed does not seek, #46). Now-playing title/artist/art placeholder. Waveform / visualizer deferred to phase 4. Linux tests use `MUSE_PLAYER_SILENT=1`. |
-| Theme | Stamati `dsHex.dark` mapped in `crates/app/src/theme.rs`. Dark, one accent, 40px hit targets on custom chrome. |
+| Theme | Stamati `dsHex.dark` mapped in `crates/app/src/theme.rs`. Dark, one accent, 40px hit targets on custom chrome. Sidebar spacing uses the 4px `space` / `GAP` scale in `crates/app/src/space.rs` (px, not rem helpers) so room rows stay inset with `radius.md`. |
 
 `settings.json` is still not written. Volume, mute, speed, and inspector-open are in-memory only.
 

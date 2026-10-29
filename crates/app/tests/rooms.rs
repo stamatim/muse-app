@@ -1,9 +1,10 @@
-//! Room tabs, heading/counts, DJ hide, and search.
+//! Room tabs, heading/counts, DJ hide, search, and sidebar spacing.
 
 mod common;
 
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::AppContext as _;
+use gpui_kit::{px, AppContext as _};
+use muse_kit::space::sidebar as sidebar_space;
 use muse_kit::{AppSettings, IndexCache, LibraryApp, LibraryOpen, Room, Track};
 
 fn upsert_all(cache: &IndexCache, tracks: &[Track]) {
@@ -116,4 +117,54 @@ fn dj_library_shows_when_path_is_set(cx: &mut gpui_kit::TestAppContext) {
         assert!(library.read(cx).dj_available());
         assert_eq!(library.read(cx).room(), Room::Dj);
     });
+}
+
+#[gpui_kit::test]
+fn sidebar_items_are_inset_with_hit_targets(cx: &mut gpui_kit::TestAppContext) {
+    let (handle, _) = common::open_library(cx, common::room_tracks());
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+
+        let nav = window.find("library-nav").bounds();
+        let heading = window.find("sidebar-heading").bounds();
+        let title = window.find("sidebar-title").bounds();
+        let inbox = window.find("room-inbox").bounds();
+        let collection = window.find("room-collection").bounds();
+        let cold = window.find("room-cold").bounds();
+        let inbox_count = window.find("count-inbox").bounds();
+        let collection_count = window.find("count-collection").bounds();
+        let pad = px(sidebar_space::PAD);
+        let item_pad = px(sidebar_space::ITEM_PAD_X);
+        let item_gap = px(sidebar_space::ITEM_GAP);
+        let group_gap = px(sidebar_space::GROUP_GAP);
+        let hit = px(sidebar_space::ITEM_HEIGHT);
+
+        assert_eq!(nav.size.width, px(sidebar_space::WIDTH));
+        assert_eq!(inbox.size.height, hit);
+        assert_eq!(collection.size.height, hit);
+        assert_eq!(cold.size.height, hit);
+
+        assert_eq!(inbox.left() - nav.left(), pad);
+        assert!(nav.right() - inbox.right() >= pad - px(1.));
+        assert!(inbox.left() > nav.left());
+        assert!(inbox.right() < nav.right());
+        assert!(title.top() > nav.top());
+        assert!(inbox.bottom() < nav.bottom());
+
+        assert_eq!(heading.left(), inbox.left());
+        assert_eq!(inbox.left(), collection.left());
+        assert_eq!(collection.left(), cold.left());
+        assert_eq!(inbox.right(), collection.right());
+        assert_eq!(title.left(), inbox.left() + item_pad);
+
+        assert_eq!(collection.top() - inbox.bottom(), item_gap);
+        assert_eq!(cold.top() - collection.bottom(), item_gap);
+        assert_eq!(inbox.top() - heading.bottom(), group_gap);
+
+        assert!(inbox_count.right() <= inbox.right());
+        assert_eq!(inbox_count.right(), collection_count.right());
+        assert!(inbox_count.left() > title.left());
+    })
+    .unwrap();
 }

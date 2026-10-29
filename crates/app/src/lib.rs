@@ -6,6 +6,7 @@
 mod cache;
 mod library;
 mod playback;
+pub mod space;
 mod table;
 mod theme;
 mod tracks;

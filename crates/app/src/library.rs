@@ -23,6 +23,7 @@ use muse_domain::{
 use muse_player::{Player, Snapshot};
 
 use crate::playback::{clamp_speed, DEFAULT_SPEED};
+use crate::space::sidebar as sidebar_space;
 use crate::table::TrackTableDelegate;
 use crate::tracks::Track;
 
@@ -735,25 +736,33 @@ impl LibraryApp {
         let room = self.room;
         let dj_available = self.dj_available;
         let counts = self.counts;
+        let sidebar_bg = cx.theme().sidebar;
+        let sidebar_accent = cx.theme().sidebar_accent;
+        let muted = cx.theme().muted_foreground;
+        let icon_active = cx.theme().sidebar_primary;
         div()
             .id("library-nav")
             .test_support()
-            .w(px(232.))
+            .w(px(sidebar_space::WIDTH))
             .h_full()
             .flex()
             .flex_col()
-            .px_4()
-            .py_4()
-            .gap_3()
-            .bg(cx.theme().sidebar)
+            .px(px(sidebar_space::PAD))
+            .py(px(sidebar_space::PAD))
+            .gap(px(sidebar_space::GROUP_GAP))
+            .bg(sidebar_bg)
             .border_r_1()
             .border_color(cx.theme().sidebar_border)
             .child(
                 div()
+                    .id("sidebar-heading")
+                    .test_support()
                     .flex()
                     .flex_col()
-                    .gap_1()
-                    .px_1()
+                    .flex_shrink_0()
+                    .gap(px(sidebar_space::HEADING_GAP))
+                    .px(px(sidebar_space::HEADING_PAD_X))
+                    .pb(px(sidebar_space::HEADING_PAD_BOTTOM))
                     .child(
                         div()
                             .id("sidebar-title")
@@ -765,53 +774,74 @@ impl LibraryApp {
                     )
                     .child(
                         div()
+                            .id("sidebar-caption")
+                            .test_support()
                             .text_xs()
-                            .text_color(cx.theme().muted_foreground)
+                            .text_color(muted)
                             .child("Workshop before the booth"),
                     ),
             )
-            .children(visible_rooms(dj_available).into_iter().map(|entry| {
-                let count = counts.for_room(entry);
-                let active = entry == room;
-                let id = SharedString::from(format!("room-{}", entry.as_str()));
-                let label = room_label(entry);
+            .child(
                 div()
-                    .id(id)
+                    .id("sidebar-rooms")
                     .test_support()
-                    .aria_label(label)
-                    .h(px(40.))
-                    .px_2()
-                    .rounded(px(10.))
                     .flex()
-                    .items_center()
-                    .gap_2()
-                    .cursor_pointer()
-                    .when(active, |this| this.bg(cx.theme().sidebar_accent))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.go_room(entry, window, cx);
-                    }))
-                    .child(Icon::new(room_icon(entry)).small())
-                    .child(
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .gap(px(sidebar_space::ITEM_GAP))
+                    .children(visible_rooms(dj_available).into_iter().map(|entry| {
+                        let count = counts.for_room(entry);
+                        let active = entry == room;
+                        let id = SharedString::from(format!("room-{}", entry.as_str()));
+                        let label = room_label(entry);
                         div()
-                            .flex_1()
-                            .text_sm()
-                            .font_weight(if active {
-                                FontWeight::MEDIUM
-                            } else {
-                                FontWeight::NORMAL
-                            })
-                            .child(label),
-                    )
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("count-{}", entry.as_str())))
+                            .id(id)
                             .test_support()
-                            .aria_label(count.to_string())
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(count.to_string()),
-                    )
-            }))
+                            .aria_label(label)
+                            .w_full()
+                            .h(px(sidebar_space::ITEM_HEIGHT))
+                            .min_h(px(sidebar_space::ITEM_HEIGHT))
+                            .flex_shrink_0()
+                            .px(px(sidebar_space::ITEM_PAD_X))
+                            .rounded(px(sidebar_space::ITEM_RADIUS))
+                            .flex()
+                            .items_center()
+                            .gap(px(sidebar_space::ITEM_ICON_GAP))
+                            .overflow_hidden()
+                            .bg(if active { sidebar_accent } else { sidebar_bg })
+                            .hover(move |this| this.bg(sidebar_accent))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.go_room(entry, window, cx);
+                            }))
+                            .child(
+                                Icon::new(room_icon(entry))
+                                    .with_size(px(sidebar_space::ICON_SIZE))
+                                    .text_color(if active { icon_active } else { muted }),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_sm()
+                                    .font_weight(if active {
+                                        FontWeight::MEDIUM
+                                    } else {
+                                        FontWeight::NORMAL
+                                    })
+                                    .child(label),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("count-{}", entry.as_str())))
+                                    .test_support()
+                                    .aria_label(count.to_string())
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(count.to_string()),
+                            )
+                    })),
+            )
     }
 
     fn render_main(&self, cx: &mut Context<Self>) -> impl IntoElement {
