@@ -3,6 +3,8 @@
 use std::cmp::Ordering;
 use std::path::Path;
 
+use muse_domain::{format_bpm, format_key, KeyNotation, TrackRecord};
+
 /// One library row, already flattened for the table.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Track {
@@ -55,25 +57,38 @@ impl Track {
         }
     }
 
+    pub fn from_record(record: &TrackRecord) -> Self {
+        Self::from_parts(
+            record.path.clone(),
+            record.title.clone(),
+            record.artist.clone(),
+            record.album.clone(),
+            record.bpm,
+            record.musical_key.clone(),
+            record.duration_secs,
+            record.format.clone(),
+            i64::from(record.sample_rate),
+            i64::from(record.bits_per_sample),
+            record.codec.clone(),
+        )
+    }
+
     pub fn bpm_label(&self) -> String {
-        match self.bpm {
-            Some(bpm) if bpm > 0.0 && bpm.is_finite() => {
-                if (bpm - bpm.round()).abs() < 0.05 {
-                    format!("{}", bpm.round() as i64)
-                } else {
-                    format!("{bpm:.1}")
-                }
-            }
-            _ => "—".into(),
+        let label = format_bpm(self.bpm);
+        if label.is_empty() {
+            "—".into()
+        } else {
+            label
         }
     }
 
     pub fn key_label(&self) -> String {
-        self.musical_key
-            .as_deref()
-            .map(to_camelot)
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| "—".into())
+        let label = format_key(self.musical_key.as_deref(), KeyNotation::Camelot);
+        if label.is_empty() {
+            "—".into()
+        } else {
+            label
+        }
     }
 
     pub fn time_label(&self) -> String {
@@ -191,87 +206,9 @@ fn format_sample_rate_compact(hz: i64) -> Option<String> {
     Some(labeled.replace(' ', ""))
 }
 
-/// Open-key / Camelot label. Values already in `8A` form pass through.
+/// Canonical Camelot label via `muse-domain`. Unknown input is empty.
 pub fn to_camelot(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    if is_camelot(trimmed) {
-        return trimmed.to_uppercase();
-    }
-    let compact = trimmed
-        .replace([' ', '-'], "")
-        .replace("major", "")
-        .replace("minor", "m")
-        .replace("min", "m");
-    let (letter, minor) = if let Some(letter) = compact.strip_suffix('m') {
-        (letter, true)
-    } else if compact.ends_with('A') && compact.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-        return compact.to_uppercase();
-    } else {
-        (compact.as_str(), false)
-    };
-    let letter = letter.replace("♯", "#").replace("♭", "b");
-    match camelot_pair(&letter.to_ascii_lowercase(), minor) {
-        Some(label) => label.into(),
-        None => trimmed.to_string(),
-    }
-}
-
-fn is_camelot(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    if bytes.len() < 2 || bytes.len() > 3 {
-        return false;
-    }
-    let (num, mode) = bytes.split_at(bytes.len() - 1);
-    let ok_num = num.iter().all(|b| b.is_ascii_digit())
-        && matches!(std::str::from_utf8(num).ok().and_then(|n| n.parse::<u8>().ok()), Some(1..=12));
-    ok_num && matches!(mode[0], b'A' | b'a' | b'B' | b'b')
-}
-
-fn camelot_pair(letter: &str, minor: bool) -> Option<&'static str> {
-    // Standard Camelot wheel. Enharmonic spellings share a slot.
-    let major_keys = [
-        ("c", "8B"),
-        ("g", "9B"),
-        ("d", "10B"),
-        ("a", "11B"),
-        ("e", "12B"),
-        ("b", "1B"),
-        ("f#", "2B"),
-        ("gb", "2B"),
-        ("c#", "3B"),
-        ("db", "3B"),
-        ("g#", "4B"),
-        ("ab", "4B"),
-        ("d#", "5B"),
-        ("eb", "5B"),
-        ("a#", "6B"),
-        ("bb", "6B"),
-        ("f", "7B"),
-    ];
-    let minor_keys = [
-        ("a", "8A"),
-        ("e", "9A"),
-        ("b", "10A"),
-        ("f#", "11A"),
-        ("gb", "11A"),
-        ("c#", "12A"),
-        ("db", "12A"),
-        ("g#", "1A"),
-        ("ab", "1A"),
-        ("d#", "2A"),
-        ("eb", "2A"),
-        ("a#", "3A"),
-        ("bb", "3A"),
-        ("f", "4A"),
-        ("c", "5A"),
-        ("g", "6A"),
-        ("d", "7A"),
-    ];
-    let table = if minor { &minor_keys } else { &major_keys };
-    table.iter().find(|(key, _)| *key == letter).map(|(_, slot)| *slot)
+    format_key(Some(raw), KeyNotation::Camelot)
 }
 
 #[cfg(test)]
@@ -298,6 +235,6 @@ mod tests {
         assert_eq!(to_camelot("am"), "8A");
         assert_eq!(to_camelot("C#m"), "12A");
         assert_eq!(to_camelot("F#"), "2B");
-        assert_eq!(to_camelot("unknown"), "unknown");
+        assert_eq!(to_camelot("unknown"), "");
     }
 }

@@ -1,10 +1,11 @@
 //! Vault path resolution. CLI and env win; settings.json is the last fallback.
 
 use std::env;
-use std::fs;
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+use muse_domain::{read_app_settings, resolve_path};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VaultSource {
     Cli,
     Env,
@@ -21,7 +22,7 @@ pub struct ResolvedVault {
 pub fn resolve_vault(cli: Option<PathBuf>) -> Option<ResolvedVault> {
     if let Some(path) = cli.filter(|p| !p.as_os_str().is_empty()) {
         return Some(ResolvedVault {
-            path,
+            path: resolve_path(path),
             source: VaultSource::Cli,
         });
     }
@@ -29,7 +30,7 @@ pub fn resolve_vault(cli: Option<PathBuf>) -> Option<ResolvedVault> {
         let path = path.trim();
         if !path.is_empty() {
             return Some(ResolvedVault {
-                path: PathBuf::from(path),
+                path: resolve_path(path),
                 source: VaultSource::Env,
             });
         }
@@ -40,46 +41,36 @@ pub fn resolve_vault(cli: Option<PathBuf>) -> Option<ResolvedVault> {
     })
 }
 
+impl VaultSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cli => "cli",
+            Self::Env => "env",
+            Self::Settings => "settings",
+        }
+    }
+}
+
 pub fn cache_path(vault: &Path) -> PathBuf {
     vault.join(".muse").join("cache.sqlite")
 }
 
-/// Same locations as `packages/domain/src/settings.ts` `defaultSettingsPath`.
+/// Same locations as `packages/domain` / `muse_domain::default_settings_path`.
 pub fn default_settings_path() -> PathBuf {
-    if let Ok(path) = env::var("MUSE_SETTINGS_PATH") {
-        let path = path.trim();
-        if !path.is_empty() {
-            return PathBuf::from(path);
-        }
-    }
-    if cfg!(target_os = "macos") {
-        return home_dir()
-            .join("Library")
-            .join("Application Support")
-            .join("Muse")
-            .join("settings.json");
-    }
-    let base = env::var("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home_dir().join(".config"));
-    base.join("muse").join("settings.json")
+    muse_domain::default_settings_path()
+}
+
+pub fn settings_vault_path_raw(path: &Path) -> Option<String> {
+    let loaded = read_app_settings(path).ok()?;
+    loaded
+        .settings
+        .vault_path
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 pub fn vault_from_settings(path: &Path) -> Option<PathBuf> {
-    let raw = fs::read_to_string(path).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
-    value
-        .get("vaultPath")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-}
-
-fn home_dir() -> PathBuf {
-    env::var("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."))
+    settings_vault_path_raw(path).map(resolve_path)
 }
 
 pub fn parse_cli_vault(args: impl IntoIterator<Item = String>) -> Result<Option<PathBuf>, String> {
@@ -89,7 +80,9 @@ pub fn parse_cli_vault(args: impl IntoIterator<Item = String>) -> Result<Option<
         match arg.as_str() {
             "--help" | "-h" => return Err("help".into()),
             "--vault" | "-v" => {
-                let value = args.next().ok_or_else(|| "--vault needs a path".to_string())?;
+                let value = args
+                    .next()
+                    .ok_or_else(|| "--vault needs a path".to_string())?;
                 vault = Some(PathBuf::from(value));
             }
             other if other.starts_with('-') => return Err(format!("unknown flag: {other}")),
@@ -102,6 +95,7 @@ pub fn parse_cli_vault(args: impl IntoIterator<Item = String>) -> Result<Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::io::Write;
 
     #[test]
@@ -113,6 +107,34 @@ mod tests {
         assert_eq!(
             vault_from_settings(&path).as_deref(),
             Some(Path::new("/Users/stamati/Music/Vault"))
+        );
+    }
+
+    #[test]
+    fn resolve_vault_expands_tilde_relative_and_trailing_slash() {
+        let home = resolve_path("~");
+        let tilde = resolve_vault(Some(PathBuf::from("~/Music/Vault/"))).unwrap();
+        assert_eq!(tilde.path, home.join("Music").join("Vault"));
+        assert_eq!(tilde.source, VaultSource::Cli);
+
+        let cwd = env::current_dir().unwrap();
+        let relative = resolve_vault(Some(PathBuf::from("./inbox/"))).unwrap();
+        assert_eq!(relative.path, cwd.join("inbox"));
+    }
+
+    #[test]
+    fn reads_tilde_and_trailing_slash_from_settings_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut file = fs::File::create(&path).unwrap();
+        writeln!(file, r#"{{"vaultPath":"~/Music/Vault/"}}"#).unwrap();
+        assert_eq!(
+            vault_from_settings(&path).as_deref(),
+            Some(resolve_path("~/Music/Vault").as_path())
+        );
+        assert_eq!(
+            settings_vault_path_raw(&path).as_deref(),
+            Some("~/Music/Vault/")
         );
     }
 

@@ -9,7 +9,7 @@ cargo run -p muse-kit -- /path/to/vault
 MUSE_VAULT=/path/to/vault cargo run -p muse-kit
 ```
 
-It reads `{vault}/.muse/cache.sqlite` read-only. No vault argument falls back to `vaultPath` in Muse `settings.json`.
+It opens `{vault}` through `crates/domain` the same way gpuix does: creates `.muse/` if missing, opens `cache.sqlite` read-write, migrates schema v1 → v2, and indexes audio when the cache is empty. `~`, relative, and trailing-slash paths are resolved. No vault argument falls back to `vaultPath` in Muse `settings.json`.
 
 ## What worked
 
@@ -87,6 +87,8 @@ Rough effort if we proceed (engineering work, not calendar):
 Ballpark for feature parity: **on the order of a full UI rewrite** of `apps/desktop` (thousands of lines of React plus tests), plus a decision on whether domain stays Effect-behind-napi or moves into Rust. The table/theme/CI slice was the cheap part; inspector + player + domain bridge dominate.
 
 Recommended next step if this spike looks right on a Mac: keep `muse-kit` as a nightly/dev binary, grow the table/inspector against a real vault, and leave gpuix as the shipped app until playback and write paths exist in Kit.
+
+**Step 2 (merged after this spike):** `crates/domain` ports the vault read/write core. `muse-kit` reads the library through that crate. See [gpui-kit-migration.md](./gpui-kit-migration.md).
 
 ## macOS run
 
