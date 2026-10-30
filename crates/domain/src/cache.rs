@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use rusqlite::{params, Connection, OpenFlags};
 
 use crate::error::DomainError;
-use crate::types::{Room, TrackQuery, TrackRecord, TrackSort};
+use crate::types::{Room, SortDir, TrackQuery, TrackRecord, TrackSort};
 
 /// Unversioned vaults created before this table are treated as version 1.
 pub const SCHEMA_VERSION: i32 = 2;
@@ -217,23 +217,25 @@ fn to_record(row: &rusqlite::Row<'_>, list: bool) -> Result<TrackRecord, rusqlit
     })
 }
 
-fn sort_sql(sort: TrackSort) -> &'static str {
+fn sort_sql(sort: TrackSort, dir: SortDir) -> String {
+    let dir = dir.as_sql();
     match sort {
-        TrackSort::Artist => "artist COLLATE NOCASE",
-        TrackSort::Title => "title COLLATE NOCASE",
-        TrackSort::Album => "album COLLATE NOCASE",
-        TrackSort::Duration => "duration_secs",
-        TrackSort::Bpm => "CASE WHEN bpm IS NULL THEN 1 ELSE 0 END, bpm",
-        TrackSort::Key => {
+        TrackSort::Artist => format!("artist COLLATE NOCASE {dir}"),
+        TrackSort::Title => format!("title COLLATE NOCASE {dir}"),
+        TrackSort::Album => format!("album COLLATE NOCASE {dir}"),
+        TrackSort::Duration => format!("duration_secs {dir}"),
+        // Nulls stay last in both directions; only the value reverses.
+        TrackSort::Bpm => format!("CASE WHEN bpm IS NULL THEN 1 ELSE 0 END, bpm {dir}"),
+        TrackSort::Key => format!(
             "\
 CASE WHEN musical_key IS NULL OR musical_key = '' THEN 1 ELSE 0 END, \
-CAST(substr(musical_key, 1, length(musical_key) - 1) AS INTEGER), \
-substr(musical_key, -1)"
-        }
-        TrackSort::Format => "format COLLATE NOCASE",
-        TrackSort::SampleRate => "sample_rate",
-        TrackSort::Source => "source COLLATE NOCASE",
-        TrackSort::Path => "path COLLATE NOCASE",
+CAST(substr(musical_key, 1, length(musical_key) - 1) AS INTEGER) {dir}, \
+substr(musical_key, -1) {dir}"
+        ),
+        TrackSort::Format => format!("format COLLATE NOCASE {dir}"),
+        TrackSort::SampleRate => format!("sample_rate {dir}"),
+        TrackSort::Source => format!("source COLLATE NOCASE {dir}"),
+        TrackSort::Path => format!("path COLLATE NOCASE {dir}"),
     }
 }
 
@@ -399,7 +401,6 @@ impl IndexCache {
 
     pub fn for_view(&self, view: Room, query: TrackQuery) -> Result<Vec<TrackRecord>, DomainError> {
         let sort_by = query.sort_by.unwrap_or(TrackSort::Artist);
-        let dir = query.sort_dir.as_sql();
         let needle = query
             .search
             .as_deref()
@@ -422,8 +423,8 @@ impl IndexCache {
             "room = :room"
         };
         let sql = format!(
-            "SELECT {LIST_COLUMNS} FROM tracks WHERE {room_sql} {search_sql} ORDER BY {} {dir}, title COLLATE NOCASE ASC, path ASC",
-            sort_sql(sort_by)
+            "SELECT {LIST_COLUMNS} FROM tracks WHERE {room_sql} {search_sql} ORDER BY {}, title COLLATE NOCASE ASC, path ASC",
+            sort_sql(sort_by, query.sort_dir)
         );
         let db = self.lock()?;
         let mut stmt = db.prepare(&sql)?;
@@ -559,7 +560,6 @@ pub(crate) fn sample_track(path: &str, room: Room) -> TrackRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::SortDir;
 
     #[test]
     fn search_and_sort_run_in_sql() {
@@ -761,6 +761,23 @@ mod tests {
         assert_eq!(
             by_key.iter().map(|t| t.path.as_str()).collect::<Vec<_>>(),
             ["/mid.wav", "/fast.wav", "/slow.wav", "/none.wav"]
+        );
+        let by_key_desc = cache
+            .for_view(
+                Room::Inbox,
+                TrackQuery {
+                    sort_by: Some(TrackSort::Key),
+                    sort_dir: SortDir::Desc,
+                    ..TrackQuery::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            by_key_desc
+                .iter()
+                .map(|t| t.path.as_str())
+                .collect::<Vec<_>>(),
+            ["/slow.wav", "/fast.wav", "/mid.wav", "/none.wav"]
         );
     }
 

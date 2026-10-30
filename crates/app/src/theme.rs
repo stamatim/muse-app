@@ -1,4 +1,9 @@
-//! Map Stamati / Muse dark tokens (`apps/desktop/src/theme.ts`) onto gpui-kit.
+//! Map Stamati design-system dark tokens onto gpui-kit.
+//!
+//! Hex values match `apps/desktop/src/theme.generated.ts` `dsHex.dark`, which
+//! is generated from `design/ds-snapshot/tokens.css` (the in-repo snapshot of
+//! `stamatim/design-system`). Kit has no CSS-variable importer; this mapping
+//! is the token file, rewritten as `ThemeColor` fields.
 
 use gpui_kit::component::{Theme, ThemeColor, ThemeMode};
 use gpui_kit::{px, rgb, App, Hsla, Rgba};
@@ -38,9 +43,9 @@ pub fn apply_muse_theme(cx: &mut App) {
         theme.font_size = px(13.);
         theme.mono_font_family = "Menlo".into();
         theme.mono_font_size = px(12.);
-        // `dsRadiusRem` 0.625 * 16px root.
-        theme.radius = px(10.);
-        theme.radius_lg = px(16.);
+        // Stamati `--radius` 0.625rem at a 16px root (`space::RADIUS_LG`).
+        theme.radius = px(crate::space::RADIUS_LG);
+        theme.radius_lg = px(crate::space::SPACE_4); // 16px large-surface radius
         theme.colors = muse_dark_colors();
     });
 }

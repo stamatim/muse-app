@@ -1,161 +1,100 @@
-//! Sidebar stub + virtualized track table.
+//! Library window: rooms, table, inspector, and player bar.
 
-use gpui_kit::component::sidebar::{
-    Sidebar, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuItem,
-};
-use gpui_kit::component::table::{Column, ColumnSort, DataTable, TableDelegate, TableState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _};
+mod inspector;
+mod player_bar;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::slider::{SliderEvent, SliderState};
+use gpui_kit::component::table::{DataTable, TableEvent, TableState};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, Window,
+    IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _, Window,
 };
+use muse_domain::{
+    format_bpm, format_key, library_draft_from_track, save_library_fields, AppSettings, IndexCache,
+    KeyNotation, LibraryFieldDraft, SortDir, TrackRecord, TrackSort,
+};
+use muse_player::{Player, Snapshot};
 
+use crate::playback::{clamp_speed, DEFAULT_SPEED};
+use crate::space::sidebar as sidebar_space;
+use crate::table::TrackTableDelegate;
 use crate::tracks::Track;
 
+pub use muse_domain::Room;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Room {
-    Inbox,
-    Collection,
-    Dj,
-    Cold,
+enum FocusKind {
+    Table,
+    Search,
+    Bpm,
+    Key,
 }
 
-impl Room {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Inbox => "Inbox",
-            Self::Collection => "Collection",
-            Self::Dj => "DJ library",
-            Self::Cold => "Cold storage",
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RoomCounts {
+    pub inbox: i64,
+    pub collection: i64,
+    pub dj: i64,
+    pub cold: i64,
+}
+
+impl RoomCounts {
+    fn for_room(self, room: Room) -> i64 {
+        match room {
+            Room::Inbox => self.inbox,
+            Room::Collection => self.collection,
+            Room::Dj => self.dj,
+            Room::Cold => self.cold,
         }
     }
 }
 
-const ROOMS: [Room; 4] = [Room::Inbox, Room::Collection, Room::Dj, Room::Cold];
-
-pub struct TrackTableDelegate {
-    pub tracks: Vec<Track>,
-    columns: Vec<Column>,
-}
-
-impl TrackTableDelegate {
-    pub fn new(tracks: Vec<Track>) -> Self {
-        Self {
-            tracks,
-            columns: columns(),
-        }
-    }
-
-    pub fn titles(&self) -> Vec<String> {
-        self.tracks
-            .iter()
-            .map(|track| track.title.clone())
-            .collect()
-    }
-}
-
-fn columns() -> Vec<Column> {
-    vec![
-        Column::new("title", "Title").width(220.).sortable(),
-        Column::new("artist", "Artist").width(160.).sortable(),
-        Column::new("album", "Album").width(160.).sortable(),
-        Column::new("bpm", "BPM").width(72.).sortable().text_right(),
-        Column::new("key", "Key").width(72.).sortable(),
-        Column::new("time", "Time")
-            .width(72.)
-            .sortable()
-            .text_right(),
-        Column::new("quality", "Format/Quality")
-            .width(140.)
-            .sortable(),
-    ]
-}
-
-impl TableDelegate for TrackTableDelegate {
-    fn columns_count(&self, _: &App) -> usize {
-        self.columns.len()
-    }
-
-    fn rows_count(&self, _: &App) -> usize {
-        self.tracks.len()
-    }
-
-    fn column(&self, col_ix: usize, _: &App) -> Column {
-        self.columns[col_ix].clone()
-    }
-
-    fn render_th(
-        &mut self,
-        col_ix: usize,
-        _: &mut Window,
-        _: &mut Context<TableState<Self>>,
-    ) -> impl IntoElement {
-        let col = &self.columns[col_ix];
-        let name = col.name.clone();
-        div()
-            .id(SharedString::from(format!("col-{}", col.key)))
-            .test_support()
-            .aria_label(name.clone())
-            .child(name)
-    }
-
-    fn render_td(
-        &mut self,
-        row_ix: usize,
-        col_ix: usize,
-        _: &mut Window,
-        _: &mut Context<TableState<Self>>,
-    ) -> impl IntoElement {
-        let col = &self.columns[col_ix];
-        let text = self.tracks[row_ix].cell(col.key.as_ref());
-        div()
-            .id(SharedString::from(format!("cell-{row_ix}-{}", col.key)))
-            .test_support()
-            .aria_label(text.clone())
-            .child(text)
-    }
-
-    fn perform_sort(
-        &mut self,
-        col_ix: usize,
-        sort: ColumnSort,
-        _: &mut Window,
-        _: &mut Context<TableState<Self>>,
-    ) {
-        let key = self.columns[col_ix].key.to_string();
-        match sort {
-            ColumnSort::Ascending => self.tracks.sort_by(|a, b| a.cmp_by(b, &key)),
-            ColumnSort::Descending => self.tracks.sort_by(|a, b| b.cmp_by(a, &key)),
-            ColumnSort::Default => self
-                .tracks
-                .sort_by(|a, b| a.cmp_by(b, "artist").then_with(|| a.cmp_by(b, "title"))),
-        }
-    }
-
-    fn move_column(
-        &mut self,
-        col_ix: usize,
-        to_ix: usize,
-        _: &mut Window,
-        _: &mut Context<TableState<Self>>,
-    ) {
-        let col = self.columns.remove(col_ix);
-        self.columns.insert(to_ix, col);
-    }
-
-    fn cell_text(&self, row_ix: usize, col_ix: usize, _: &App) -> String {
-        let col = &self.columns[col_ix];
-        self.tracks[row_ix].cell(col.key.as_ref())
-    }
+pub struct LibraryOpen {
+    pub cache: IndexCache,
+    pub settings: AppSettings,
+    pub vault_label: String,
+    pub open_error: Option<String>,
+    pub enable_player: bool,
 }
 
 pub struct LibraryApp {
+    cache: Arc<IndexCache>,
+    settings: AppSettings,
     table: Entity<TableState<TrackTableDelegate>>,
+    search: Entity<InputState>,
+    inspector_bpm: Entity<InputState>,
+    inspector_key: Entity<InputState>,
+    volume: Entity<SliderState>,
+    seek: Entity<SliderState>,
     room: Room,
+    search_query: String,
     vault_label: SharedString,
     status: SharedString,
     open_error: Option<SharedString>,
+    inspector_open: bool,
+    selected_path: Option<String>,
+    key_notation: KeyNotation,
+    dj_available: bool,
+    counts: RoomCounts,
+    focus: FocusKind,
+    player: Option<Arc<Player>>,
+    player_snap: Snapshot,
+    player_pending: Option<String>,
+    speed: f64,
+    muted: bool,
+    last_volume: f32,
+    seek_dragging: bool,
+    load_generation: u64,
+    _clock: Option<Task<()>>,
+    _load: Option<Task<()>>,
+    _subs: Vec<Subscription>,
 }
 
 impl LibraryApp {
@@ -165,7 +104,21 @@ impl LibraryApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self::open(tracks, vault_label, None, window, cx)
+        let cache = IndexCache::memory().expect("memory cache");
+        for track in &tracks {
+            let _ = cache.upsert(&track.record);
+        }
+        Self::open(
+            LibraryOpen {
+                cache,
+                settings: AppSettings::default(),
+                vault_label: vault_label.into().to_string(),
+                open_error: None,
+                enable_player: false,
+            },
+            window,
+            cx,
+        )
     }
 
     pub fn with_open_error(
@@ -175,36 +128,398 @@ impl LibraryApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self::open(tracks, vault_label, Some(error.into()), window, cx)
+        let cache = IndexCache::memory().expect("memory cache");
+        for track in &tracks {
+            let _ = cache.upsert(&track.record);
+        }
+        Self::open(
+            LibraryOpen {
+                cache,
+                settings: AppSettings::default(),
+                vault_label: vault_label.into().to_string(),
+                open_error: Some(error.into()),
+                enable_player: false,
+            },
+            window,
+            cx,
+        )
     }
 
-    fn open(
-        tracks: Vec<Track>,
-        vault_label: impl Into<SharedString>,
-        open_error: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let count = tracks.len();
-        let table = cx.new(|cx| {
-            TableState::new(TrackTableDelegate::new(tracks), window, cx)
-                .row_selectable(true)
-                .col_selectable(false)
-                .cell_selectable(false)
-                .col_resizable(true)
-                .sortable(true)
+    pub fn from_open(open: LibraryOpen, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::open(open, window, cx)
+    }
+
+    fn open(open: LibraryOpen, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let LibraryOpen {
+            cache,
+            settings,
+            vault_label,
+            open_error,
+            enable_player,
+        } = open;
+        let cache = Arc::new(cache);
+        let key_notation = settings.key_notation.unwrap_or(KeyNotation::Camelot);
+        let dj_available = settings
+            .dj_library_path
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|value| !value.is_empty());
+        let inspector_open = settings.inspector_open != Some(false);
+        let speed = clamp_speed(settings.playback_speed.unwrap_or(DEFAULT_SPEED));
+        let muted = settings.muted.unwrap_or(false);
+        let volume_value = settings.volume.unwrap_or(1.0).clamp(0.0, 1.0) as f32;
+
+        let table = {
+            let cache = Arc::clone(&cache);
+            cx.new(|cx| {
+                TableState::new(TrackTableDelegate::new(cache, key_notation), window, cx)
+                    .row_selectable(true)
+                    .col_selectable(false)
+                    .cell_selectable(false)
+                    .col_resizable(true)
+                    .sortable(true)
+            })
+        };
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Title, artist, album"));
+        let inspector_bpm = cx.new(|cx| InputState::new(window, cx).placeholder("128"));
+        let inspector_key = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(if key_notation == KeyNotation::Musical {
+                "Am"
+            } else {
+                "8A"
+            })
         });
+        let volume = cx.new(|_| {
+            SliderState::new()
+                .min(0.0)
+                .max(1.0)
+                .step(0.01)
+                .default_value(if muted { 0.0 } else { volume_value })
+        });
+        let seek = cx.new(|_| {
+            SliderState::new()
+                .min(0.0)
+                .max(1.0)
+                .step(0.001)
+                .default_value(0.0)
+        });
+
+        let player = enable_player.then(|| {
+            let player = Arc::new(Player::start());
+            player.set_volume(if muted { 0.0 } else { volume_value });
+            player.set_speed(speed as f32);
+            player
+        });
+        let player_snap = player
+            .as_ref()
+            .map(|player| player.snapshot())
+            .unwrap_or_else(idle_snapshot);
+
+        let counts = counts_from(&cache);
+        let visible = table.read(cx).delegate().tracks.len();
         let status = match &open_error {
             Some(error) => SharedString::from(error.clone()),
-            None => SharedString::from(format!("{count} tracks · read only")),
+            None => SharedString::from(format!("{visible} tracks")),
         };
-        Self {
+
+        let mut this = Self {
+            cache,
+            settings,
             table,
-            room: Room::Collection,
+            search,
+            inspector_bpm,
+            inspector_key,
+            volume,
+            seek,
+            room: Room::Inbox,
+            search_query: String::new(),
             vault_label: vault_label.into(),
             status,
             open_error: open_error.map(SharedString::from),
+            inspector_open,
+            selected_path: None,
+            key_notation,
+            dj_available,
+            counts,
+            focus: FocusKind::Table,
+            player,
+            player_snap,
+            player_pending: None,
+            speed,
+            muted,
+            last_volume: volume_value.max(0.05),
+            seek_dragging: false,
+            load_generation: 0,
+            _clock: None,
+            _load: None,
+            _subs: Vec::new(),
+        };
+        this.bind_events(window, cx);
+        this.refresh_status();
+        this
+    }
+
+    fn bind_events(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let table = self.table.clone();
+        let search = self.search.clone();
+        let bpm = self.inspector_bpm.clone();
+        let key = self.inspector_key.clone();
+        let volume = self.volume.clone();
+        let seek = self.seek.clone();
+
+        let mut subs = Vec::new();
+        subs.push(
+            cx.subscribe_in(&table, window, |this, _, event, window, cx| match event {
+                TableEvent::SelectRow(ix) => this.select_row(*ix, window, cx),
+                TableEvent::DoubleClickedRow(ix) => {
+                    this.select_row(*ix, window, cx);
+                    this.play_selected(window, cx);
+                }
+                TableEvent::SelectCell(ix, _) | TableEvent::DoubleClickedCell(ix, _) => {
+                    let play = matches!(event, TableEvent::DoubleClickedCell(_, _));
+                    this.select_row(*ix, window, cx);
+                    if play {
+                        this.play_selected(window, cx);
+                    }
+                }
+                _ => {}
+            }),
+        );
+        subs.push(cx.subscribe_in(
+            &search,
+            window,
+            |this, state, event, window, cx| match event {
+                InputEvent::Change => {
+                    this.search_query = state.read(cx).value().to_string();
+                    this.refresh_tracks(window, cx);
+                }
+                InputEvent::Focus => this.focus = FocusKind::Search,
+                InputEvent::Blur => this.focus = FocusKind::Table,
+                _ => {}
+            },
+        ));
+        subs.push(
+            cx.subscribe_in(&bpm, window, |this, _, event, window, cx| match event {
+                InputEvent::Focus => this.focus = FocusKind::Bpm,
+                InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                    this.commit_library_fields(window, cx);
+                    if matches!(event, InputEvent::Blur) {
+                        this.focus = FocusKind::Table;
+                    }
+                }
+                _ => {}
+            }),
+        );
+        subs.push(
+            cx.subscribe_in(&key, window, |this, _, event, window, cx| match event {
+                InputEvent::Focus => this.focus = FocusKind::Key,
+                InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                    this.commit_library_fields(window, cx);
+                    if matches!(event, InputEvent::Blur) {
+                        this.focus = FocusKind::Table;
+                    }
+                }
+                _ => {}
+            }),
+        );
+        subs.push(cx.subscribe(&volume, |this, _, event: &SliderEvent, cx| {
+            if let SliderEvent::Change(value) = event {
+                let volume = value.start().clamp(0.0, 1.0);
+                this.muted = volume == 0.0;
+                if volume > 0.0 {
+                    this.last_volume = volume;
+                    this.settings.volume = Some(f64::from(volume));
+                }
+                this.settings.muted = Some(this.muted);
+                if let Some(player) = &this.player {
+                    player.set_volume(volume);
+                }
+                cx.notify();
+            }
+        }));
+        subs.push(
+            cx.subscribe(&seek, |this, _, event: &SliderEvent, cx| match event {
+                SliderEvent::Change(value) => {
+                    this.seek_dragging = true;
+                    let ratio = f64::from(value.start().clamp(0.0, 1.0));
+                    let duration = this.player_snap.duration_secs;
+                    if duration > 0.0 {
+                        this.player_snap.position_secs = ratio * duration;
+                    }
+                    cx.notify();
+                }
+                SliderEvent::Release(value) => {
+                    this.seek_dragging = false;
+                    let ratio = f64::from(value.start().clamp(0.0, 1.0));
+                    this.seek_ratio(ratio);
+                    cx.notify();
+                }
+            }),
+        );
+        self._subs = subs;
+
+        if self.player.is_some() {
+            self._clock = Some(cx.spawn_in(window, async move |this, cx| loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+                if this
+                    .update_in(cx, |this, window, cx| {
+                        this.poll_player(window, cx);
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }));
         }
+    }
+
+    fn poll_player(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(player) = &self.player else {
+            return;
+        };
+        let snap = player.snapshot();
+        let changed = snap.playing != self.player_snap.playing
+            || snap.ended != self.player_snap.ended
+            || snap.path != self.player_snap.path
+            || (snap.position_secs - self.player_snap.position_secs).abs() > 0.04
+            || (snap.volume - self.player_snap.volume).abs() > 0.01
+            || (snap.speed - self.player_snap.speed).abs() > 0.01;
+        self.player_snap = snap;
+        if changed && !self.seek_dragging {
+            let duration = self.player_snap.duration_secs;
+            let ratio = if duration > 0.0 {
+                (self.player_snap.position_secs / duration).clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            };
+            self.seek.update(cx, |slider, cx| {
+                slider.set_value(ratio, window, cx);
+            });
+            cx.notify();
+        }
+    }
+
+    fn refresh_tracks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let search = self.search_query.clone();
+        let room = self.room;
+        let selected = self.selected_path.clone();
+        let mut next_ix = None;
+        self.table.update(cx, |table, cx| {
+            {
+                let delegate = table.delegate_mut();
+                delegate.set_room(room);
+                delegate.set_search(search);
+                delegate.reload();
+                if let Some(path) = selected.as_deref() {
+                    next_ix = delegate
+                        .tracks
+                        .iter()
+                        .position(|track| track.path() == path);
+                }
+            }
+            table.refresh(cx);
+            if let Some(ix) = next_ix {
+                table.set_selected_row(ix, cx);
+            } else {
+                table.clear_selection(cx);
+            }
+        });
+        self.counts = counts_from(&self.cache);
+        if next_ix.is_none() {
+            self.selected_path = None;
+            self.fill_inspector(None, window, cx);
+        }
+        self.refresh_status();
+        cx.notify();
+    }
+
+    fn refresh_status(&mut self) {
+        if self.open_error.is_some() {
+            return;
+        }
+        let n = self.counts.for_room(self.room);
+        let label = room_label(self.room);
+        self.status = format!("{n} in {label}").into();
+    }
+
+    fn select_row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_library_fields(window, cx);
+        let track = self.table.read(cx).delegate().tracks.get(ix).cloned();
+        self.selected_path = track.as_ref().map(|track| track.path().to_string());
+        self.fill_inspector(track.as_ref().map(|track| &track.record), window, cx);
+        self.focus = FocusKind::Table;
+        cx.notify();
+    }
+
+    fn fill_inspector(
+        &mut self,
+        record: Option<&TrackRecord>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (bpm, key) = record
+            .map(|record| {
+                let (bpm, stored) = library_draft_from_track(record);
+                let key = if stored.is_empty() {
+                    String::new()
+                } else {
+                    format_key(Some(&stored), self.key_notation)
+                };
+                (bpm, key)
+            })
+            .unwrap_or_default();
+        self.inspector_bpm.update(cx, |input, cx| {
+            input.set_value(bpm, window, cx);
+        });
+        self.inspector_key.update(cx, |input, cx| {
+            input.set_value(key, window, cx);
+        });
+    }
+
+    pub fn commit_library_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.selected_path.clone() else {
+            return;
+        };
+        let bpm = self.inspector_bpm.read(cx).value().to_string();
+        let key = self.inspector_key.read(cx).value().to_string();
+        let draft = LibraryFieldDraft {
+            bpm: Some(Some(bpm)),
+            key: Some(Some(key)),
+        };
+        match save_library_fields(self.cache.as_ref(), &path, &draft) {
+            Ok(Some(record)) => {
+                let track = Track::from_record(record.clone());
+                self.table.update(cx, |table, cx| {
+                    table.delegate_mut().replace_record(track);
+                    table.refresh(cx);
+                });
+                self.fill_inspector(Some(&record), window, cx);
+                self.status = format!("Saved BPM & key · {}", format_bpm(record.bpm)).into();
+            }
+            Ok(None) => {}
+            Err(error) => {
+                self.status = format!("{error}").into();
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn switch_room(&mut self, room: Room, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_room(room, window, cx);
+    }
+
+    fn go_room(&mut self, room: Room, window: &mut Window, cx: &mut Context<Self>) {
+        if room == Room::Dj && !self.dj_available {
+            return;
+        }
+        if self.room == room {
+            return;
+        }
+        self.commit_library_fields(window, cx);
+        self.room = room;
+        self.refresh_tracks(window, cx);
     }
 
     pub fn table(&self) -> Entity<TableState<TrackTableDelegate>> {
@@ -215,12 +530,168 @@ impl LibraryApp {
         self.table.read(cx).delegate().titles()
     }
 
+    pub fn tracks(&self, cx: &App) -> Vec<Track> {
+        self.table.read(cx).delegate().tracks.clone()
+    }
+
+    pub fn select_index(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.table.update(cx, |table, cx| {
+            table.set_selected_row(ix, cx);
+        });
+        self.select_row(ix, window, cx);
+    }
+
     pub fn selected_row(&self, cx: &App) -> Option<usize> {
         self.table.read(cx).selected_row()
     }
 
+    pub fn selected_track<'a>(&'a self, cx: &'a App) -> Option<&'a Track> {
+        let ix = self.selected_row(cx)?;
+        self.table.read(cx).delegate().tracks.get(ix)
+    }
+
     pub fn room(&self) -> Room {
         self.room
+    }
+
+    pub fn heading_label(&self) -> String {
+        let count = self.counts.for_room(self.room);
+        format!("{} · {count}", room_label(self.room))
+    }
+
+    pub fn inspector_open(&self) -> bool {
+        self.inspector_open
+    }
+
+    pub fn player_playing(&self) -> bool {
+        self.player_snap.playing
+    }
+
+    pub fn player_path(&self) -> Option<String> {
+        self.player_pending
+            .clone()
+            .or_else(|| self.player_snap.path.clone())
+    }
+
+    pub fn player_speed(&self) -> f64 {
+        self.speed
+    }
+
+    pub fn seek_ratio(&mut self, ratio: f64) {
+        let duration = self.player_snap.duration_secs;
+        if duration <= 0.0 {
+            return;
+        }
+        if let Some(player) = &self.player {
+            let _ = player.seek((ratio.clamp(0.0, 1.0) * duration).max(0.0));
+            self.player_snap = player.snapshot();
+        }
+    }
+
+    pub fn apply_speed(&mut self, speed: f64) {
+        let next = clamp_speed(speed);
+        if (next - self.speed).abs() < f64::EPSILON {
+            return;
+        }
+        self.speed = next;
+        self.settings.playback_speed = Some(next);
+        if let Some(player) = &self.player {
+            player.set_speed(next as f32);
+            self.player_snap = player.snapshot();
+        }
+    }
+
+    pub fn set_search(
+        &mut self,
+        query: impl Into<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.search_query = query.into();
+        let value = self.search_query.clone();
+        self.search.update(cx, |input, cx| {
+            input.set_value(value, window, cx);
+        });
+        self.refresh_tracks(window, cx);
+    }
+
+    pub fn search_query(&self) -> &str {
+        &self.search_query
+    }
+
+    pub fn inspector_bpm_value(&self, cx: &App) -> String {
+        self.inspector_bpm.read(cx).value().to_string()
+    }
+
+    pub fn inspector_key_value(&self, cx: &App) -> String {
+        self.inspector_key.read(cx).value().to_string()
+    }
+
+    pub fn set_inspector_fields(
+        &mut self,
+        bpm: impl Into<String>,
+        key: impl Into<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let bpm = bpm.into();
+        let key = key.into();
+        self.inspector_bpm.update(cx, |input, cx| {
+            input.set_value(bpm, window, cx);
+        });
+        self.inspector_key.update(cx, |input, cx| {
+            input.set_value(key, window, cx);
+        });
+    }
+
+    pub fn dj_available(&self) -> bool {
+        self.dj_available
+    }
+
+    pub fn counts(&self) -> RoomCounts {
+        self.counts
+    }
+
+    pub fn muted(&self) -> bool {
+        self.muted
+    }
+
+    pub fn sort_by(&self, cx: &App) -> TrackSort {
+        self.table.read(cx).delegate().sort_by()
+    }
+
+    pub fn sort_dir(&self, cx: &App) -> SortDir {
+        self.table.read(cx).delegate().sort_dir()
+    }
+
+    pub fn apply_sort(&mut self, sort: TrackSort, dir: SortDir, cx: &mut Context<Self>) {
+        self.table.update(cx, |table, cx| {
+            table.delegate_mut().apply_sort(sort, dir);
+            table.refresh(cx);
+            cx.notify();
+        });
+        self.refresh_status();
+        cx.notify();
+    }
+
+    pub fn toggle_mute(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.muted = !self.muted;
+        let volume = if self.muted {
+            0.0
+        } else {
+            self.last_volume.clamp(0.05, 1.0)
+        };
+        self.settings.muted = Some(self.muted);
+        if !self.muted {
+            self.settings.volume = Some(f64::from(volume));
+        }
+        if let Some(player) = &self.player {
+            player.set_volume(volume);
+        }
+        self.volume.update(cx, |slider, cx| {
+            slider.set_value(volume, window, cx);
+        });
+        cx.notify();
     }
 }
 
@@ -230,20 +701,32 @@ impl Render for LibraryApp {
         div()
             .id("muse-kit")
             .test_support()
-            .aria_label("Muse Kit")
+            .aria_label("Muse")
             .flex()
             .flex_col()
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key.as_str() != "enter" {
+                    return;
+                }
+                match this.focus {
+                    FocusKind::Table => this.play_selected(window, cx),
+                    FocusKind::Bpm | FocusKind::Key => this.commit_library_fields(window, cx),
+                    FocusKind::Search => {}
+                }
+            }))
             .child(
                 div()
                     .flex()
                     .flex_1()
                     .min_h_0()
                     .child(self.render_sidebar(cx))
-                    .child(self.render_main(cx)),
+                    .child(self.render_main(cx))
+                    .child(self.render_inspector(cx)),
             )
+            .child(self.render_player(cx))
             .child(self.render_status(cx))
     }
 }
@@ -251,46 +734,119 @@ impl Render for LibraryApp {
 impl LibraryApp {
     fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let room = self.room;
-        Sidebar::new("library-nav")
-            .w(px(232.))
-            .header(
-                SidebarHeader::new().child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .id("sidebar-title")
-                                .test_support()
-                                .aria_label("Muse")
-                                .text_lg()
-                                .font_weight(FontWeight::BOLD)
-                                .child("Muse"),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child("Kit spike · read only"),
-                        ),
-                ),
+        let dj_available = self.dj_available;
+        let counts = self.counts;
+        let sidebar_bg = cx.theme().sidebar;
+        let sidebar_accent = cx.theme().sidebar_accent;
+        let muted = cx.theme().muted_foreground;
+        let icon_active = cx.theme().sidebar_primary;
+        div()
+            .id("library-nav")
+            .test_support()
+            .w(px(sidebar_space::WIDTH))
+            .h_full()
+            .flex()
+            .flex_col()
+            .px(px(sidebar_space::PAD))
+            .py(px(sidebar_space::PAD))
+            .gap(px(sidebar_space::GROUP_GAP))
+            .bg(sidebar_bg)
+            .border_r_1()
+            .border_color(cx.theme().sidebar_border)
+            .child(
+                div()
+                    .id("sidebar-heading")
+                    .test_support()
+                    .flex()
+                    .flex_col()
+                    .flex_shrink_0()
+                    .gap(px(sidebar_space::HEADING_GAP))
+                    .px(px(sidebar_space::HEADING_PAD_X))
+                    .pb(px(sidebar_space::HEADING_PAD_BOTTOM))
+                    .child(
+                        div()
+                            .id("sidebar-title")
+                            .test_support()
+                            .aria_label("Muse")
+                            .text_lg()
+                            .font_weight(FontWeight::BOLD)
+                            .child("Muse"),
+                    )
+                    .child(
+                        div()
+                            .id("sidebar-caption")
+                            .test_support()
+                            .text_xs()
+                            .text_color(muted)
+                            .child("Workshop before the booth"),
+                    ),
             )
             .child(
-                SidebarGroup::new("Library").child(SidebarMenu::new().children(
-                    ROOMS.into_iter().map(|entry| {
-                        SidebarMenuItem::new(entry.label())
-                            .active(entry == room)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.room = entry;
-                                cx.notify();
+                div()
+                    .id("sidebar-rooms")
+                    .test_support()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .gap(px(sidebar_space::ITEM_GAP))
+                    .children(visible_rooms(dj_available).into_iter().map(|entry| {
+                        let count = counts.for_room(entry);
+                        let active = entry == room;
+                        let id = SharedString::from(format!("room-{}", entry.as_str()));
+                        let label = room_label(entry);
+                        div()
+                            .id(id)
+                            .test_support()
+                            .aria_label(label)
+                            .w_full()
+                            .h(px(sidebar_space::ITEM_HEIGHT))
+                            .min_h(px(sidebar_space::ITEM_HEIGHT))
+                            .flex_shrink_0()
+                            .px(px(sidebar_space::ITEM_PAD_X))
+                            .rounded(px(sidebar_space::ITEM_RADIUS))
+                            .flex()
+                            .items_center()
+                            .gap(px(sidebar_space::ITEM_ICON_GAP))
+                            .overflow_hidden()
+                            .bg(if active { sidebar_accent } else { sidebar_bg })
+                            .hover(move |this| this.bg(sidebar_accent))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.go_room(entry, window, cx);
                             }))
-                    }),
-                )),
+                            .child(
+                                Icon::new(room_icon(entry))
+                                    .with_size(px(sidebar_space::ICON_SIZE))
+                                    .text_color(if active { icon_active } else { muted }),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_sm()
+                                    .font_weight(if active {
+                                        FontWeight::MEDIUM
+                                    } else {
+                                        FontWeight::NORMAL
+                                    })
+                                    .child(label),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("count-{}", entry.as_str())))
+                                    .test_support()
+                                    .aria_label(count.to_string())
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(count.to_string()),
+                            )
+                    })),
             )
     }
 
     fn render_main(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let heading = self.heading_label();
+        let caption = room_caption(self.room);
         div()
             .flex()
             .flex_col()
@@ -299,33 +855,59 @@ impl LibraryApp {
             .min_h_0()
             .child(
                 div()
-                    .id("library-heading")
-                    .test_support()
-                    .aria_label("Collection")
                     .px_4()
                     .py_3()
                     .border_b_1()
                     .border_color(cx.theme().border)
+                    .flex()
+                    .flex_col()
+                    .gap_2()
                     .child(
                         div()
                             .flex()
-                            .flex_col()
-                            .gap_1()
+                            .items_center()
+                            .gap_2()
                             .child(
                                 div()
-                                    .text_lg()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Collection"),
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .id("library-heading")
+                                            .test_support()
+                                            .aria_label(heading.clone())
+                                            .text_lg()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(heading),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("library-caption")
+                                            .test_support()
+                                            .aria_label(caption)
+                                            .text_xs()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child(caption),
+                                    ),
                             )
-                            .child(
-                                div()
-                                    .id("vault-path")
-                                    .test_support()
-                                    .aria_label(self.vault_label.clone())
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(self.vault_label.clone()),
-                            ),
+                            .child(self.render_inspector_toggle(cx)),
+                    )
+                    .child(
+                        div()
+                            .id("vault-path")
+                            .test_support()
+                            .aria_label(self.vault_label.clone())
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(self.vault_label.clone()),
+                    )
+                    .child(
+                        Input::new(&self.search)
+                            .id("library-search")
+                            .prefix(Icon::new(IconName::Search).small())
+                            .cleanable(true),
                     ),
             )
             .children(self.open_error.clone().map(|error| {
@@ -358,6 +940,32 @@ impl LibraryApp {
             )
     }
 
+    fn render_inspector_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let open = self.inspector_open;
+        div()
+            .id("inspector-toggle")
+            .test_support()
+            .aria_label(if open {
+                "Hide inspector"
+            } else {
+                "Show inspector"
+            })
+            .w(px(40.))
+            .h(px(40.))
+            .rounded(px(10.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .when(open, |this| this.bg(cx.theme().secondary))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.inspector_open = !this.inspector_open;
+                this.settings.inspector_open = Some(this.inspector_open);
+                cx.notify();
+            }))
+            .child(Icon::new(IconName::PanelRight).small())
+    }
+
     fn render_status(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("status")
@@ -373,5 +981,69 @@ impl LibraryApp {
             .text_xs()
             .text_color(cx.theme().muted_foreground)
             .child(self.status.clone())
+    }
+}
+
+fn counts_from(cache: &IndexCache) -> RoomCounts {
+    RoomCounts {
+        inbox: cache.count_for_view(Room::Inbox).unwrap_or(0),
+        collection: cache.count_for_view(Room::Collection).unwrap_or(0),
+        dj: cache.count_for_view(Room::Dj).unwrap_or(0),
+        cold: cache.count_for_view(Room::Cold).unwrap_or(0),
+    }
+}
+
+fn visible_rooms(dj_available: bool) -> Vec<Room> {
+    if dj_available {
+        vec![Room::Inbox, Room::Collection, Room::Dj, Room::Cold]
+    } else {
+        vec![Room::Inbox, Room::Collection, Room::Cold]
+    }
+}
+
+pub fn room_label(room: Room) -> &'static str {
+    match room {
+        Room::Inbox => "Inbox",
+        Room::Collection => "Collection",
+        Room::Dj => "DJ library",
+        Room::Cold => "Cold storage",
+    }
+}
+
+pub fn room_caption(room: Room) -> &'static str {
+    match room {
+        Room::Inbox => {
+            "Files dropped in Finder show up here. Identify to resolve keepers. A download is not identity."
+        }
+        Room::Collection => "Processed keepers. Search and sort stay in this room.",
+        Room::Dj => "Tracks in the DJ folder. Toggle lives on a processed track.",
+        Room::Cold => "Same-format losers. They stay on disk.",
+    }
+}
+
+fn room_icon(room: Room) -> IconName {
+    match room {
+        Room::Inbox => IconName::Inbox,
+        Room::Collection => IconName::Folder,
+        Room::Dj => IconName::Star,
+        Room::Cold => IconName::FolderClosed,
+    }
+}
+
+fn idle_snapshot() -> Snapshot {
+    Snapshot {
+        path: None,
+        playing: false,
+        ended: false,
+        position_secs: 0.0,
+        duration_secs: 0.0,
+        sample_rate: 0,
+        channels: 0,
+        output_sample_rate: 0,
+        output_host: "idle".into(),
+        volume: 1.0,
+        speed: 1.0,
+        visualizer: Default::default(),
+        error: None,
     }
 }

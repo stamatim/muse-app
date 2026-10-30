@@ -4,9 +4,10 @@ use gpui_kit::{
     application, assets, init, open_window, px, size, AppContext as _, Bounds, Point, WindowBounds,
     WindowOptions,
 };
+use muse_domain::{read_app_settings, AppSettings, IndexCache};
 use muse_kit::{
-    apply_muse_theme, cache_path, default_settings_path, open_vault_tracks, parse_cli_vault,
-    resolve_vault, settings_vault_path_raw, LibraryApp,
+    apply_muse_theme, cache_path, default_settings_path, open_library_from_settings,
+    parse_cli_vault, resolve_vault, settings_vault_path_raw, LibraryApp, LibraryOpen,
 };
 
 fn main() {
@@ -25,34 +26,63 @@ fn main() {
     let resolved = resolve_vault(cli);
     log_vault(&resolved);
 
-    let (tracks, vault_label, open_error) = match &resolved {
+    let mut settings = read_app_settings(&default_settings_path())
+        .map(|loaded| loaded.settings)
+        .unwrap_or_else(|_| AppSettings::default());
+    if let Some(vault) = &resolved {
+        settings.vault_path = Some(vault.path.to_string_lossy().into_owned());
+    }
+
+    let (open, vault_label) = match &resolved {
         Some(vault) => {
             let via = vault.source.as_str();
             let label = format!("{}  ·  {via}", vault.path.display());
-            match open_vault_tracks(&vault.path) {
-                Ok(tracks) => (tracks, label, None),
+            match open_library_from_settings(&settings) {
+                Ok(library) => (
+                    LibraryOpen {
+                        cache: library.cache,
+                        settings,
+                        vault_label: label.clone(),
+                        open_error: None,
+                        enable_player: true,
+                    },
+                    label,
+                ),
                 Err(err) => {
                     let cache = cache_path(&vault.path);
                     let message = format!("{err} ({})", cache.display());
                     eprintln!("muse-kit: {message}");
-                    (Vec::new(), label, Some(message))
+                    (
+                        LibraryOpen {
+                            cache: IndexCache::memory().expect("memory cache"),
+                            settings,
+                            vault_label: label.clone(),
+                            open_error: Some(message),
+                            enable_player: true,
+                        },
+                        label,
+                    )
                 }
             }
         }
         None => (
-            Vec::new(),
-            "No vault. Pass a path, set MUSE_VAULT, or add vaultPath to Muse settings.json.".into(),
-            None,
+            LibraryOpen {
+                cache: IndexCache::memory().expect("memory cache"),
+                settings,
+                vault_label:
+                    "No vault. Pass a path, set MUSE_VAULT, or add vaultPath to Muse settings.json."
+                        .into(),
+                open_error: None,
+                enable_player: true,
+            },
+            String::new(),
         ),
     };
+    let _ = vault_label;
 
     application().with_assets(assets::Assets).run(move |cx| {
         init(cx);
         apply_muse_theme(cx);
-
-        let tracks = tracks.clone();
-        let vault_label = vault_label.clone();
-        let open_error = open_error.clone();
         open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
@@ -62,14 +92,7 @@ fn main() {
                 ..Default::default()
             },
             cx,
-            move |window, cx| {
-                cx.new(|cx| match open_error {
-                    Some(error) => {
-                        LibraryApp::with_open_error(tracks, vault_label, error, window, cx)
-                    }
-                    None => LibraryApp::new(tracks, vault_label, window, cx),
-                })
-            },
+            move |window, cx| cx.new(|cx| LibraryApp::from_open(open, window, cx)),
         )
         .expect("open Muse Kit window");
     });
@@ -102,7 +125,7 @@ fn log_vault(resolved: &Option<muse_kit::ResolvedVault>) {
 fn print_help() {
     eprintln!(
         "\
-muse-kit — read-only gpui-kit spike of the Muse library
+muse-kit — gpui-kit library window for Muse
 
 Usage:
   cargo run -p muse-kit -- /path/to/vault

@@ -1,16 +1,22 @@
-//! Read-only gpui-kit spike of Muse's library window.
+//! gpui-kit library window for Muse (`muse-kit`).
 //!
-//! This crate is a migration experiment. It does not replace `apps/desktop`
-//! and must not be wired into the gpuix process.
+//! This crate is the Kit UI. It does not replace `apps/desktop` and must not
+//! be wired into the gpuix process.
 
 mod cache;
 mod library;
+mod playback;
+pub mod space;
+mod table;
 mod theme;
 mod tracks;
 mod vault;
 
-pub use cache::{load_records, load_tracks, open_vault_tracks, CacheError};
-pub use library::{LibraryApp, Room};
+pub use cache::{
+    load_records, load_tracks, open_library_from_settings, open_vault_tracks, CacheError,
+};
+pub use library::{room_label, LibraryApp, LibraryOpen, Room, RoomCounts};
+pub use muse_domain::{AppSettings, IndexCache, KeyNotation, SortDir, TrackSort};
 pub use theme::apply_muse_theme;
 pub use tracks::{format_duration, format_quality, to_camelot, Track};
 pub use vault::{
