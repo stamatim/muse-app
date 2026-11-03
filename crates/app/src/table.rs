@@ -3,12 +3,15 @@
 use std::sync::Arc;
 
 use gpui_kit::component::table::{Column, ColumnSort, TableDelegate, TableState};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    div, px, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    div, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 use muse_domain::{IndexCache, KeyNotation, Room, SortDir, TrackQuery, TrackSort};
 
+use crate::cover_el::cover_element;
+use crate::covers::CoverStore;
 use crate::tracks::Track;
 
 pub struct TrackTableDelegate {
@@ -20,10 +23,11 @@ pub struct TrackTableDelegate {
     sort_by: TrackSort,
     sort_dir: SortDir,
     key_notation: KeyNotation,
+    covers: CoverStore,
 }
 
 impl TrackTableDelegate {
-    pub fn new(cache: Arc<IndexCache>, key_notation: KeyNotation) -> Self {
+    pub fn new(cache: Arc<IndexCache>, key_notation: KeyNotation, covers: CoverStore) -> Self {
         let mut this = Self {
             cache,
             tracks: Vec::new(),
@@ -33,6 +37,7 @@ impl TrackTableDelegate {
             sort_by: TrackSort::Artist,
             sort_dir: SortDir::Asc,
             key_notation,
+            covers,
         };
         this.reload();
         this
@@ -129,21 +134,6 @@ fn sort_key(col: &Column) -> Option<TrackSort> {
     }
 }
 
-fn cover_placeholder(track: &Track) -> impl IntoElement {
-    div()
-        .id(SharedString::from(format!("cell-cover-{}", track.path())))
-        .test_support()
-        .w(px(32.))
-        .h(px(32.))
-        .rounded(px(6.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_xs()
-        .font_weight(FontWeight::MEDIUM)
-        .child(track.initial())
-}
-
 impl TableDelegate for TrackTableDelegate {
     fn columns_count(&self, _: &App) -> usize {
         self.columns.len()
@@ -184,13 +174,21 @@ impl TableDelegate for TrackTableDelegate {
             return div().into_any_element();
         };
         if col.key.as_ref() == "cover" {
+            let src = self.covers.peek(track.path()).flatten();
             return div()
                 .id(SharedString::from(format!("cell-{row_ix}-cover")))
                 .test_support()
                 .aria_label("Cover")
                 .flex()
                 .items_center()
-                .child(cover_placeholder(track))
+                .child(cover_element(
+                    src.as_deref(),
+                    32.0,
+                    6.0,
+                    track.initial(),
+                    format!("cell-{row_ix}-cover"),
+                    cx.theme().secondary,
+                ))
                 .into_any_element();
         }
         let text = track.cell(col.key.as_ref(), self.key_notation);
@@ -304,7 +302,11 @@ mod tests {
         ] {
             cache.upsert(&track.record).unwrap();
         }
-        TrackTableDelegate::new(Arc::new(cache), KeyNotation::Camelot)
+        TrackTableDelegate::new(
+            Arc::new(cache),
+            KeyNotation::Camelot,
+            CoverStore::new(std::env::temp_dir().join("muse-kit-table-covers")),
+        )
     }
 
     #[test]

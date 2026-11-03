@@ -2,9 +2,11 @@
 
 mod inspector;
 mod player_bar;
+mod queue_panel;
 
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
@@ -13,16 +15,27 @@ use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _, Window,
+    IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, ParentElement as _, Pixels, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    TestSupportExt as _, Window,
 };
 use muse_domain::{
     format_bpm, format_key, library_draft_from_track, save_library_fields, AppSettings, IndexCache,
     KeyNotation, LibraryFieldDraft, SortDir, TrackRecord, TrackSort,
 };
-use muse_player::{Player, Snapshot};
+use muse_player::{PeakExtractor, PeakView, Player, Snapshot};
 
+use crate::covers::{peaks_cache_dir, CoverStore, COVER_CONCURRENCY};
 use crate::playback::{clamp_speed, DEFAULT_SPEED};
+use crate::queue::{
+    advance_queue, clear_queued, cycle_repeat, empty_queue, jump_queued, move_queued, queue_add,
+    queue_play_next, remove_queued, set_shuffle, track_ended, upcoming, Queue, QueueStep,
+    RepeatMode,
+};
+use crate::scrubber::{
+    begin_drag, display_ratio, end_drag, ignore_playback_tick, move_drag, peaks_for_path,
+    ratio_from_pointer, DragPhase, DragState, ScrubBounds, SEEK_THROTTLE_MS,
+};
 use crate::space::sidebar as sidebar_space;
 use crate::table::TrackTableDelegate;
 use crate::tracks::Track;
@@ -72,7 +85,6 @@ pub struct LibraryApp {
     inspector_bpm: Entity<InputState>,
     inspector_key: Entity<InputState>,
     volume: Entity<SliderState>,
-    seek: Entity<SliderState>,
     room: Room,
     search_query: String,
     vault_label: SharedString,
@@ -90,10 +102,17 @@ pub struct LibraryApp {
     speed: f64,
     muted: bool,
     last_volume: f32,
-    seek_dragging: bool,
     load_generation: u64,
+    queue: Queue,
+    queue_open: bool,
+    covers: CoverStore,
+    peaks: PeakExtractor,
+    peak_view: PeakView,
+    scrub_bounds: Option<ScrubBounds>,
+    scrub_drag: DragState,
     _clock: Option<Task<()>>,
     _load: Option<Task<()>>,
+    _cover_tasks: Vec<Task<()>>,
     _subs: Vec<Subscription>,
 }
 
@@ -168,16 +187,28 @@ impl LibraryApp {
         let speed = clamp_speed(settings.playback_speed.unwrap_or(DEFAULT_SPEED));
         let muted = settings.muted.unwrap_or(false);
         let volume_value = settings.volume.unwrap_or(1.0).clamp(0.0, 1.0) as f32;
+        let vault = settings
+            .vault_path
+            .as_deref()
+            .map(std::path::Path::new)
+            .filter(|path| !path.as_os_str().is_empty());
+        let covers = CoverStore::new(crate::covers::cover_cache_dir(vault));
+        let peaks = PeakExtractor::with_cache_dir(peaks_cache_dir(vault));
 
         let table = {
             let cache = Arc::clone(&cache);
+            let covers = covers.clone();
             cx.new(|cx| {
-                TableState::new(TrackTableDelegate::new(cache, key_notation), window, cx)
-                    .row_selectable(true)
-                    .col_selectable(false)
-                    .cell_selectable(false)
-                    .col_resizable(true)
-                    .sortable(true)
+                TableState::new(
+                    TrackTableDelegate::new(cache, key_notation, covers),
+                    window,
+                    cx,
+                )
+                .row_selectable(true)
+                .col_selectable(false)
+                .cell_selectable(false)
+                .col_resizable(true)
+                .sortable(true)
             })
         };
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Title, artist, album"));
@@ -195,13 +226,6 @@ impl LibraryApp {
                 .max(1.0)
                 .step(0.01)
                 .default_value(if muted { 0.0 } else { volume_value })
-        });
-        let seek = cx.new(|_| {
-            SliderState::new()
-                .min(0.0)
-                .max(1.0)
-                .step(0.001)
-                .default_value(0.0)
         });
 
         let player = enable_player.then(|| {
@@ -230,7 +254,6 @@ impl LibraryApp {
             inspector_bpm,
             inspector_key,
             volume,
-            seek,
             room: Room::Inbox,
             search_query: String::new(),
             vault_label: vault_label.into(),
@@ -248,13 +271,26 @@ impl LibraryApp {
             speed,
             muted,
             last_volume: volume_value.max(0.05),
-            seek_dragging: false,
             load_generation: 0,
+            queue: empty_queue(1),
+            queue_open: false,
+            covers,
+            peaks,
+            peak_view: PeakView {
+                path: None,
+                buckets: None,
+                error: None,
+                loading: false,
+            },
+            scrub_bounds: None,
+            scrub_drag: DragState::default(),
             _clock: None,
             _load: None,
+            _cover_tasks: Vec::new(),
             _subs: Vec::new(),
         };
         this.bind_events(window, cx);
+        this.ensure_covers(cx);
         this.refresh_status();
         this
     }
@@ -265,7 +301,6 @@ impl LibraryApp {
         let bpm = self.inspector_bpm.clone();
         let key = self.inspector_key.clone();
         let volume = self.volume.clone();
-        let seek = self.seek.clone();
 
         let mut subs = Vec::new();
         subs.push(
@@ -337,25 +372,6 @@ impl LibraryApp {
                 cx.notify();
             }
         }));
-        subs.push(
-            cx.subscribe(&seek, |this, _, event: &SliderEvent, cx| match event {
-                SliderEvent::Change(value) => {
-                    this.seek_dragging = true;
-                    let ratio = f64::from(value.start().clamp(0.0, 1.0));
-                    let duration = this.player_snap.duration_secs;
-                    if duration > 0.0 {
-                        this.player_snap.position_secs = ratio * duration;
-                    }
-                    cx.notify();
-                }
-                SliderEvent::Release(value) => {
-                    this.seek_dragging = false;
-                    let ratio = f64::from(value.start().clamp(0.0, 1.0));
-                    this.seek_ratio(ratio);
-                    cx.notify();
-                }
-            }),
-        );
         self._subs = subs;
 
         if self.player.is_some() {
@@ -364,8 +380,8 @@ impl LibraryApp {
                     .timer(Duration::from_millis(50))
                     .await;
                 if this
-                    .update_in(cx, |this, window, cx| {
-                        this.poll_player(window, cx);
+                    .update_in(cx, |this, _, cx| {
+                        this.poll_player(cx);
                     })
                     .is_err()
                 {
@@ -375,11 +391,12 @@ impl LibraryApp {
         }
     }
 
-    fn poll_player(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn poll_player(&mut self, cx: &mut Context<Self>) {
         let Some(player) = &self.player else {
             return;
         };
         let snap = player.snapshot();
+        let ended = track_ended(&self.player_snap, &snap);
         let changed = snap.playing != self.player_snap.playing
             || snap.ended != self.player_snap.ended
             || snap.path != self.player_snap.path
@@ -387,18 +404,24 @@ impl LibraryApp {
             || (snap.volume - self.player_snap.volume).abs() > 0.01
             || (snap.speed - self.player_snap.speed).abs() > 0.01;
         self.player_snap = snap;
-        if changed && !self.seek_dragging {
-            let duration = self.player_snap.duration_secs;
-            let ratio = if duration > 0.0 {
-                (self.player_snap.position_secs / duration).clamp(0.0, 1.0) as f32
-            } else {
-                0.0
-            };
-            self.seek.update(cx, |slider, cx| {
-                slider.set_value(ratio, window, cx);
-            });
+        if let Some(path) = self.player_path() {
+            self.peaks.request(path);
+        }
+        let peaks = self.peaks.peek();
+        let peaks_changed = peaks != self.peak_view;
+        self.peak_view = peaks;
+        if ended {
+            self.handle_track_ended(cx);
+            return;
+        }
+        if (changed && !ignore_playback_tick(self.scrub_drag.phase)) || peaks_changed {
             cx.notify();
         }
+    }
+
+    pub fn handle_track_ended(&mut self, cx: &mut Context<Self>) {
+        let step = advance_queue(self.queue.clone(), |path| self.is_playable(path), None);
+        self.apply_queue_step(step, cx);
     }
 
     fn refresh_tracks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -431,6 +454,7 @@ impl LibraryApp {
             self.selected_path = None;
             self.fill_inspector(None, window, cx);
         }
+        self.ensure_covers(cx);
         self.refresh_status();
         cx.notify();
     }
@@ -449,6 +473,7 @@ impl LibraryApp {
         let track = self.table.read(cx).delegate().tracks.get(ix).cloned();
         self.selected_path = track.as_ref().map(|track| track.path().to_string());
         self.fill_inspector(track.as_ref().map(|track| &track.record), window, cx);
+        self.ensure_covers(cx);
         self.focus = FocusKind::Table;
         cx.notify();
     }
@@ -573,6 +598,10 @@ impl LibraryApp {
             .or_else(|| self.player_snap.path.clone())
     }
 
+    pub fn now_playing_path(&self) -> Option<String> {
+        self.player_path().or_else(|| self.queue.current.clone())
+    }
+
     pub fn player_speed(&self) -> f64 {
         self.speed
     }
@@ -693,6 +722,324 @@ impl LibraryApp {
         });
         cx.notify();
     }
+
+    pub fn lookup_track(&self, path: &str, cx: &App) -> Option<Track> {
+        if let Some(track) = self
+            .table
+            .read(cx)
+            .delegate()
+            .tracks
+            .iter()
+            .find(|track| track.path() == path)
+        {
+            return Some(track.clone());
+        }
+        self.cache
+            .by_path(path)
+            .ok()
+            .flatten()
+            .map(Track::from_record)
+    }
+
+    pub fn cover_src(&self, path: Option<&str>) -> Option<PathBuf> {
+        path.and_then(|path| self.covers.peek(path).flatten())
+    }
+
+    pub fn cover_peek(&self, path: &str) -> Option<Option<PathBuf>> {
+        self.covers.peek(path)
+    }
+
+    pub fn queue(&self) -> &Queue {
+        &self.queue
+    }
+
+    pub fn upcoming(&self) -> Vec<String> {
+        upcoming(&self.queue)
+    }
+
+    pub fn queue_open(&self) -> bool {
+        self.queue_open
+    }
+
+    pub fn player_progress(&self) -> f64 {
+        let duration = self.player_duration();
+        let progress = if duration <= 0.0 {
+            0.0
+        } else {
+            (self.player_snap.position_secs / duration).clamp(0.0, 1.0)
+        };
+        display_ratio(self.scrub_drag.ratio, None, progress)
+    }
+
+    pub fn player_duration(&self) -> f64 {
+        if self.player_snap.duration_secs > 0.0 {
+            self.player_snap.duration_secs
+        } else {
+            0.0
+        }
+    }
+
+    pub fn player_position(&self) -> f64 {
+        if self.scrub_drag.phase == DragPhase::Dragging {
+            return self.player_progress() * self.player_duration();
+        }
+        self.player_snap.position_secs
+    }
+
+    pub fn scrub_ratio_at(&self, x: f32) -> Option<f64> {
+        self.scrub_bounds
+            .map(|bounds| ratio_from_pointer(x, bounds))
+    }
+
+    pub fn file_peaks(&self) -> Option<&[f32]> {
+        peaks_for_path(
+            self.player_path().as_deref(),
+            self.peak_view.path.as_deref(),
+            self.peak_view.buckets.as_deref(),
+        )
+    }
+
+    pub fn is_playable(&self, path: &str) -> bool {
+        self.cache
+            .by_path(path)
+            .ok()
+            .flatten()
+            .map(|track| track.playable)
+            .unwrap_or(false)
+    }
+
+    fn playable_list(&self, cx: &App) -> Vec<String> {
+        self.table
+            .read(cx)
+            .delegate()
+            .tracks
+            .iter()
+            .filter(|track| track.record.playable)
+            .map(|track| track.path().to_string())
+            .collect()
+    }
+
+    fn ensure_covers(&mut self, cx: &mut Context<Self>) {
+        let mut paths: Vec<String> = self
+            .table
+            .read(cx)
+            .delegate()
+            .tracks
+            .iter()
+            .map(|track| track.path().to_string())
+            .collect();
+        if let Some(path) = &self.selected_path {
+            paths.push(path.clone());
+        }
+        if let Some(path) = self.player_path() {
+            paths.push(path);
+        }
+        let work = self.covers.take_work(paths, COVER_CONCURRENCY);
+        for path in work {
+            let store = self.covers.clone();
+            self._cover_tasks.push(cx.spawn(async move |this, cx| {
+                let resolved = cx
+                    .background_spawn({
+                        let store = store.clone();
+                        let path = path.clone();
+                        async move { store.resolve(&path) }
+                    })
+                    .await;
+                store.remember(path, resolved);
+                let _ = this.update(cx, |this, cx| {
+                    this.table.update(cx, |_, cx| cx.notify());
+                    this.ensure_covers(cx);
+                    cx.notify();
+                });
+            }));
+        }
+    }
+
+    fn apply_queue_step(&mut self, step: QueueStep, cx: &mut Context<Self>) {
+        self.queue = step.queue;
+        match step.play {
+            Some(path) => self.play_or_restart(path, cx),
+            None => {
+                if let Some(player) = &self.player {
+                    player.pause();
+                    self.player_snap = player.snapshot();
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    fn play_or_restart(&mut self, path: String, cx: &mut Context<Self>) {
+        if self.player_snap.path.as_deref() == Some(path.as_str()) && self.player_pending.is_none()
+        {
+            if let Some(player) = &self.player {
+                let _ = player.seek(0.0);
+                let player = Arc::clone(player);
+                self._load = Some(cx.spawn(async move |this, cx| {
+                    let _ = cx.background_spawn(async move { player.play() }).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if let Some(player) = &this.player {
+                            this.player_snap = player.snapshot();
+                        }
+                        cx.notify();
+                    });
+                }));
+            }
+            cx.notify();
+            return;
+        }
+        self.play_path(path, cx);
+    }
+
+    pub fn play_next_paths(
+        &mut self,
+        paths: Vec<String>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let playable: Vec<String> = paths
+            .into_iter()
+            .filter(|path| self.is_playable(path))
+            .collect();
+        if playable.is_empty() {
+            return;
+        }
+        let had_current = self.queue.current.is_some();
+        let next = queue_play_next(self.queue.clone(), &playable);
+        if !had_current {
+            if let Some(path) = next.current.clone() {
+                self.apply_queue_step(
+                    QueueStep {
+                        queue: next,
+                        play: Some(path),
+                        ended: false,
+                    },
+                    cx,
+                );
+                return;
+            }
+        }
+        self.queue = next;
+        cx.notify();
+    }
+
+    pub fn add_to_queue(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+        let playable: Vec<String> = paths
+            .into_iter()
+            .filter(|path| self.is_playable(path))
+            .collect();
+        if playable.is_empty() {
+            return;
+        }
+        self.queue = queue_add(self.queue.clone(), &playable);
+        cx.notify();
+    }
+
+    pub fn move_queue_item(
+        &mut self,
+        index: usize,
+        delta: i32,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.queue = move_queued(self.queue.clone(), index, delta);
+        cx.notify();
+    }
+
+    pub fn remove_queue_item(
+        &mut self,
+        index: usize,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.queue = remove_queued(self.queue.clone(), index);
+        cx.notify();
+    }
+
+    pub fn clear_queue(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.queue = clear_queued(self.queue.clone());
+        cx.notify();
+    }
+
+    pub fn jump_queued_index(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_queue_step(jump_queued(self.queue.clone(), index), cx);
+        let _ = window;
+    }
+
+    pub fn toggle_queue_open(&mut self, cx: &mut Context<Self>) {
+        self.queue_open = !self.queue_open;
+        cx.notify();
+    }
+
+    pub fn toggle_shuffle(&mut self, cx: &mut Context<Self>) {
+        self.queue = set_shuffle(self.queue.clone(), !self.queue.shuffle);
+        cx.notify();
+    }
+
+    pub fn cycle_repeat_mode(&mut self, cx: &mut Context<Self>) {
+        self.queue = cycle_repeat(self.queue.clone());
+        cx.notify();
+    }
+
+    pub fn repeat_mode(&self) -> RepeatMode {
+        self.queue.repeat
+    }
+
+    pub fn shuffle_on(&self) -> bool {
+        self.queue.shuffle
+    }
+
+    fn now_ms() -> u128 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    }
+
+    pub fn begin_scrub(&mut self, x: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ratio) = self.scrub_ratio_at(x) else {
+            return;
+        };
+        self.scrub_drag = begin_drag(ratio, Self::now_ms());
+        self.seek_ratio(ratio);
+        cx.notify();
+        let _ = window;
+    }
+
+    pub fn move_scrub(&mut self, x: f32, live: bool, cx: &mut Context<Self>) {
+        let Some(ratio) = self.scrub_ratio_at(x) else {
+            return;
+        };
+        if !live {
+            return;
+        }
+        let (state, seek) = move_drag(self.scrub_drag, ratio, Self::now_ms(), SEEK_THROTTLE_MS);
+        self.scrub_drag = state;
+        if seek {
+            self.seek_ratio(ratio);
+        }
+        cx.notify();
+    }
+
+    pub fn end_scrub(&mut self, cx: &mut Context<Self>) {
+        let (ratio, seek) = end_drag(self.scrub_drag);
+        self.scrub_drag = DragState::default();
+        if seek {
+            if let Some(ratio) = ratio {
+                self.seek_ratio(ratio);
+            }
+        }
+        cx.notify();
+    }
+
+    fn capture_scrub_bounds(&mut self, bounds: gpui_kit::Bounds<Pixels>) {
+        let width: f32 = bounds.size.width.into();
+        if width < 8.0 {
+            return;
+        }
+        let left: f32 = bounds.origin.x.into();
+        self.scrub_bounds = Some(ScrubBounds { left, width });
+    }
 }
 
 impl Render for LibraryApp {
@@ -707,6 +1054,20 @@ impl Render for LibraryApp {
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if this.scrub_drag.phase == DragPhase::Dragging {
+                    let x: f32 = event.position.x.into();
+                    this.move_scrub(x, true, cx);
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    if this.scrub_drag.phase == DragPhase::Dragging {
+                        this.end_scrub(cx);
+                    }
+                }),
+            )
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key.as_str() != "enter" {
                     return;
