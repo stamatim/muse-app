@@ -57,6 +57,8 @@ Leave these in `packages/domain` until the Kit UI needs them. Do not half-port.
 
 `settings.json` is still not written. Volume, mute, speed, inspector-open, shuffle, repeat, and the play queue are in-memory only.
 
+Headless `#[gpui_kit::test]` coverage for art fallback, queue, and scrubber seek lives in the existing `player.rs` / `table.rs` binaries (same four kit test crates as phase 3). Extra gpui-kit test binaries each pull in the full window stack and made GitHub's `lld` SIGBUS while linking in parallel.
+
 PR 5C (stable track identity) was not needed.
 
 ## Step 4A — art, waveform, queue
