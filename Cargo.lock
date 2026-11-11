@@ -4486,7 +4486,9 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "muse-domain",
+ "muse-identity",
  "muse-player",
+ "sha2 0.10.9",
  "tempfile",
 ]
 

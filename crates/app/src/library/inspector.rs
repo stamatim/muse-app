@@ -1,4 +1,6 @@
+use crate::cover_el::cover_element;
 use crate::library::{room_label, LibraryApp};
+use crate::space::HIT_TARGET;
 use crate::tracks::{format_source, track_artist_line, track_title, Track};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::ActiveTheme as _;
@@ -76,23 +78,81 @@ impl LibraryApp {
         let playable = record.playable;
         let tags = readonly_tags(cx, record);
         let play = div()
-            .id("inspector-play")
-            .test_support()
-            .aria_label(if playable { "Play" } else { "Unplayable" })
-            .h(px(40.))
-            .px_3()
-            .rounded(px(10.))
-            .bg(cx.theme().secondary)
             .flex()
-            .items_center()
-            .justify_center()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .id("inspector-play")
+                    .test_support()
+                    .aria_label(if playable { "Play" } else { "Unplayable" })
+                    .h(px(HIT_TARGET))
+                    .px_3()
+                    .rounded(px(10.))
+                    .bg(cx.theme().secondary)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(playable, |this| {
+                        this.cursor_pointer()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.play_selected(window, cx);
+                            }))
+                    })
+                    .child(if playable { "Play" } else { "Unplayable" }),
+            )
             .when(playable, |this| {
-                this.cursor_pointer()
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.play_selected(window, cx);
-                    }))
-            })
-            .child(if playable { "Play" } else { "Unplayable" });
+                this.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("inspector-play-next")
+                                .test_support()
+                                .aria_label("Play next")
+                                .h(px(HIT_TARGET))
+                                .px_3()
+                                .flex_1()
+                                .rounded(px(10.))
+                                .bg(cx.theme().secondary)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    if let Some(path) = this.selected_path.clone() {
+                                        this.play_next_paths(vec![path], window, cx);
+                                    }
+                                }))
+                                .child("Play next"),
+                        )
+                        .child(
+                            div()
+                                .id("inspector-add-queue")
+                                .test_support()
+                                .aria_label("Add to queue")
+                                .h(px(HIT_TARGET))
+                                .px_3()
+                                .flex_1()
+                                .rounded(px(10.))
+                                .bg(cx.theme().secondary)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if let Some(path) = this.selected_path.clone() {
+                                        this.add_to_queue(vec![path], cx);
+                                    }
+                                }))
+                                .child("Add to queue"),
+                        ),
+                )
+            });
 
         div()
             .flex()
@@ -102,16 +162,14 @@ impl LibraryApp {
                 div()
                     .id("inspector-cover")
                     .test_support()
-                    .w(px(96.))
-                    .h(px(96.))
-                    .rounded(px(16.))
-                    .bg(cx.theme().secondary)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(track.initial()),
+                    .child(cover_element(
+                        self.cover_src(Some(track.path())).as_deref(),
+                        96.0,
+                        16.0,
+                        track.initial(),
+                        "inspector-cover",
+                        cx.theme().secondary,
+                    )),
             )
             .child(
                 div()

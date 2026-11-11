@@ -4,8 +4,12 @@
 //! be wired into the gpuix process.
 
 mod cache;
+mod cover_el;
+mod covers;
 mod library;
 mod playback;
+mod queue;
+mod scrubber;
 pub mod space;
 mod table;
 mod theme;
