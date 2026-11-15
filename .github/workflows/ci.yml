@@ -38,7 +38,11 @@ jobs:
           bun-version: "1.4.2"
       - run: bun install --frozen-lockfile
       - run: bun run package:macos -- --fetch-yt-dlp
+      - run: test -n "$(ls dist/macos/*.dmg)"
+      # PRs still package; upload only on main so leftover artifacts don't
+      # fail the job when GitHub's storage quota is full.
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           name: muse-macos-dmg
           path: dist/macos/*.dmg

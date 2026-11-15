@@ -185,6 +185,7 @@ fn sidecar_cover_replaces_the_placeholder(cx: &mut gpui_kit::TestAppContext) {
                     vault_label: "covers".into(),
                     open_error: None,
                     enable_player: false,
+                    queue_path: None,
                 },
                 window,
                 cx,

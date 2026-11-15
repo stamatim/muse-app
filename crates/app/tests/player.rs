@@ -83,6 +83,7 @@ fn play_pause_prev_next_and_same_speed_do_not_seek(cx: &mut gpui_kit::TestAppCon
                     vault_label: "player".into(),
                     open_error: None,
                     enable_player: true,
+                    queue_path: None,
                 },
                 window,
                 cx,
@@ -268,6 +269,7 @@ fn next_prev_and_end_of_track_walk_the_queue(cx: &mut gpui_kit::TestAppContext) 
                     vault_label: "queue".into(),
                     open_error: None,
                     enable_player: true,
+                    queue_path: None,
                 },
                 window,
                 cx,
@@ -358,6 +360,7 @@ fn click_on_the_scrubber_seeks_from_painted_bounds(cx: &mut gpui_kit::TestAppCon
                     vault_label: "scrub".into(),
                     open_error: None,
                     enable_player: true,
+                    queue_path: None,
                 },
                 window,
                 cx,
@@ -408,4 +411,254 @@ fn click_on_the_scrubber_seeks_from_painted_bounds(cx: &mut gpui_kit::TestAppCon
         );
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn queue_json_round_trips_and_drops_tracks_missing_from_the_library(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let queue_path = dir.path().join("queue.json");
+    std::fs::write(
+        &queue_path,
+        r#"{
+          "current": "/alpha.wav",
+          "ahead": [],
+          "next": ["/bravo.aiff", "/missing.wav"],
+          "queued": [],
+          "context": ["/alpha.wav", "/bravo.aiff", "/charlie.flac"],
+          "history": [],
+          "shuffle": false,
+          "repeat": "off",
+          "seed": 4
+        }"#,
+    )
+    .unwrap();
+
+    let cache = IndexCache::memory().unwrap();
+    for track in common::fixture_tracks() {
+        cache.upsert(&track.record).unwrap();
+    }
+    common::boot(cx);
+    let (handle, library) = common::open_window(cx, |window, cx| {
+        cx.new(|cx| {
+            LibraryApp::from_open(
+                LibraryOpen {
+                    cache,
+                    settings: AppSettings::default(),
+                    vault_label: "persist".into(),
+                    open_error: None,
+                    enable_player: false,
+                    queue_path: Some(queue_path.clone()),
+                },
+                window,
+                cx,
+            )
+        })
+    });
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            library.read(cx).now_playing_path().as_deref(),
+            Some("/alpha.wav")
+        );
+        assert_eq!(library.read(cx).upcoming(), vec!["/bravo.aiff"]);
+        library.update(cx, |this, cx| {
+            this.add_to_queue(vec!["/charlie.flac".into()], cx);
+            this.flush_queue_persist(cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert_eq!(
+            library.read(cx).upcoming(),
+            vec!["/bravo.aiff", "/charlie.flac"]
+        );
+    });
+
+    let cache = IndexCache::memory().unwrap();
+    for track in common::fixture_tracks() {
+        cache.upsert(&track.record).unwrap();
+    }
+    let (handle, reloaded) = common::open_window(cx, |window, cx| {
+        cx.new(|cx| {
+            LibraryApp::from_open(
+                LibraryOpen {
+                    cache,
+                    settings: AppSettings::default(),
+                    vault_label: "persist".into(),
+                    open_error: None,
+                    enable_player: false,
+                    queue_path: Some(queue_path),
+                },
+                window,
+                cx,
+            )
+        })
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            reloaded.read(cx).now_playing_path().as_deref(),
+            Some("/alpha.wav")
+        );
+        assert_eq!(
+            reloaded.read(cx).upcoming(),
+            vec!["/bravo.aiff", "/charlie.flac"]
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn missing_or_corrupt_queue_json_starts_empty(cx: &mut gpui_kit::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing.json");
+    let corrupt = dir.path().join("corrupt.json");
+    std::fs::write(&corrupt, "{nope").unwrap();
+
+    let cache = IndexCache::memory().unwrap();
+    for track in common::fixture_tracks() {
+        cache.upsert(&track.record).unwrap();
+    }
+    common::boot(cx);
+    let (handle, library) = common::open_window(cx, |window, cx| {
+        cx.new(|cx| {
+            LibraryApp::from_open(
+                LibraryOpen {
+                    cache,
+                    settings: AppSettings::default(),
+                    vault_label: "missing-queue".into(),
+                    open_error: None,
+                    enable_player: false,
+                    queue_path: Some(missing.clone()),
+                },
+                window,
+                cx,
+            )
+        })
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(library.read(cx).upcoming().is_empty());
+        library.update(cx, |this, cx| {
+            this.add_to_queue(vec!["/alpha.wav".into()], cx);
+            this.flush_queue_persist(cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(
+        missing.exists(),
+        "saving the queue should create queue.json when it was missing"
+    );
+
+    let cache = IndexCache::memory().unwrap();
+    for track in common::fixture_tracks() {
+        cache.upsert(&track.record).unwrap();
+    }
+    let (handle, library) = common::open_window(cx, |window, cx| {
+        cx.new(|cx| {
+            LibraryApp::from_open(
+                LibraryOpen {
+                    cache,
+                    settings: AppSettings::default(),
+                    vault_label: "corrupt-queue".into(),
+                    open_error: None,
+                    enable_player: false,
+                    queue_path: Some(corrupt),
+                },
+                window,
+                cx,
+            )
+        })
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(library.read(cx).upcoming().is_empty());
+        assert!(library.read(cx).now_playing_path().is_none());
+    })
+    .unwrap();
+}
+
+const QUEUE_JSON_BYTES: &str =
+    "{\n  \"current\": \"/keep.wav\",\n  \"next\": [\"/also.wav\"],\n  \"gpuixOnly\": 1\n}\n";
+
+#[gpui_kit::test]
+fn empty_or_failed_library_leaves_queue_json_untouched(cx: &mut gpui_kit::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let empty_path = dir.path().join("empty-lib.json");
+    let failed_path = dir.path().join("failed-lib.json");
+    std::fs::write(&empty_path, QUEUE_JSON_BYTES).unwrap();
+    std::fs::write(&failed_path, QUEUE_JSON_BYTES).unwrap();
+    let empty_original = std::fs::read(&empty_path).unwrap();
+    let failed_original = std::fs::read(&failed_path).unwrap();
+
+    common::boot(cx);
+    let (handle, library) = common::open_window(cx, |window, cx| {
+        cx.new(|cx| {
+            LibraryApp::from_open(
+                LibraryOpen {
+                    cache: IndexCache::memory().unwrap(),
+                    settings: AppSettings::default(),
+                    vault_label: "empty-lib".into(),
+                    open_error: None,
+                    enable_player: false,
+                    queue_path: Some(empty_path.clone()),
+                },
+                window,
+                cx,
+            )
+        })
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            library.read(cx).now_playing_path().as_deref(),
+            Some("/keep.wav")
+        );
+        assert_eq!(library.read(cx).upcoming(), vec!["/also.wav"]);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        std::fs::read(&empty_path).unwrap(),
+        empty_original,
+        "empty library must not rewrite queue.json"
+    );
+
+    let (handle, library) = common::open_window(cx, |window, cx| {
+        cx.new(|cx| {
+            LibraryApp::from_open(
+                LibraryOpen {
+                    cache: IndexCache::memory().unwrap(),
+                    settings: AppSettings::default(),
+                    vault_label: "failed-lib".into(),
+                    open_error: Some("open cache failed".into()),
+                    enable_player: false,
+                    queue_path: Some(failed_path.clone()),
+                },
+                window,
+                cx,
+            )
+        })
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(library.read(cx).upcoming().is_empty());
+        assert!(library.read(cx).now_playing_path().is_none());
+        library.update(cx, |this, cx| {
+            this.add_to_queue(vec!["/alpha.wav".into()], cx);
+            this.flush_queue_persist(cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        std::fs::read(&failed_path).unwrap(),
+        failed_original,
+        "failed library open must not rewrite queue.json"
+    );
 }
