@@ -4,10 +4,12 @@
 //! then Add to Queue. Shuffle rebuilds only the remainder. Persistence uses
 //! `queue.json` beside `settings.json`, same shape as the gpuix app.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use muse_domain::{load_play_queue, save_play_queue, PlayQueue as PersistQueue};
 use muse_player::Snapshot;
+use serde_json::{Map, Value};
 
 pub const HISTORY_MAX: usize = 64;
 pub const END_EPS_SECS: f64 = 0.08;
@@ -53,6 +55,8 @@ pub struct Queue {
     pub shuffle: bool,
     pub repeat: RepeatMode,
     pub seed: u32,
+    /// Unknown keys from gpuix `queue.json`. Written back so neither app strips them.
+    pub extra: Map<String, Value>,
 }
 
 pub fn empty_queue(seed: u32) -> Queue {
@@ -66,6 +70,7 @@ pub fn empty_queue(seed: u32) -> Queue {
         shuffle: false,
         repeat: RepeatMode::Off,
         seed,
+        extra: Map::new(),
     }
 }
 
@@ -98,7 +103,7 @@ pub fn snapshot_queue(queue: &Queue) -> PersistQueue {
         shuffle: Some(queue.shuffle),
         repeat: Some(queue.repeat.as_str().to_string()),
         seed: Some(f64::from(queue.seed)),
-        extra: Default::default(),
+        extra: queue.extra.clone(),
     }
 }
 
@@ -119,20 +124,26 @@ pub fn restore_queue(snap: Option<&PersistQueue>, playable: impl Fn(&str) -> boo
             shuffle: snap.shuffle.unwrap_or(false),
             repeat: RepeatMode::parse(snap.repeat.as_deref().unwrap_or("")),
             seed: persist_seed(snap.seed),
+            extra: snap.extra.clone(),
         },
         playable,
     )
 }
 
-/// Load `path` if present; otherwise `fallback` (legacy in-settings queue). Corrupt
-/// or missing files become an empty queue. Unplayable entries are skipped.
+/// Load `path` if present; otherwise `fallback` (legacy in-settings queue).
+/// Corrupt or missing files become an empty queue. `playable` None or empty
+/// keeps every path (failed or still-empty library); a non-empty set prunes.
 pub fn load_persisted_queue(
     path: Option<&Path>,
     fallback: Option<&PersistQueue>,
-    playable: impl Fn(&str) -> bool,
+    playable: Option<&HashSet<String>>,
 ) -> Queue {
     let from_file = path.and_then(load_play_queue);
-    restore_queue(from_file.as_ref().or(fallback), playable)
+    let snap = from_file.as_ref().or(fallback);
+    match playable {
+        Some(set) if !set.is_empty() => restore_queue(snap, |path| set.contains(path)),
+        _ => restore_queue(snap, |_| true),
+    }
 }
 
 pub fn save_queue_file(queue: &Queue, path: &Path) -> Result<(), muse_domain::DomainError> {
@@ -669,6 +680,7 @@ pub fn track_ended(prev: &Snapshot, next: &Snapshot) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     fn yes(_: &str) -> bool {
         true
@@ -919,7 +931,7 @@ mod tests {
         queue = queue_add(queue, &["/z".into()]);
         save_queue_file(&queue, &path).unwrap();
 
-        let loaded = load_persisted_queue(Some(&path), None, yes);
+        let loaded = load_persisted_queue(Some(&path), None, None);
         assert_eq!(loaded, queue);
         let disk = muse_domain::load_play_queue(&path).expect("queue.json");
         assert_eq!(disk.current.as_deref(), Some("/a"));
@@ -933,14 +945,20 @@ mod tests {
 
         let missing = dir.path().join("no-such.json");
         assert_eq!(
-            load_persisted_queue(Some(&missing), None, yes),
+            load_persisted_queue(Some(&missing), None, None),
             empty_queue(1)
         );
 
         std::fs::write(&path, "{not json").unwrap();
-        assert_eq!(load_persisted_queue(Some(&path), None, yes), empty_queue(1));
+        assert_eq!(
+            load_persisted_queue(Some(&path), None, None),
+            empty_queue(1)
+        );
         std::fs::write(&path, "[1,2]").unwrap();
-        assert_eq!(load_persisted_queue(Some(&path), None, yes), empty_queue(1));
+        assert_eq!(
+            load_persisted_queue(Some(&path), None, None),
+            empty_queue(1)
+        );
 
         std::fs::write(
             &path,
@@ -957,7 +975,8 @@ mod tests {
             }"#,
         )
         .unwrap();
-        let pruned = load_persisted_queue(Some(&path), None, only(&["/a", "/b"]));
+        let keep: HashSet<String> = ["/a", "/b"].into_iter().map(str::to_string).collect();
+        let pruned = load_persisted_queue(Some(&path), None, Some(&keep));
         assert_eq!(pruned.current, None);
         assert_eq!(pruned.ahead, vec!["/a"]);
         assert_eq!(pruned.next, vec!["/b"]);
@@ -984,12 +1003,59 @@ mod tests {
         };
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("no-queue.json");
-        let loaded = load_persisted_queue(Some(&missing), Some(&fallback), yes);
+        let loaded = load_persisted_queue(Some(&missing), Some(&fallback), None);
         assert_eq!(loaded.current.as_deref(), Some("/a"));
         assert_eq!(loaded.next, vec!["/b"]);
         assert!(loaded.shuffle);
         assert_eq!(loaded.repeat, RepeatMode::One);
         assert_eq!(loaded.seed, 2);
+    }
+
+    #[test]
+    fn extra_keys_round_trip_through_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("queue.json");
+        std::fs::write(
+            &path,
+            r#"{
+              "current": "/a",
+              "next": ["/b"],
+              "gpuixOnly": true,
+              "nested": {"x": 1}
+            }"#,
+        )
+        .unwrap();
+        let loaded = load_persisted_queue(Some(&path), None, None);
+        assert_eq!(
+            loaded.extra.get("gpuixOnly"),
+            Some(&serde_json::json!(true))
+        );
+        assert_eq!(
+            loaded.extra.get("nested"),
+            Some(&serde_json::json!({ "x": 1 }))
+        );
+        save_queue_file(&loaded, &path).unwrap();
+        let disk = muse_domain::load_play_queue(&path).expect("queue.json");
+        assert_eq!(disk.extra.get("gpuixOnly"), Some(&serde_json::json!(true)));
+        assert_eq!(
+            disk.extra.get("nested"),
+            Some(&serde_json::json!({ "x": 1 }))
+        );
+        assert_eq!(disk.current.as_deref(), Some("/a"));
+        assert_eq!(disk.next.as_deref(), Some(&["/b".to_string()][..]));
+    }
+
+    #[test]
+    fn empty_or_failed_playable_set_does_not_prune() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("queue.json");
+        std::fs::write(&path, r#"{"current":"/gone.wav","next":["/also.wav"]}"#).unwrap();
+        let empty = HashSet::new();
+        let kept = load_persisted_queue(Some(&path), None, Some(&empty));
+        assert_eq!(kept.current.as_deref(), Some("/gone.wav"));
+        assert_eq!(kept.next, vec!["/also.wav"]);
+        let also = load_persisted_queue(Some(&path), None, None);
+        assert_eq!(also.current.as_deref(), Some("/gone.wav"));
     }
 
     #[test]

@@ -28,9 +28,9 @@ use muse_player::{PeakExtractor, PeakView, Player, Snapshot};
 use crate::covers::{peaks_cache_dir, CoverStore, COVER_CONCURRENCY};
 use crate::playback::{clamp_speed, DEFAULT_SPEED};
 use crate::queue::{
-    advance_queue, clear_queued, cycle_repeat, jump_queued, load_persisted_queue, move_queued,
-    queue_add, queue_play_next, remove_queued, save_queue_file, set_shuffle, track_ended, upcoming,
-    Queue, QueueStep, RepeatMode,
+    advance_queue, clear_queued, cycle_repeat, empty_queue, jump_queued, load_persisted_queue,
+    move_queued, queue_add, queue_play_next, remove_queued, save_queue_file, set_shuffle,
+    track_ended, upcoming, Queue, QueueStep, RepeatMode,
 };
 use crate::scrubber::{
     begin_drag, display_ratio, end_drag, ignore_playback_tick, move_drag, peaks_for_path,
@@ -185,10 +185,21 @@ impl LibraryApp {
             queue_path,
         } = open;
         let cache = Arc::new(cache);
-        let playable = cache.playable_paths().unwrap_or_default();
-        let queue = load_persisted_queue(queue_path.as_deref(), settings.queue.as_ref(), |path| {
-            playable.contains(path)
-        });
+        let failed_open = open_error.is_some();
+        // A failed open must not touch queue.json. An empty or unread playable
+        // set must not prune (Syncthing lag, empty cache) — and we never write
+        // until the user actually changes the queue.
+        let queue_path = if failed_open { None } else { queue_path };
+        let queue = if failed_open {
+            empty_queue(1)
+        } else {
+            let playable = cache.playable_paths().ok().filter(|set| !set.is_empty());
+            load_persisted_queue(
+                queue_path.as_deref(),
+                settings.queue.as_ref(),
+                playable.as_ref(),
+            )
+        };
         let key_notation = settings.key_notation.unwrap_or(KeyNotation::Camelot);
         let dj_available = settings
             .dj_library_path
@@ -307,7 +318,6 @@ impl LibraryApp {
         this.bind_events(window, cx);
         this.ensure_covers(cx);
         this.refresh_status();
-        this.persist_queue(cx);
         this
     }
 

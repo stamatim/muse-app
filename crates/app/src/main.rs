@@ -62,7 +62,7 @@ fn main() {
                             vault_label: label.clone(),
                             open_error: Some(message),
                             enable_player: true,
-                            queue_path: Some(queue_path.clone()),
+                            queue_path: None,
                         },
                         label,
                     )
