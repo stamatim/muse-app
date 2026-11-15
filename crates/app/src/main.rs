@@ -4,7 +4,7 @@ use gpui_kit::{
     application, assets, init, open_window, px, size, AppContext as _, Bounds, Point, WindowBounds,
     WindowOptions,
 };
-use muse_domain::{read_app_settings, AppSettings, IndexCache};
+use muse_domain::{default_queue_path, read_app_settings, AppSettings, IndexCache};
 use muse_kit::{
     apply_muse_theme, cache_path, default_settings_path, open_library_from_settings,
     parse_cli_vault, resolve_vault, settings_vault_path_raw, LibraryApp, LibraryOpen,
@@ -26,7 +26,9 @@ fn main() {
     let resolved = resolve_vault(cli);
     log_vault(&resolved);
 
-    let mut settings = read_app_settings(&default_settings_path())
+    let settings_path = default_settings_path();
+    let queue_path = default_queue_path(Some(&settings_path));
+    let mut settings = read_app_settings(&settings_path)
         .map(|loaded| loaded.settings)
         .unwrap_or_else(|_| AppSettings::default());
     if let Some(vault) = &resolved {
@@ -45,6 +47,7 @@ fn main() {
                         vault_label: label.clone(),
                         open_error: None,
                         enable_player: true,
+                        queue_path: Some(queue_path.clone()),
                     },
                     label,
                 ),
@@ -59,6 +62,7 @@ fn main() {
                             vault_label: label.clone(),
                             open_error: Some(message),
                             enable_player: true,
+                            queue_path: Some(queue_path.clone()),
                         },
                         label,
                     )
@@ -74,6 +78,7 @@ fn main() {
                         .into(),
                 open_error: None,
                 enable_player: true,
+                queue_path: Some(queue_path),
             },
             String::new(),
         ),

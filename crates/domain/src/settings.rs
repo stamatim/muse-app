@@ -348,4 +348,17 @@ mod tests {
         );
         assert_eq!(queue.shuffle, Some(true));
     }
+
+    #[test]
+    fn missing_or_corrupt_queue_json_is_none() {
+        let dir = tempdir().unwrap();
+        let missing = dir.path().join("queue.json");
+        assert!(load_play_queue(&missing).is_none());
+        fs::write(&missing, "{not json").unwrap();
+        assert!(load_play_queue(&missing).is_none());
+        fs::write(&missing, "[1,2]").unwrap();
+        assert!(load_play_queue(&missing).is_none());
+        fs::write(&missing, "\"a string\"").unwrap();
+        assert!(load_play_queue(&missing).is_none());
+    }
 }

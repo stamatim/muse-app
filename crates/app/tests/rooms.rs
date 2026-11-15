@@ -93,6 +93,7 @@ fn dj_library_shows_when_path_is_set(cx: &mut gpui_kit::TestAppContext) {
                     vault_label: "vault".into(),
                     open_error: None,
                     enable_player: false,
+                    queue_path: None,
                 },
                 window,
                 cx,

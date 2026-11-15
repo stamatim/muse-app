@@ -28,9 +28,9 @@ use muse_player::{PeakExtractor, PeakView, Player, Snapshot};
 use crate::covers::{peaks_cache_dir, CoverStore, COVER_CONCURRENCY};
 use crate::playback::{clamp_speed, DEFAULT_SPEED};
 use crate::queue::{
-    advance_queue, clear_queued, cycle_repeat, empty_queue, jump_queued, move_queued, queue_add,
-    queue_play_next, remove_queued, set_shuffle, track_ended, upcoming, Queue, QueueStep,
-    RepeatMode,
+    advance_queue, clear_queued, cycle_repeat, jump_queued, load_persisted_queue, move_queued,
+    queue_add, queue_play_next, remove_queued, save_queue_file, set_shuffle, track_ended, upcoming,
+    Queue, QueueStep, RepeatMode,
 };
 use crate::scrubber::{
     begin_drag, display_ratio, end_drag, ignore_playback_tick, move_drag, peaks_for_path,
@@ -75,6 +75,8 @@ pub struct LibraryOpen {
     pub vault_label: String,
     pub open_error: Option<String>,
     pub enable_player: bool,
+    /// `queue.json` beside settings.json. None skips load/save (headless tests).
+    pub queue_path: Option<PathBuf>,
 }
 
 pub struct LibraryApp {
@@ -104,6 +106,8 @@ pub struct LibraryApp {
     last_volume: f32,
     load_generation: u64,
     queue: Queue,
+    queue_path: Option<PathBuf>,
+    queue_save_gen: u64,
     queue_open: bool,
     covers: CoverStore,
     peaks: PeakExtractor,
@@ -113,6 +117,7 @@ pub struct LibraryApp {
     _clock: Option<Task<()>>,
     _load: Option<Task<()>>,
     _cover_tasks: Vec<Task<()>>,
+    _queue_save: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
 
@@ -134,6 +139,7 @@ impl LibraryApp {
                 vault_label: vault_label.into().to_string(),
                 open_error: None,
                 enable_player: false,
+                queue_path: None,
             },
             window,
             cx,
@@ -158,6 +164,7 @@ impl LibraryApp {
                 vault_label: vault_label.into().to_string(),
                 open_error: Some(error.into()),
                 enable_player: false,
+                queue_path: None,
             },
             window,
             cx,
@@ -175,8 +182,13 @@ impl LibraryApp {
             vault_label,
             open_error,
             enable_player,
+            queue_path,
         } = open;
         let cache = Arc::new(cache);
+        let playable = cache.playable_paths().unwrap_or_default();
+        let queue = load_persisted_queue(queue_path.as_deref(), settings.queue.as_ref(), |path| {
+            playable.contains(path)
+        });
         let key_notation = settings.key_notation.unwrap_or(KeyNotation::Camelot);
         let dj_available = settings
             .dj_library_path
@@ -272,7 +284,9 @@ impl LibraryApp {
             muted,
             last_volume: volume_value.max(0.05),
             load_generation: 0,
-            queue: empty_queue(1),
+            queue,
+            queue_path,
+            queue_save_gen: 0,
             queue_open: false,
             covers,
             peaks,
@@ -287,11 +301,13 @@ impl LibraryApp {
             _clock: None,
             _load: None,
             _cover_tasks: Vec::new(),
+            _queue_save: None,
             _subs: Vec::new(),
         };
         this.bind_events(window, cx);
         this.ensure_covers(cx);
         this.refresh_status();
+        this.persist_queue(cx);
         this
     }
 
@@ -855,8 +871,69 @@ impl LibraryApp {
         }
     }
 
+    fn queue_debounce_ms() -> u64 {
+        std::env::var("MUSE_SETTINGS_DEBOUNCE")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(40)
+    }
+
+    fn persist_queue(&mut self, cx: &mut Context<Self>) {
+        if self.queue_path.is_none() {
+            return;
+        }
+        self.queue_save_gen = self.queue_save_gen.wrapping_add(1);
+        let gen = self.queue_save_gen;
+        let wait = Self::queue_debounce_ms();
+        self._queue_save = Some(cx.spawn(async move |this, cx| {
+            if wait > 0 {
+                cx.background_executor()
+                    .timer(Duration::from_millis(wait))
+                    .await;
+            }
+            let Some((path, queue)) = this
+                .update(cx, |this, _cx| {
+                    if this.queue_save_gen != gen {
+                        return None;
+                    }
+                    this.queue_path
+                        .clone()
+                        .map(|path| (path, this.queue.clone()))
+                })
+                .ok()
+                .flatten()
+            else {
+                return;
+            };
+            let _ = cx
+                .background_spawn(async move { save_queue_file(&queue, &path) })
+                .await;
+        }));
+    }
+
+    /// Write the current queue immediately. Tests use this instead of waiting on the debounce.
+    pub fn flush_queue_persist(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.queue_path.clone() else {
+            return;
+        };
+        self.queue_save_gen = self.queue_save_gen.wrapping_add(1);
+        let queue = self.queue.clone();
+        self._queue_save = Some(cx.spawn(async move |_, cx| {
+            let _ = cx
+                .background_spawn(async move { save_queue_file(&queue, &path) })
+                .await;
+        }));
+    }
+
+    fn commit_queue(&mut self, queue: Queue, cx: &mut Context<Self>) {
+        self.queue = queue;
+        self.persist_queue(cx);
+        cx.notify();
+    }
+
     fn apply_queue_step(&mut self, step: QueueStep, cx: &mut Context<Self>) {
         self.queue = step.queue;
+        self.persist_queue(cx);
         match step.play {
             Some(path) => self.play_or_restart(path, cx),
             None => {
@@ -919,8 +996,7 @@ impl LibraryApp {
                 return;
             }
         }
-        self.queue = next;
-        cx.notify();
+        self.commit_queue(next, cx);
     }
 
     pub fn add_to_queue(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
@@ -931,8 +1007,7 @@ impl LibraryApp {
         if playable.is_empty() {
             return;
         }
-        self.queue = queue_add(self.queue.clone(), &playable);
-        cx.notify();
+        self.commit_queue(queue_add(self.queue.clone(), &playable), cx);
     }
 
     pub fn move_queue_item(
@@ -942,8 +1017,7 @@ impl LibraryApp {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.queue = move_queued(self.queue.clone(), index, delta);
-        cx.notify();
+        self.commit_queue(move_queued(self.queue.clone(), index, delta), cx);
     }
 
     pub fn remove_queue_item(
@@ -952,13 +1026,11 @@ impl LibraryApp {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.queue = remove_queued(self.queue.clone(), index);
-        cx.notify();
+        self.commit_queue(remove_queued(self.queue.clone(), index), cx);
     }
 
     pub fn clear_queue(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.queue = clear_queued(self.queue.clone());
-        cx.notify();
+        self.commit_queue(clear_queued(self.queue.clone()), cx);
     }
 
     pub fn jump_queued_index(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -972,13 +1044,11 @@ impl LibraryApp {
     }
 
     pub fn toggle_shuffle(&mut self, cx: &mut Context<Self>) {
-        self.queue = set_shuffle(self.queue.clone(), !self.queue.shuffle);
-        cx.notify();
+        self.commit_queue(set_shuffle(self.queue.clone(), !self.queue.shuffle), cx);
     }
 
     pub fn cycle_repeat_mode(&mut self, cx: &mut Context<Self>) {
-        self.queue = cycle_repeat(self.queue.clone());
-        cx.notify();
+        self.commit_queue(cycle_repeat(self.queue.clone()), cx);
     }
 
     pub fn repeat_mode(&self) -> RepeatMode {

@@ -20,7 +20,7 @@ pub use cache::{
     load_records, load_tracks, open_library_from_settings, open_vault_tracks, CacheError,
 };
 pub use library::{room_label, LibraryApp, LibraryOpen, Room, RoomCounts};
-pub use muse_domain::{AppSettings, IndexCache, KeyNotation, SortDir, TrackSort};
+pub use muse_domain::{AppSettings, IndexCache, KeyNotation, PlayQueue, SortDir, TrackSort};
 pub use theme::apply_muse_theme;
 pub use tracks::{format_duration, format_quality, to_camelot, Track};
 pub use vault::{

@@ -55,7 +55,7 @@ Leave these in `packages/domain` until the Kit UI needs them. Do not half-port.
 | Player bar | `crates/player` on a background thread. Play/pause (40px circle, idle until a track is loaded), shuffle / prev / next / repeat, waveform scrubber (40px hit target, painted-bounds seek), elapsed/remaining, volume, speed cycle `0.5…2` (same speed does not seek, #46). Queue panel above the bar. Linux tests use `MUSE_PLAYER_SILENT=1`. |
 | Theme | Stamati `dsHex.dark` mapped in `crates/app/src/theme.rs`. Dark, one accent, 40px hit targets on custom chrome. Sidebar spacing uses the 4px `space` / `GAP` scale in `crates/app/src/space.rs` (px, not rem helpers) so room rows stay inset with `radius.md`. |
 
-`settings.json` is still not written. Volume, mute, speed, inspector-open, shuffle, repeat, and the play queue are in-memory only.
+`settings.json` is still not written. Volume, mute, speed, and inspector-open stay in-memory. Shuffle, repeat, and the play queue persist to `queue.json` beside settings.json (same file and camelCase path lists as gpuix).
 
 Headless `#[gpui_kit::test]` coverage for art fallback, queue, and scrubber seek lives in the existing `player.rs` / `table.rs` binaries (same four kit test crates as phase 3). Extra gpui-kit test binaries each pull in the full window stack and made GitHub's `lld` SIGBUS while linking in parallel.
 
@@ -69,13 +69,13 @@ Port of the gpuix cover cache, file-peak scrubber, and play-queue model into `mu
 | --- | --- |
 | Album art | Named sidecar (`track.jpg` …) then folder art when the folder looks like an album (same dump-folder + 30-track rules as `cover-cache.ts`), then `muse_identity::read_cover`. Embedded bytes are materialized under `{vault}/.muse/cache/covers` (or `MUSE_COVER_CACHE`). `CoverStore` LRU 256, concurrency 3. Table cover column 32px; inspector 96px; player 40px. Missing art keeps the letter placeholder (not the gpuix disc icon). |
 | Waveform scrubber | Replaces the kit `Slider`. `PeakExtractor` folds 256 file buckets to 80 bars off the UI thread and caches under `{vault}/.muse/cache/peaks` (or `MUSE_PEAKS_CACHE`). Played bars use `theme.blue` (Stamati sidebar primary; kit `primary` is gray). Click/drag seek uses painted `on_prepaint` bounds (`(x-left)/width`), 50ms throttle, 40px hit target. Solid accent fill while peaks load or miss. |
-| Play queue | Pure model in `crates/app/src/queue.rs` (ahead / next / queued / context / history, shuffle remainder, repeat off/all/one, Mulberry32). Play Next inserts ahead of the list remainder; Add to Queue appends. Next/prev and natural end-of-track (`track_ended`) walk the queue through `crates/player`. Queue panel: now playing, next-up list, move / remove / clear. Shuffle and repeat live on the player bar because advance/retreat depend on them. |
+| Play queue | Pure model in `crates/app/src/queue.rs` (ahead / next / queued / context / history, shuffle remainder, repeat off/all/one, Mulberry32). Play Next inserts ahead of the list remainder; Add to Queue appends. Next/prev and natural end-of-track (`track_ended`) walk the queue through `crates/player`. Queue panel: now playing, next-up list, move / remove / clear. Shuffle and repeat live on the player bar because advance/retreat depend on them. Saved to `queue.json` beside `settings.json` on every change (40ms debounce, `MUSE_SETTINGS_DEBOUNCE`, write off the UI thread). Loaded on startup; missing/corrupt files become an empty queue; paths not in the library are skipped. Falls back to the legacy `settings.json` `queue` object when the sidecar is missing. |
 
 ### Intentional differences from gpuix
 
 - Cover and peak caches live under the vault (`.muse/cache/{covers,peaks}`) instead of `~/Library/Caches/Muse`. gpuix still uses the home cache and SHA-1 cover filenames; kit uses SHA-256. The two apps do not share thumbnail files.
 - Placeholder is the existing kit letter initial, not the gpuix disc glyph.
-- Queue is not written to `queue.json` (phase 3 already left settings/queue files untouched).
+- Kit writes the same `queue.json` sidecar as gpuix (path lists, shuffle/repeat/seed). It still does not write `settings.json`. Cover filenames stay SHA-256 vs gpuix SHA-1.
 - Play Next / Add to Queue are inspector buttons. Row context menus, command palette, app menus, and toasts are phase 4B.
 - Seek hit target is 40px (`space::HIT_TARGET`), not gpuix's 36px `PLAYER_SEEK_HIT`. Transport chrome stays 40px from phase 3 (gpuix uses 32px on non-play controls).
 - Hover time tooltip on the scrubber is not drawn; elapsed / remaining labels still update while dragging.
@@ -120,7 +120,7 @@ Confirm:
 6. Select a row with embedded or sidecar art: table cover and inspector cover show the image. A file with no art keeps the letter placeholder. Scrolling the table stays smooth (covers resolve off the UI thread).
 7. Inspector **Play next** / **Add to queue**: Play next jumps ahead of the remainder; Add to queue appends. Open the queue panel from the player-bar toggle; reorder, remove, clear. Natural end-of-track advances through that list.
 8. Opening muse-kit on a v1 cache upgrades it to schema v2; gpuix still opens the vault.
-9. `settings.json` / `queue.json` are unchanged after a muse-kit launch (it does not write them).
+9. `settings.json` is unchanged. `queue.json` beside it should round-trip with gpuix (quit with a queue in one app, open the other). A missing or corrupt sidecar starts empty; deleted files drop out of the restored queue.
 10. `cache.sqlite` may gain `schema_meta` + BPM/key columns if the vault was still v1 — that is the intended shared migration. `{vault}/.muse/cache/covers` and `peaks` may appear; that is kit thumbnail/waveform cache, not a gpuix file.
 
 ## Rust pin
