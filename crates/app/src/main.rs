@@ -6,7 +6,7 @@ use gpui_kit::{
 };
 use muse_domain::{default_queue_path, read_app_settings, AppSettings, IndexCache};
 use muse_kit::{
-    apply_muse_theme, cache_path, default_settings_path, open_library_from_settings,
+    apply_muse_theme, cache_path, default_settings_path, init_app, open_library_from_settings,
     parse_cli_vault, resolve_vault, settings_vault_path_raw, LibraryApp, LibraryOpen,
 };
 
@@ -28,26 +28,39 @@ fn main() {
 
     let settings_path = default_settings_path();
     let queue_path = default_queue_path(Some(&settings_path));
-    let mut settings = read_app_settings(&settings_path)
-        .map(|loaded| loaded.settings)
-        .unwrap_or_else(|_| AppSettings::default());
-    if let Some(vault) = &resolved {
-        settings.vault_path = Some(vault.path.to_string_lossy().into_owned());
+    let (disk_settings, settings_writable, load_warning) = match read_app_settings(&settings_path) {
+        Ok(loaded) => (loaded.settings, true, loaded.warning),
+        Err(err) => {
+            eprintln!("muse-kit: {err}");
+            (AppSettings::default(), false, None)
+        }
+    };
+    if let Some(warning) = &load_warning {
+        eprintln!("muse-kit: {warning}");
     }
+    // CLI/env vault is session-only. Persistable settings stay as on disk so a
+    // volume/mute write cannot clobber gpuix vaultPath during the transition.
+    let mut open_settings = disk_settings.clone();
+    if let Some(vault) = &resolved {
+        open_settings.vault_path = Some(vault.path.to_string_lossy().into_owned());
+    }
+    let settings_path = settings_writable.then_some(settings_path);
 
     let (open, vault_label) = match &resolved {
         Some(vault) => {
             let via = vault.source.as_str();
             let label = format!("{}  ·  {via}", vault.path.display());
-            match open_library_from_settings(&settings) {
+            match open_library_from_settings(&open_settings) {
                 Ok(library) => (
                     LibraryOpen {
                         cache: library.cache,
-                        settings,
+                        settings: disk_settings,
                         vault_label: label.clone(),
                         open_error: None,
                         enable_player: true,
                         queue_path: Some(queue_path.clone()),
+                        settings_path: settings_path.clone(),
+                        opened_vault: Some(vault.path.clone()),
                     },
                     label,
                 ),
@@ -58,11 +71,13 @@ fn main() {
                     (
                         LibraryOpen {
                             cache: IndexCache::memory().expect("memory cache"),
-                            settings,
+                            settings: disk_settings,
                             vault_label: label.clone(),
                             open_error: Some(message),
                             enable_player: true,
                             queue_path: None,
+                            settings_path,
+                            opened_vault: Some(vault.path.clone()),
                         },
                         label,
                     )
@@ -72,13 +87,15 @@ fn main() {
         None => (
             LibraryOpen {
                 cache: IndexCache::memory().expect("memory cache"),
-                settings,
+                settings: disk_settings,
                 vault_label:
                     "No vault. Pass a path, set MUSE_VAULT, or add vaultPath to Muse settings.json."
                         .into(),
                 open_error: None,
                 enable_player: true,
                 queue_path: Some(queue_path),
+                settings_path,
+                opened_vault: None,
             },
             String::new(),
         ),
@@ -87,6 +104,7 @@ fn main() {
 
     application().with_assets(assets::Assets).run(move |cx| {
         init(cx);
+        init_app(cx);
         apply_muse_theme(cx);
         open_window(
             WindowOptions {

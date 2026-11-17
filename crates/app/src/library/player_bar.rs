@@ -257,7 +257,7 @@ impl LibraryApp {
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let next = cycle_speed(this.speed);
-                                this.apply_speed(next);
+                                this.apply_speed(next, cx);
                                 cx.notify();
                             }))
                             .child(speed),

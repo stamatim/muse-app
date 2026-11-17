@@ -5,7 +5,7 @@ mod common;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{px, AppContext as _};
 use muse_kit::space::sidebar as sidebar_space;
-use muse_kit::{AppSettings, IndexCache, LibraryApp, LibraryOpen, Room, Track};
+use muse_kit::{AppSettings, AppView, IndexCache, LibraryApp, LibraryOpen, Room, Track};
 
 fn upsert_all(cache: &IndexCache, tracks: &[Track]) {
     for track in tracks {
@@ -94,6 +94,8 @@ fn dj_library_shows_when_path_is_set(cx: &mut gpui_kit::TestAppContext) {
                     open_error: None,
                     enable_player: false,
                     queue_path: None,
+                    settings_path: None,
+                    opened_vault: None,
                 },
                 window,
                 cx,
@@ -166,6 +168,72 @@ fn sidebar_items_are_inset_with_hit_targets(cx: &mut gpui_kit::TestAppContext) {
         assert!(inbox_count.right() <= inbox.right());
         assert_eq!(inbox_count.right(), collection_count.right());
         assert!(inbox_count.left() > title.left());
+
+        let settings = window.find("room-settings").bounds();
+        assert_eq!(settings.size.height, hit);
+        assert_eq!(settings.left(), inbox.left());
+        assert_eq!(settings.top() - cold.bottom(), item_gap);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn settings_row_opens_the_folders_and_metadata_panes(cx: &mut gpui_kit::TestAppContext) {
+    let (handle, library) = common::open_library(cx, common::room_tracks());
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("room-settings").visible());
+        assert_eq!(
+            window.find("sidebar-caption").label(),
+            Some("Workshop before the booth · ⌘K")
+        );
+        window.click("room-settings", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("settings-heading").label(), Some("Settings"));
+        assert!(window.find("settings-folders").visible());
+        assert!(window.find("settings-vault").visible());
+        assert!(window.find("settings-dj").visible());
+        assert!(window.find("settings-save-paths").visible());
+        assert_eq!(
+            window.find("settings-save-paths").bounds().size.height,
+            px(muse_kit::space::HIT_TARGET)
+        );
+
+        window.click("settings-tab-fields", cx);
+        window.render_frame(cx);
+        assert!(window.find("settings-fields").visible());
+        assert!(window.try_find("settings-folders").is_none());
+        assert_eq!(library.read(cx).view(), AppView::Settings);
+        assert_eq!(library.read(cx).heading_label(), "Settings");
+
+        window.click("room-inbox", cx);
+        window.render_frame(cx);
+        assert_eq!(library.read(cx).view(), AppView::Room(Room::Inbox));
+        assert!(window.find("track-table").visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn command_palette_opens_and_closes(cx: &mut gpui_kit::TestAppContext) {
+    let (handle, library) = common::open_library(cx, common::room_tracks());
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("command-palette").is_none());
+        library.update(cx, |this, cx| {
+            this.toggle_palette_open(window, cx);
+        });
+        window.render_frame(cx);
+        assert!(window.find("command-palette").visible());
+        assert!(library.read(cx).palette_open());
+        library.update(cx, |this, cx| {
+            this.toggle_palette_open(window, cx);
+        });
+        window.render_frame(cx);
+        assert!(window.try_find("command-palette").is_none());
+        assert!(!library.read(cx).palette_open());
     })
     .unwrap();
 }

@@ -10,6 +10,7 @@ Stamati approved moving Muse off gpuix onto gpui-kit after the Step 1 spike (`mu
 | 2 | `crates/domain` (`muse-domain`): Rust port of the vault read/write core. `muse-kit` loads the library through this crate instead of its own SQLite reader. |
 | 3 | Library screen: rooms, search, DataTable, inspector BPM/key, player bar on `crates/player`. gpuix is unchanged. |
 | 4A | Album art (embedded tags + sidecars, cached off the UI thread), waveform scrubber, in-memory play queue. Settings / command palette / menus / toasts stay in 4B. |
+| 4B | Settings view + `settings.json` read/write (atomic, unknown keys, no startup write). Command palette, macOS app menus, row context menus, toasts. Parity checklist below. |
 
 ## Step 2 — what is in Rust
 
@@ -55,7 +56,7 @@ Leave these in `packages/domain` until the Kit UI needs them. Do not half-port.
 | Player bar | `crates/player` on a background thread. Play/pause (40px circle, idle until a track is loaded), shuffle / prev / next / repeat, waveform scrubber (40px hit target, painted-bounds seek), elapsed/remaining, volume, speed cycle `0.5…2` (same speed does not seek, #46). Queue panel above the bar. Linux tests use `MUSE_PLAYER_SILENT=1`. |
 | Theme | Stamati `dsHex.dark` mapped in `crates/app/src/theme.rs`. Dark, one accent, 40px hit targets on custom chrome. Sidebar spacing uses the 4px `space` / `GAP` scale in `crates/app/src/space.rs` (px, not rem helpers) so room rows stay inset with `radius.md`. |
 
-`settings.json` is still not written. Volume, mute, speed, and inspector-open stay in-memory. Shuffle, repeat, and the play queue persist to `queue.json` beside settings.json (same file and camelCase path lists as gpuix).
+Volume, mute, speed, inspector-open, key notation, and folder paths persist to `settings.json` (same file and camelCase keys as gpuix). Shuffle, repeat, and the play queue persist to `queue.json` beside it.
 
 Headless `#[gpui_kit::test]` coverage for art fallback, queue, and scrubber seek lives in the existing `player.rs` / `table.rs` binaries (same four kit test crates as phase 3). Extra gpui-kit test binaries each pull in the full window stack and made GitHub's `lld` SIGBUS while linking in parallel.
 
@@ -75,8 +76,8 @@ Port of the gpuix cover cache, file-peak scrubber, and play-queue model into `mu
 
 - Cover and peak caches live under the vault (`.muse/cache/{covers,peaks}`) instead of `~/Library/Caches/Muse`. gpuix still uses the home cache and SHA-1 cover filenames; kit uses SHA-256. The two apps do not share thumbnail files.
 - Placeholder is the existing kit letter initial, not the gpuix disc glyph.
-- Kit writes the same `queue.json` sidecar as gpuix (path lists, shuffle/repeat/seed, unknown keys preserved). It still does not write `settings.json`. Cover filenames stay SHA-256 vs gpuix SHA-1. Kit does not rewrite the sidecar on launch.
-- Play Next / Add to Queue are inspector buttons. Row context menus, command palette, app menus, and toasts are phase 4B.
+- Kit writes the same `queue.json` sidecar as gpuix (path lists, shuffle/repeat/seed, unknown keys preserved). Cover filenames stay SHA-256 vs gpuix SHA-1. Kit does not rewrite the sidecar on launch.
+- Play Next / Add to Queue are inspector buttons and also row context-menu / palette / app-menu commands (phase 4B).
 - Seek hit target is 40px (`space::HIT_TARGET`), not gpuix's 36px `PLAYER_SEEK_HIT`. Transport chrome stays 40px from phase 3 (gpuix uses 32px on non-play controls).
 - Hover time tooltip on the scrubber is not drawn; elapsed / remaining labels still update while dragging.
 - Spectrum visualizer is still deferred.
@@ -85,6 +86,78 @@ Port of the gpuix cover cache, file-peak scrubber, and play-queue model into `mu
 
 `ORDER BY <composite> DESC` only applied `DESC` to the last expression, so Camelot key DESC did not reverse the wheel. `muse-domain` now applies the direction to each value expression and keeps the nulls-last `CASE` in ASC. `packages/domain` is unchanged (gpuix still has the old SQL).
 
+## Step 4B — settings, palette, menus, toasts
+
+Port of gpuix settings, command palette, track menus, and toasts into `muse-kit`. Identify / ingest / DJ relocate / trash / tag write-back still toast as missing.
+
+| Surface | Status |
+| --- | --- |
+| Settings.json | Same path as gpuix (`~/Library/Application Support/Muse/settings.json` or `MUSE_SETTINGS_PATH`). Read on launch; write only after a user/settings mutation (40ms debounce, `MUSE_SETTINGS_DEBOUNCE`, atomic `.tmp` + `.bak`, off the UI thread). Unknown keys round-trip in `extra`. A corrupt file without a usable `.bak` leaves `settings_path` unset so later writes cannot clobber it. Missing files stay missing until the first change. CLI / `MUSE_VAULT` is session-only and is not written unless the user Saves paths. Queue still lives in `queue.json`, never folded back into settings. |
+| Settings view | Sidebar Settings row. Folders: vault, collection, DJ library, filename pattern, Save paths, browse (osascript / zenity / kdialog). Metadata: Camelot vs musical key (`Switch`), custom schema fields. Same copy as gpuix `settings-pane.tsx`. |
+| Command palette | ⌘K / `secondary-k`. Same command ids, titles, groups, and enablement as `command-palette.ts`. Overlay in the window (`command-palette`) so tests can find it. Kit `Command` filters by substring; gpuix requires every whitespace token. |
+| App menus | Native `cx.set_menus` (Muse / View / Playback / Track / Library). gpuix had no macOS menu bar — this is new chrome that maps the same commands. |
+| Row context menus | Right-click a table row: Play, Play next, Add to queue, Reveal in Finder, Copy path, Identify, Mark processed, DJ on/off, Cold, Trash. Enablement matches `track-actions.ts`. |
+| Toasts | Kit `Notification`, bottom-right, max 3. Same copy as gpuix for reveal / copy / rebuild-failed / job-style errors. Success/info autohide (kit 5s vs gpuix 4s); errors stay. Deferred write paths toast `X isn’t in muse-kit yet. Use gpuix for this write path.` Rebuild success is status-bar only, matching gpuix `jobs.act`. |
+
+### Intentional differences (4B)
+
+- Accent is Stamati `theme.blue` (`#1447e6`), not the older Muse `#007BFF`.
+- Palette search is kit substring match, not gpuix token-every.
+- Native macOS menus exist in kit; gpuix used palette + sidebar + row menus only.
+- Palette is an in-window overlay, not a kit `Dialog`, so `command-palette` is queryable in tests.
+- Copy path writes the GPUI clipboard and also tries `pbcopy` / `wl-copy`. Toast is success after the GPUI write.
+- Identify / ingest / process / DJ relocate / trash / tag write-back remain gpuix-only; kit shows the command and toasts.
+
+## Parity checklist (gpuix → muse-kit)
+
+Gate for phase 5 (switch DMG packaging, remove gpuix). **done** / **intentionally different** / **missing**.
+
+| gpuix feature | muse-kit |
+| --- | --- |
+| Vault open (`.muse/`, cache v2, `sync_index` when empty) | done |
+| CLI / `MUSE_VAULT` / `settings.json` vaultPath, `~` expand | done |
+| Rooms: Inbox / Collection / DJ / Cold + counts | done |
+| Hide DJ until `djLibraryPath` is set | done |
+| Search in current room | done |
+| Track table: cover, title, artist, album, BPM, key, time, format | done |
+| Sort (artist default ASC, Camelot key SQL) | done (kit applies DESC to every sort expression; gpuix SQL still last-expression only) |
+| Row selection, Enter / double-click play | done |
+| Inspector: tags, cover, BPM/key | done (BPM/key writable; tags read-only) |
+| Inspector: Play next / Add to queue | done |
+| Inspector: mark processed / DJ / Trash | missing (read-only note; commands toast) |
+| Tag write-back (title/artist/cover file tags) | missing |
+| Player bar: play/pause, prev/next, volume, mute, speed | done |
+| Waveform scrubber, file peaks cache | done |
+| Album art (sidecar, folder, embedded) | done (vault `.muse/cache/covers`, SHA-256; gpuix home cache SHA-1) |
+| Play queue model + `queue.json` | done |
+| Queue panel (reorder, remove, clear, shuffle, repeat) | done |
+| `settings.json` read | done |
+| `settings.json` write (atomic, unknown keys, no startup write, no clobber on corrupt load) | done |
+| Settings: vault / collection / DJ / filename pattern | done |
+| Settings: Camelot vs musical key | done |
+| Settings: custom metadata schema | done |
+| Settings: folder picker | done |
+| Persist volume / mute / speed / inspector-open | done |
+| Persist sidebar / inspector widths | missing (kit panes are fixed width) |
+| Command palette (same ids + ⌘K) | done (substring match vs token-every) |
+| Row context menus | done |
+| macOS application menu | intentionally different (new in kit; gpuix had none) |
+| Toasts: Revealed in Finder / Path copied / copy-reveal errors | done (kit autohide 5s vs 4s) |
+| Toasts: bulk move / identify / trash / ingest / undo | missing (those write paths are missing; commands toast kit-missing) |
+| Toasts: job failed / cancelled | done for rebuild fail; cancel is a no-op info toast |
+| Identify inbox / identify selected | missing |
+| Ingest / download URL | missing |
+| Relocate / DJ library copy / cold / trash / undo | missing |
+| Near-miss review | missing |
+| Job abort / progress UI | missing |
+| Spectrum visualizer | missing |
+| Hover time tooltip on scrubber | missing (elapsed/remaining still update) |
+| Letter vs disc art placeholder | intentionally different (letter initial) |
+| Cover/peak cache location | intentionally different (vault vs `~/Library/Caches/Muse`) |
+| Title bar / window chrome | intentionally different (kit native window) |
+| Pane drag-resize | missing |
+| gpuix DMG packaging | missing (phase 5) |
+
 ## Checklist for later steps
 
 - [x] Kit shell: rooms as real filters (`cache.for_view`), search, keyboard list nav
@@ -92,8 +165,8 @@ Port of the gpuix cover cache, file-peak scrubber, and play-queue model into `mu
 - [ ] Inspector: tag write-back for title/artist/…
 - [x] Player: reuse `crates/player` (waveform / queue card in phase 4)
 - [x] Album art from tags/sidecars, waveform scrubber, play queue (phase 4A)
+- [x] Settings UI, command palette, context menus, toasts (phase 4B)
 - [ ] Identify / ingest / DJ move / trash
-- [ ] Settings UI, command palette, context menus, toasts (phase 4B)
 - [ ] Packaging `muse-kit` next to (then instead of) the gpuix binary
 - [ ] napi only if gpuix still ships and we want one implementation; otherwise delete the TS domain after Kit is the only UI
 - [ ] New ADR if Effect is no longer the domain owner (ADR-0002 still describes the gpuix app)
@@ -106,7 +179,7 @@ Needs Rust **1.99.1**. Point both apps at the same vault. muse-kit now creates `
 # gpuix (shipped app)
 bun run dev
 
-# muse-kit (library screen)
+# muse-kit (library screen + settings / palette / menus)
 cargo run -p muse-kit -- /Users/smtx/Documents/Syncthing/Muse
 ```
 
@@ -120,8 +193,10 @@ Confirm:
 6. Select a row with embedded or sidecar art: table cover and inspector cover show the image. A file with no art keeps the letter placeholder. Scrolling the table stays smooth (covers resolve off the UI thread).
 7. Inspector **Play next** / **Add to queue**: Play next jumps ahead of the remainder; Add to queue appends. Open the queue panel from the player-bar toggle; reorder, remove, clear. Natural end-of-track advances through that list.
 8. Opening muse-kit on a v1 cache upgrades it to schema v2; gpuix still opens the vault.
-9. `settings.json` is unchanged. `queue.json` beside it should round-trip with gpuix (quit with a queue in one app, open the other). A missing or corrupt sidecar starts empty; deleted files drop out of the restored queue.
-10. `cache.sqlite` may gain `schema_meta` + BPM/key columns if the vault was still v1 — that is the intended shared migration. `{vault}/.muse/cache/covers` and `peaks` may appear; that is kit thumbnail/waveform cache, not a gpuix file.
+9. `queue.json` beside settings.json should round-trip with gpuix (quit with a queue in one app, open the other). A missing or corrupt sidecar starts empty; deleted files drop out of the restored queue.
+10. `settings.json` now round-trips with gpuix: change volume, mute, speed, inspector, or key notation in kit, reopen gpuix (and the reverse). Unknown keys stay. A CLI vault must not overwrite `vaultPath` until you click **Save paths**. A corrupt settings file without a `.bak` must stay untouched.
+11. ⌘K opens the command palette. Right-click a row for Play / Play next / Add to queue / Reveal in Finder / Copy path. Identify / DJ / Trash toast that those write paths are still gpuix.
+12. `cache.sqlite` may gain `schema_meta` + BPM/key columns if the vault was still v1 — that is the intended shared migration. `{vault}/.muse/cache/covers` and `peaks` may appear; that is kit thumbnail/waveform cache, not a gpuix file.
 
 ## Rust pin
 

@@ -1,31 +1,39 @@
 //! Library window: rooms, table, inspector, and player bar.
 
 mod inspector;
+mod palette_overlay;
 mod player_bar;
 mod queue_panel;
+mod settings;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use gpui_kit::component::command::CommandState;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::table::{DataTable, TableEvent, TableState};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, ParentElement as _, Pixels, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    div, px, App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle, FontWeight,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, ParentElement as _,
+    Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
     TestSupportExt as _, Window,
 };
 use muse_domain::{
-    format_bpm, format_key, library_draft_from_track, save_library_fields, AppSettings, IndexCache,
-    KeyNotation, LibraryFieldDraft, SortDir, TrackRecord, TrackSort,
+    format_bpm, format_key, library_draft_from_track, rebuild_index, resolve_settings,
+    save_app_settings, save_library_fields, AppSettings, IndexCache, KeyNotation,
+    LibraryFieldDraft, NativeProbe, Room, SchemaField, SortDir, TrackRecord, TrackSort,
 };
 use muse_player::{PeakExtractor, PeakView, Player, Snapshot};
 
-use crate::covers::{peaks_cache_dir, CoverStore, COVER_CONCURRENCY};
+use crate::actions::*;
+use crate::covers::{cover_cache_dir, peaks_cache_dir, CoverStore, COVER_CONCURRENCY};
+use crate::host::{copy_text, reveal_path};
+use crate::library::settings::SettingsTab;
+use crate::palette::PaletteContext;
 use crate::playback::{clamp_speed, DEFAULT_SPEED};
 use crate::queue::{
     advance_queue, clear_queued, cycle_repeat, empty_queue, jump_queued, load_persisted_queue,
@@ -38,9 +46,15 @@ use crate::scrubber::{
 };
 use crate::space::sidebar as sidebar_space;
 use crate::table::TrackTableDelegate;
+use crate::toasts::Toast;
+use crate::track_actions::{actions_for_tracks, kit_missing, TrackActionId};
 use crate::tracks::Track;
 
-pub use muse_domain::Room;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppView {
+    Room(Room),
+    Settings,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FocusKind {
@@ -77,6 +91,25 @@ pub struct LibraryOpen {
     pub enable_player: bool,
     /// `queue.json` beside settings.json. None skips load/save (headless tests).
     pub queue_path: Option<PathBuf>,
+    /// `settings.json`. None skips load-failure writes and headless tests.
+    pub settings_path: Option<PathBuf>,
+    /// Vault actually opened this session (CLI/env may differ from settings.json).
+    pub opened_vault: Option<PathBuf>,
+}
+
+impl LibraryOpen {
+    pub fn new(cache: IndexCache, settings: AppSettings, vault_label: impl Into<String>) -> Self {
+        Self {
+            cache,
+            settings,
+            vault_label: vault_label.into(),
+            open_error: None,
+            enable_player: false,
+            queue_path: None,
+            settings_path: None,
+            opened_vault: None,
+        }
+    }
 }
 
 pub struct LibraryApp {
@@ -87,6 +120,15 @@ pub struct LibraryApp {
     inspector_bpm: Entity<InputState>,
     inspector_key: Entity<InputState>,
     volume: Entity<SliderState>,
+    settings_vault: Entity<InputState>,
+    settings_collection: Entity<InputState>,
+    settings_dj: Entity<InputState>,
+    settings_filename: Entity<InputState>,
+    settings_field_key: Entity<InputState>,
+    settings_field_label: Entity<InputState>,
+    command_state: Entity<CommandState>,
+    focus_handle: FocusHandle,
+    view: AppView,
     room: Room,
     search_query: String,
     vault_label: SharedString,
@@ -108,7 +150,17 @@ pub struct LibraryApp {
     queue: Queue,
     queue_path: Option<PathBuf>,
     queue_save_gen: u64,
+    settings_path: Option<PathBuf>,
+    settings_save_gen: u64,
+    opened_vault: Option<PathBuf>,
     queue_open: bool,
+    palette_open: bool,
+    busy: bool,
+    settings_tab: SettingsTab,
+    schema: Vec<SchemaField>,
+    remove_ask: Option<String>,
+    pick_hint: Option<String>,
+    last_toast: Option<Toast>,
     covers: CoverStore,
     peaks: PeakExtractor,
     peak_view: PeakView,
@@ -118,6 +170,9 @@ pub struct LibraryApp {
     _load: Option<Task<()>>,
     _cover_tasks: Vec<Task<()>>,
     _queue_save: Option<Task<()>>,
+    _settings_save: Option<Task<()>>,
+    _browse: Option<Task<()>>,
+    _rebuild: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
 
@@ -133,14 +188,11 @@ impl LibraryApp {
             let _ = cache.upsert(&track.record);
         }
         Self::open(
-            LibraryOpen {
+            LibraryOpen::new(
                 cache,
-                settings: AppSettings::default(),
-                vault_label: vault_label.into().to_string(),
-                open_error: None,
-                enable_player: false,
-                queue_path: None,
-            },
+                AppSettings::default(),
+                vault_label.into().to_string(),
+            ),
             window,
             cx,
         )
@@ -159,12 +211,12 @@ impl LibraryApp {
         }
         Self::open(
             LibraryOpen {
-                cache,
-                settings: AppSettings::default(),
-                vault_label: vault_label.into().to_string(),
                 open_error: Some(error.into()),
-                enable_player: false,
-                queue_path: None,
+                ..LibraryOpen::new(
+                    cache,
+                    AppSettings::default(),
+                    vault_label.into().to_string(),
+                )
             },
             window,
             cx,
@@ -183,6 +235,8 @@ impl LibraryApp {
             open_error,
             enable_player,
             queue_path,
+            settings_path,
+            opened_vault,
         } = open;
         let cache = Arc::new(cache);
         let failed_open = open_error.is_some();
@@ -210,12 +264,16 @@ impl LibraryApp {
         let speed = clamp_speed(settings.playback_speed.unwrap_or(DEFAULT_SPEED));
         let muted = settings.muted.unwrap_or(false);
         let volume_value = settings.volume.unwrap_or(1.0).clamp(0.0, 1.0) as f32;
-        let vault = settings
-            .vault_path
-            .as_deref()
-            .map(std::path::Path::new)
-            .filter(|path| !path.as_os_str().is_empty());
-        let covers = CoverStore::new(crate::covers::cover_cache_dir(vault));
+        let opened_vault = opened_vault.or_else(|| {
+            settings
+                .vault_path
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(std::path::PathBuf::from)
+        });
+        let vault = opened_vault.as_deref();
+        let covers = CoverStore::new(cover_cache_dir(vault));
         let peaks = PeakExtractor::with_cache_dir(peaks_cache_dir(vault));
 
         let table = {
@@ -250,6 +308,17 @@ impl LibraryApp {
                 .step(0.01)
                 .default_value(if muted { 0.0 } else { volume_value })
         });
+        let settings_vault = cx.new(|cx| InputState::new(window, cx).placeholder("/path/to/vault"));
+        let settings_collection = cx.new(|cx| InputState::new(window, cx));
+        let settings_dj = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Any folder, inside or outside the vault")
+        });
+        let settings_filename =
+            cx.new(|cx| InputState::new(window, cx).placeholder("{artist} - {title}"));
+        let settings_field_key = cx.new(|cx| InputState::new(window, cx).placeholder("energy"));
+        let settings_field_label = cx.new(|cx| InputState::new(window, cx).placeholder("Energy"));
+        let command_state = cx.new(|cx| CommandState::new(window, cx));
+        let focus_handle = cx.focus_handle();
 
         let player = enable_player.then(|| {
             let player = Arc::new(Player::start());
@@ -277,6 +346,15 @@ impl LibraryApp {
             inspector_bpm,
             inspector_key,
             volume,
+            settings_vault,
+            settings_collection,
+            settings_dj,
+            settings_filename,
+            settings_field_key,
+            settings_field_label,
+            command_state,
+            focus_handle,
+            view: AppView::Room(Room::Inbox),
             room: Room::Inbox,
             search_query: String::new(),
             vault_label: vault_label.into(),
@@ -298,7 +376,17 @@ impl LibraryApp {
             queue,
             queue_path,
             queue_save_gen: 0,
+            settings_path,
+            settings_save_gen: 0,
+            opened_vault,
             queue_open: false,
+            palette_open: false,
+            busy: false,
+            settings_tab: SettingsTab::Folders,
+            schema: Vec::new(),
+            remove_ask: None,
+            pick_hint: None,
+            last_toast: None,
             covers,
             peaks,
             peak_view: PeakView {
@@ -313,11 +401,18 @@ impl LibraryApp {
             _load: None,
             _cover_tasks: Vec::new(),
             _queue_save: None,
+            _settings_save: None,
+            _browse: None,
+            _rebuild: None,
             _subs: Vec::new(),
         };
         this.bind_events(window, cx);
+        this.bind_table_owner(cx);
+        this.fill_settings_drafts(window, cx);
+        this.reload_schema();
         this.ensure_covers(cx);
         this.refresh_status();
+        this.focus_handle.focus(window, cx);
         this
     }
 
@@ -395,6 +490,7 @@ impl LibraryApp {
                 if let Some(player) = &this.player {
                     player.set_volume(volume);
                 }
+                this.persist_settings(cx);
                 cx.notify();
             }
         }));
@@ -565,11 +661,12 @@ impl LibraryApp {
         if room == Room::Dj && !self.dj_available {
             return;
         }
-        if self.room == room {
+        if self.view == AppView::Room(room) {
             return;
         }
         self.commit_library_fields(window, cx);
         self.room = room;
+        self.view = AppView::Room(room);
         self.refresh_tracks(window, cx);
     }
 
@@ -606,8 +703,39 @@ impl LibraryApp {
     }
 
     pub fn heading_label(&self) -> String {
+        if self.view == AppView::Settings {
+            return "Settings".into();
+        }
         let count = self.counts.for_room(self.room);
         format!("{} · {count}", room_label(self.room))
+    }
+
+    pub fn view(&self) -> AppView {
+        self.view
+    }
+
+    pub fn settings(&self) -> &AppSettings {
+        &self.settings
+    }
+
+    pub fn key_notation(&self) -> KeyNotation {
+        self.key_notation
+    }
+
+    pub fn palette_open(&self) -> bool {
+        self.palette_open
+    }
+
+    pub fn toggle_palette_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_palette(window, cx);
+    }
+
+    pub fn last_toast(&self) -> Option<&Toast> {
+        self.last_toast.as_ref()
+    }
+
+    pub fn last_toast_title(&self) -> Option<&str> {
+        self.last_toast.as_ref().map(|toast| toast.title.as_str())
     }
 
     pub fn inspector_open(&self) -> bool {
@@ -643,7 +771,7 @@ impl LibraryApp {
         }
     }
 
-    pub fn apply_speed(&mut self, speed: f64) {
+    pub fn apply_speed(&mut self, speed: f64, cx: &mut Context<Self>) {
         let next = clamp_speed(speed);
         if (next - self.speed).abs() < f64::EPSILON {
             return;
@@ -654,6 +782,7 @@ impl LibraryApp {
             player.set_speed(next as f32);
             self.player_snap = player.snapshot();
         }
+        self.persist_settings(cx);
     }
 
     pub fn set_search(
@@ -746,6 +875,7 @@ impl LibraryApp {
         self.volume.update(cx, |slider, cx| {
             slider.set_value(volume, window, cx);
         });
+        self.persist_settings(cx);
         cx.notify();
     }
 
@@ -886,6 +1016,53 @@ impl LibraryApp {
             .ok()
             .and_then(|value| value.parse().ok())
             .unwrap_or(40)
+    }
+
+    fn persist_settings(&mut self, cx: &mut Context<Self>) {
+        if self.settings_path.is_none() {
+            return;
+        }
+        self.settings_save_gen = self.settings_save_gen.wrapping_add(1);
+        let gen = self.settings_save_gen;
+        let wait = Self::queue_debounce_ms();
+        self._settings_save = Some(cx.spawn(async move |this, cx| {
+            if wait > 0 {
+                cx.background_executor()
+                    .timer(Duration::from_millis(wait))
+                    .await;
+            }
+            let Some((path, settings)) = this
+                .update(cx, |this, _cx| {
+                    if this.settings_save_gen != gen {
+                        return None;
+                    }
+                    this.settings_path
+                        .clone()
+                        .map(|path| (path, this.settings.clone()))
+                })
+                .ok()
+                .flatten()
+            else {
+                return;
+            };
+            let _ = cx
+                .background_spawn(async move { save_app_settings(&settings, &path) })
+                .await;
+        }));
+    }
+
+    /// Write settings immediately. Tests use this instead of waiting on the debounce.
+    pub fn flush_settings_persist(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.settings_path.clone() else {
+            return;
+        };
+        self.settings_save_gen = self.settings_save_gen.wrapping_add(1);
+        let settings = self.settings.clone();
+        self._settings_save = Some(cx.spawn(async move |_, cx| {
+            let _ = cx
+                .background_spawn(async move { save_app_settings(&settings, &path) })
+                .await;
+        }));
     }
 
     fn persist_queue(&mut self, cx: &mut Context<Self>) {
@@ -1120,15 +1297,332 @@ impl LibraryApp {
         let left: f32 = bounds.origin.x.into();
         self.scrub_bounds = Some(ScrubBounds { left, width });
     }
+
+    fn bind_table_owner(&mut self, cx: &mut Context<Self>) {
+        let owner = cx.weak_entity();
+        self.table.update(cx, |table, _cx| {
+            table.delegate_mut().set_owner(owner);
+        });
+    }
+
+    pub(crate) fn palette_context(&self) -> PaletteContext {
+        let selected = self
+            .selected_path
+            .as_ref()
+            .and_then(|path| self.cache.by_path(path).ok().flatten());
+        let tracks: Vec<TrackRecord> = selected.clone().into_iter().collect();
+        let actions = actions_for_tracks(&tracks);
+        let enabled = |id: TrackActionId| {
+            actions
+                .iter()
+                .find(|action| action.id == id)
+                .map(|action| action.enabled)
+                .unwrap_or(false)
+        };
+        PaletteContext {
+            has_session: self.open_error.is_none(),
+            busy: self.busy,
+            inspector_open: self.inspector_open,
+            playing: self.player_snap.playing,
+            shuffle: self.queue.shuffle,
+            inbox_count: self.counts.inbox,
+            selected_count: usize::from(self.selected_path.is_some()),
+            selected_playable: selected.as_ref().is_some_and(|track| track.playable),
+            can_queue: enabled(TrackActionId::AddQueue),
+            can_process: enabled(TrackActionId::Process),
+            can_dj_on: enabled(TrackActionId::DjOn),
+            can_dj_off: enabled(TrackActionId::DjOff),
+            can_cold: enabled(TrackActionId::Cold),
+        }
+    }
+
+    fn toast(&mut self, toast: Toast, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open_error.is_none() {
+            self.status = toast.status_line().into();
+        }
+        toast.clone().push(window, cx);
+        self.last_toast = Some(toast);
+    }
+
+    pub(crate) fn toast_error(
+        &mut self,
+        title: impl Into<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toast(Toast::error(title), window, cx);
+    }
+
+    pub(crate) fn toast_kit_missing(
+        &mut self,
+        feature: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toast(Toast::info(kit_missing(feature)), window, cx);
+    }
+
+    fn toast_success(
+        &mut self,
+        title: impl Into<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toast(Toast::success(title), window, cx);
+    }
+
+    fn toast_info(
+        &mut self,
+        title: impl Into<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toast(Toast::info(title), window, cx);
+    }
+
+    fn toggle_inspector(&mut self, cx: &mut Context<Self>) {
+        self.inspector_open = !self.inspector_open;
+        self.settings.inspector_open = Some(self.inspector_open);
+        self.persist_settings(cx);
+        cx.notify();
+    }
+
+    fn run_track_action(&mut self, id: TrackActionId, window: &mut Window, cx: &mut Context<Self>) {
+        match id {
+            TrackActionId::Play => self.play_selected(window, cx),
+            TrackActionId::PlayNext => {
+                if let Some(path) = self.selected_path.clone() {
+                    self.play_next_paths(vec![path], window, cx);
+                }
+            }
+            TrackActionId::AddQueue => {
+                if let Some(path) = self.selected_path.clone() {
+                    self.add_to_queue(vec![path], cx);
+                }
+            }
+            TrackActionId::Reveal => self.reveal_selected(window, cx),
+            TrackActionId::CopyPath => self.copy_selected_path(window, cx),
+            TrackActionId::Identify => self.toast_kit_missing("Identify", window, cx),
+            TrackActionId::Process => self.toast_kit_missing("Mark processed", window, cx),
+            TrackActionId::DjOn => self.toast_kit_missing("Add to DJ library", window, cx),
+            TrackActionId::DjOff => self.toast_kit_missing("Remove from DJ library", window, cx),
+            TrackActionId::Cold => self.toast_kit_missing("Move to cold storage", window, cx),
+            TrackActionId::Trash => self.toast_kit_missing("Move to Trash", window, cx),
+        }
+    }
+
+    pub fn reveal_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.selected_path.clone() else {
+            return;
+        };
+        if reveal_path(&path) {
+            self.toast_info("Revealed in Finder", window, cx);
+        } else {
+            self.toast_error(
+                "Couldn’t reveal file. Open the folder in Finder.",
+                window,
+                cx,
+            );
+        }
+    }
+
+    pub fn copy_selected_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.selected_path.clone() else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
+        let _ = copy_text(&path);
+        self.toast_success("Path copied", window, cx);
+    }
+
+    pub fn rebuild_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let Ok(resolved) = resolve_settings(&self.session_settings()) else {
+            self.toast_error("Open a vault before rebuilding.", window, cx);
+            return;
+        };
+        self.busy = true;
+        let cache = Arc::clone(&self.cache);
+        self._rebuild = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    rebuild_index(&resolved, cache.as_ref(), None, Some(&NativeProbe))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                match result {
+                    Ok(_) => {
+                        this.refresh_tracks(window, cx);
+                        this.status = "Index rebuilt".into();
+                    }
+                    Err(error) => {
+                        this.toast(
+                            Toast::error("Rebuilding index failed").detail(error.to_string()),
+                            window,
+                            cx,
+                        );
+                    }
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(crate) fn reopen_vault(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match crate::open_library_from_settings(&self.settings) {
+            Ok(library) => {
+                self.opened_vault = Some(library.settings.vault_path.clone());
+                self.cache = Arc::new(library.cache);
+                self.open_error = None;
+                if let Some(path) = &self.opened_vault {
+                    self.vault_label = format!("{}  ·  settings", path.display()).into();
+                }
+                self.covers = CoverStore::new(cover_cache_dir(self.opened_vault.as_deref()));
+                self.peaks =
+                    PeakExtractor::with_cache_dir(peaks_cache_dir(self.opened_vault.as_deref()));
+                let cache = Arc::clone(&self.cache);
+                let covers = self.covers.clone();
+                let notation = self.key_notation;
+                self.table.update(cx, |table, cx| {
+                    table.delegate_mut().set_cache(cache, notation, covers);
+                    table.refresh(cx);
+                });
+                self.reload_schema();
+                self.refresh_tracks(window, cx);
+                self.status = SharedString::from(format!(
+                    "Vault · {}",
+                    self.opened_vault
+                        .as_ref()
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_default()
+                ));
+            }
+            Err(error) => {
+                let message = error.to_string();
+                self.open_error = Some(message.clone().into());
+                self.toast_error(message, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn session_settings(&self) -> AppSettings {
+        let mut settings = self.settings.clone();
+        if let Some(vault) = &self.opened_vault {
+            settings.vault_path = Some(vault.to_string_lossy().into_owned());
+        }
+        settings
+    }
+
+    fn bind_actions<E>(&self, cx: &mut Context<Self>, root: E) -> E
+    where
+        E: InteractiveElement,
+    {
+        root.on_action(cx.listener(|this, _: &ToggleCommandPalette, window, cx| {
+            this.toggle_palette(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ToggleInspector, _, cx| {
+            this.toggle_inspector(cx);
+        }))
+        .on_action(cx.listener(|this, _: &ToggleQueue, _, cx| {
+            this.toggle_queue_open(cx);
+        }))
+        .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+            this.go_settings(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &GoInbox, window, cx| {
+            this.go_room(Room::Inbox, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &GoCollection, window, cx| {
+            this.go_room(Room::Collection, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &GoDj, window, cx| {
+            this.go_room(Room::Dj, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &GoCold, window, cx| {
+            this.go_room(Room::Cold, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &RebuildIndex, window, cx| {
+            this.rebuild_library(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &IdentifyInbox, window, cx| {
+            this.toast_kit_missing("Identify inbox", window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &CancelJob, window, cx| {
+            if this.busy {
+                this.toast_info("Nothing to cancel in muse-kit yet.", window, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &PlayToggle, window, cx| {
+            this.toggle_play(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &QueueNext, window, cx| {
+            this.play_adjacent(1, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &QueuePrev, window, cx| {
+            this.play_adjacent(-1, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &QueueShuffle, _, cx| {
+            this.toggle_shuffle(cx);
+        }))
+        .on_action(cx.listener(|this, _: &QueueRepeat, _, cx| {
+            this.cycle_repeat_mode(cx);
+        }))
+        .on_action(cx.listener(|this, _: &QueueClear, window, cx| {
+            this.clear_queue(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &TrackPlay, window, cx| {
+            this.run_track_action(TrackActionId::Play, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &TrackPlayNext, window, cx| {
+            this.run_track_action(TrackActionId::PlayNext, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &TrackAddQueue, window, cx| {
+            this.run_track_action(TrackActionId::AddQueue, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &TrackReveal, window, cx| {
+            this.run_track_action(TrackActionId::Reveal, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &TrackCopyPath, window, cx| {
+            this.run_track_action(TrackActionId::CopyPath, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &TrackIdentify, window, cx| {
+            this.run_track_action(TrackActionId::Identify, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &TrackProcess, window, cx| {
+            this.run_track_action(TrackActionId::Process, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &TrackDjOn, window, cx| {
+            this.run_track_action(TrackActionId::DjOn, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &TrackDjOff, window, cx| {
+            this.run_track_action(TrackActionId::DjOff, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &TrackCold, window, cx| {
+            this.run_track_action(TrackActionId::Cold, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &TrackTrash, window, cx| {
+            this.run_track_action(TrackActionId::Trash, window, cx);
+        }))
+    }
 }
 
 impl Render for LibraryApp {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = self
+            .palette_open
+            .then(|| self.render_palette(cx).into_any_element());
         let theme = cx.theme();
-        div()
+        let root = div()
+            .key_context("Muse")
+            .track_focus(&self.focus_handle)
             .id("muse-kit")
             .test_support()
             .aria_label("Muse")
+            .relative()
             .flex()
             .flex_col()
             .size_full()
@@ -1149,6 +1643,9 @@ impl Render for LibraryApp {
                 }),
             )
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.palette_open {
+                    return;
+                }
                 if event.keystroke.key.as_str() != "enter" {
                     return;
                 }
@@ -1157,7 +1654,8 @@ impl Render for LibraryApp {
                     FocusKind::Bpm | FocusKind::Key => this.commit_library_fields(window, cx),
                     FocusKind::Search => {}
                 }
-            }))
+            }));
+        self.bind_actions(cx, root)
             .child(
                 div()
                     .flex()
@@ -1169,12 +1667,12 @@ impl Render for LibraryApp {
             )
             .child(self.render_player(cx))
             .child(self.render_status(cx))
+            .children(palette)
     }
 }
 
 impl LibraryApp {
     fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let room = self.room;
         let dj_available = self.dj_available;
         let counts = self.counts;
         let sidebar_bg = cx.theme().sidebar;
@@ -1217,9 +1715,10 @@ impl LibraryApp {
                         div()
                             .id("sidebar-caption")
                             .test_support()
+                            .aria_label("Workshop before the booth · ⌘K")
                             .text_xs()
                             .text_color(muted)
-                            .child("Workshop before the booth"),
+                            .child("Workshop before the booth · ⌘K"),
                     ),
             )
             .child(
@@ -1233,7 +1732,7 @@ impl LibraryApp {
                     .gap(px(sidebar_space::ITEM_GAP))
                     .children(visible_rooms(dj_available).into_iter().map(|entry| {
                         let count = counts.for_room(entry);
-                        let active = entry == room;
+                        let active = self.view == AppView::Room(entry);
                         let id = SharedString::from(format!("room-{}", entry.as_str()));
                         let label = room_label(entry);
                         div()
@@ -1281,11 +1780,59 @@ impl LibraryApp {
                                     .text_color(muted)
                                     .child(count.to_string()),
                             )
-                    })),
+                    }))
+                    .child(self.render_settings_row(cx)),
+            )
+    }
+
+    fn render_settings_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let active = self.view == AppView::Settings;
+        let sidebar_bg = cx.theme().sidebar;
+        let sidebar_accent = cx.theme().sidebar_accent;
+        let muted = cx.theme().muted_foreground;
+        let icon_active = cx.theme().sidebar_primary;
+        div()
+            .id("room-settings")
+            .test_support()
+            .aria_label("Settings")
+            .w_full()
+            .h(px(sidebar_space::ITEM_HEIGHT))
+            .min_h(px(sidebar_space::ITEM_HEIGHT))
+            .flex_shrink_0()
+            .px(px(sidebar_space::ITEM_PAD_X))
+            .rounded(px(sidebar_space::ITEM_RADIUS))
+            .flex()
+            .items_center()
+            .gap(px(sidebar_space::ITEM_ICON_GAP))
+            .overflow_hidden()
+            .bg(if active { sidebar_accent } else { sidebar_bg })
+            .hover(move |this| this.bg(sidebar_accent))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.go_settings(window, cx);
+            }))
+            .child(
+                Icon::new(IconName::Settings)
+                    .with_size(px(sidebar_space::ICON_SIZE))
+                    .text_color(if active { icon_active } else { muted }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .font_weight(if active {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .child("Settings"),
             )
     }
 
     fn render_main(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.view == AppView::Settings {
+            return self.render_settings(cx).into_any_element();
+        }
         let heading = self.heading_label();
         let caption = room_caption(self.room);
         div()
@@ -1379,6 +1926,7 @@ impl LibraryApp {
                             .bordered(true),
                     ),
             )
+            .into_any_element()
     }
 
     fn render_inspector_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1400,9 +1948,7 @@ impl LibraryApp {
             .cursor_pointer()
             .when(open, |this| this.bg(cx.theme().secondary))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.inspector_open = !this.inspector_open;
-                this.settings.inspector_open = Some(this.inspector_open);
-                cx.notify();
+                this.toggle_inspector(cx);
             }))
             .child(Icon::new(IconName::PanelRight).small())
     }

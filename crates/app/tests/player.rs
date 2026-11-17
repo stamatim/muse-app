@@ -5,7 +5,7 @@ mod common;
 use gpui_kit::px;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::AppContext as _;
-use muse_kit::{AppSettings, IndexCache, LibraryApp, LibraryOpen, Track};
+use muse_kit::{load_app_settings, AppSettings, IndexCache, LibraryApp, LibraryOpen, Track};
 
 fn silent_player() {
     unsafe { std::env::set_var("MUSE_PLAYER_SILENT", "1") };
@@ -84,6 +84,8 @@ fn play_pause_prev_next_and_same_speed_do_not_seek(cx: &mut gpui_kit::TestAppCon
                     open_error: None,
                     enable_player: true,
                     queue_path: None,
+                    settings_path: None,
+                    opened_vault: None,
                 },
                 window,
                 cx,
@@ -136,12 +138,12 @@ fn play_pause_prev_next_and_same_speed_do_not_seek(cx: &mut gpui_kit::TestAppCon
         window.render_frame(cx);
         assert_eq!(window.find("now-playing-title").label(), Some("Two"));
         assert!(library.read(cx).player_playing());
-        library.update(cx, |this, _cx| {
-            this.apply_speed(1.0);
+        library.update(cx, |this, cx| {
+            this.apply_speed(1.0, cx);
             assert_eq!(this.player_speed(), 1.0);
-            this.apply_speed(1.25);
+            this.apply_speed(1.25, cx);
             assert_eq!(this.player_speed(), 1.25);
-            this.apply_speed(1.25);
+            this.apply_speed(1.25, cx);
             assert_eq!(this.player_speed(), 1.25);
         });
         window.render_frame(cx);
@@ -270,6 +272,8 @@ fn next_prev_and_end_of_track_walk_the_queue(cx: &mut gpui_kit::TestAppContext) 
                     open_error: None,
                     enable_player: true,
                     queue_path: None,
+                    settings_path: None,
+                    opened_vault: None,
                 },
                 window,
                 cx,
@@ -361,6 +365,8 @@ fn click_on_the_scrubber_seeks_from_painted_bounds(cx: &mut gpui_kit::TestAppCon
                     open_error: None,
                     enable_player: true,
                     queue_path: None,
+                    settings_path: None,
+                    opened_vault: None,
                 },
                 window,
                 cx,
@@ -450,6 +456,8 @@ fn queue_json_round_trips_and_drops_tracks_missing_from_the_library(
                     open_error: None,
                     enable_player: false,
                     queue_path: Some(queue_path.clone()),
+                    settings_path: None,
+                    opened_vault: None,
                 },
                 window,
                 cx,
@@ -492,6 +500,8 @@ fn queue_json_round_trips_and_drops_tracks_missing_from_the_library(
                     open_error: None,
                     enable_player: false,
                     queue_path: Some(queue_path),
+                    settings_path: None,
+                    opened_vault: None,
                 },
                 window,
                 cx,
@@ -534,6 +544,8 @@ fn missing_or_corrupt_queue_json_starts_empty(cx: &mut gpui_kit::TestAppContext)
                     open_error: None,
                     enable_player: false,
                     queue_path: Some(missing.clone()),
+                    settings_path: None,
+                    opened_vault: None,
                 },
                 window,
                 cx,
@@ -569,6 +581,8 @@ fn missing_or_corrupt_queue_json_starts_empty(cx: &mut gpui_kit::TestAppContext)
                     open_error: None,
                     enable_player: false,
                     queue_path: Some(corrupt),
+                    settings_path: None,
+                    opened_vault: None,
                 },
                 window,
                 cx,
@@ -607,6 +621,8 @@ fn empty_or_failed_library_leaves_queue_json_untouched(cx: &mut gpui_kit::TestAp
                     open_error: None,
                     enable_player: false,
                     queue_path: Some(empty_path.clone()),
+                    settings_path: None,
+                    opened_vault: None,
                 },
                 window,
                 cx,
@@ -639,6 +655,8 @@ fn empty_or_failed_library_leaves_queue_json_untouched(cx: &mut gpui_kit::TestAp
                     open_error: Some("open cache failed".into()),
                     enable_player: false,
                     queue_path: Some(failed_path.clone()),
+                    settings_path: None,
+                    opened_vault: None,
                 },
                 window,
                 cx,
@@ -660,5 +678,174 @@ fn empty_or_failed_library_leaves_queue_json_untouched(cx: &mut gpui_kit::TestAp
         std::fs::read(&failed_path).unwrap(),
         failed_original,
         "failed library open must not rewrite queue.json"
+    );
+}
+
+const SETTINGS_JSON: &str = r#"{
+  "vaultPath": "/music/muse",
+  "djLibraryPath": "/music/dj",
+  "keyNotation": "camelot",
+  "volume": 0.5,
+  "gpuixOnly": 1,
+  "nested": { "keep": true }
+}
+"#;
+
+#[gpui_kit::test]
+fn settings_json_round_trips_unknown_keys_and_skips_startup_write(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let settings_path = dir.path().join("settings.json");
+    std::fs::write(&settings_path, SETTINGS_JSON).unwrap();
+    let original = std::fs::read(&settings_path).unwrap();
+    let settings = load_app_settings(&settings_path).unwrap();
+    assert_eq!(
+        settings
+            .extra
+            .get("gpuixOnly")
+            .and_then(|value| value.as_i64()),
+        Some(1)
+    );
+
+    common::boot(cx);
+    let (handle, library) = common::open_window(cx, |window, cx| {
+        cx.new(|cx| {
+            LibraryApp::from_open(
+                LibraryOpen {
+                    cache: IndexCache::memory().unwrap(),
+                    settings,
+                    vault_label: "settings".into(),
+                    open_error: None,
+                    enable_player: false,
+                    queue_path: None,
+                    settings_path: Some(settings_path.clone()),
+                    opened_vault: None,
+                },
+                window,
+                cx,
+            )
+        })
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        std::fs::read(&settings_path).unwrap(),
+        original,
+        "opening muse-kit must not write settings.json"
+    );
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        library.update(cx, |this, cx| {
+            this.toggle_mute(window, cx);
+            this.flush_settings_persist(cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    let raw = std::fs::read_to_string(&settings_path).unwrap();
+    assert!(
+        raw.contains("\"gpuixOnly\": 1"),
+        "unknown keys must round-trip: {raw}"
+    );
+    assert!(
+        raw.contains("\"keep\": true"),
+        "nested unknown keys must round-trip: {raw}"
+    );
+    assert!(raw.contains("\"vaultPath\": \"/music/muse\""), "{raw}");
+    assert!(raw.contains("\"muted\": true"), "{raw}");
+    assert!(!std::path::PathBuf::from(format!("{}.tmp", settings_path.display())).exists());
+}
+
+#[gpui_kit::test]
+fn missing_settings_json_is_created_only_after_a_user_change(cx: &mut gpui_kit::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let settings_path = dir.path().join("settings.json");
+    common::boot(cx);
+    let (handle, library) = common::open_window(cx, |window, cx| {
+        cx.new(|cx| {
+            LibraryApp::from_open(
+                LibraryOpen {
+                    cache: IndexCache::memory().unwrap(),
+                    settings: AppSettings::default(),
+                    vault_label: "missing-settings".into(),
+                    open_error: None,
+                    enable_player: false,
+                    queue_path: None,
+                    settings_path: Some(settings_path.clone()),
+                    opened_vault: None,
+                },
+                window,
+                cx,
+            )
+        })
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(
+        !settings_path.exists(),
+        "a missing settings.json must stay missing until the user changes a setting"
+    );
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        library.update(cx, |this, cx| {
+            this.toggle_mute(window, cx);
+            this.flush_settings_persist(cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(
+        settings_path.exists(),
+        "the first user change should create settings.json"
+    );
+}
+
+#[gpui_kit::test]
+fn corrupt_settings_json_is_never_clobbered(cx: &mut gpui_kit::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let settings_path = dir.path().join("settings.json");
+    std::fs::write(&settings_path, "{nope").unwrap();
+    let original = std::fs::read(&settings_path).unwrap();
+
+    common::boot(cx);
+    let (handle, library) = common::open_window(cx, |window, cx| {
+        cx.new(|cx| {
+            LibraryApp::from_open(
+                LibraryOpen {
+                    cache: IndexCache::memory().unwrap(),
+                    settings: AppSettings::default(),
+                    vault_label: "corrupt-settings".into(),
+                    open_error: None,
+                    enable_player: false,
+                    queue_path: None,
+                    settings_path: None,
+                    opened_vault: None,
+                },
+                window,
+                cx,
+            )
+        })
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        library.update(cx, |this, cx| {
+            this.toggle_mute(window, cx);
+            this.flush_settings_persist(cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        std::fs::read(&settings_path).unwrap(),
+        original,
+        "a failed settings load must not clobber the corrupt file"
     );
 }

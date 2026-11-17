@@ -186,6 +186,8 @@ fn sidecar_cover_replaces_the_placeholder(cx: &mut gpui_kit::TestAppContext) {
                     open_error: None,
                     enable_player: false,
                     queue_path: None,
+                    settings_path: None,
+                    opened_vault: None,
                 },
                 window,
                 cx,
@@ -212,6 +214,23 @@ fn sidecar_cover_replaces_the_placeholder(cx: &mut gpui_kit::TestAppContext) {
         assert!(window.find("cell-0-cover-image").visible());
         assert!(window.try_find("cell-0-cover-placeholder").is_none());
         assert!(window.find("inspector-cover-image").visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn copy_path_toasts_like_gpuix(cx: &mut gpui_kit::TestAppContext) {
+    let (handle, library) = common::open_library(cx, common::fixture_tracks());
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        library.update(cx, |this, cx| {
+            this.select_index(0, window, cx);
+            this.copy_selected_path(window, cx);
+        });
+        window.render_frame(cx);
+        assert_eq!(library.read(cx).last_toast_title(), Some("Path copied"));
+        assert_eq!(window.find("status").label(), Some("Path copied"));
     })
     .unwrap();
 }

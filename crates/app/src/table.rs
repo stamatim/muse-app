@@ -2,12 +2,16 @@
 
 use std::sync::Arc;
 
+use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::table::{Column, ColumnSort, TableDelegate, TableState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
     div, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window,
 };
+
+use crate::library::LibraryApp;
+use crate::track_actions::actions_for_tracks;
 use muse_domain::{IndexCache, KeyNotation, Room, SortDir, TrackQuery, TrackSort};
 
 use crate::cover_el::cover_element;
@@ -24,6 +28,7 @@ pub struct TrackTableDelegate {
     sort_dir: SortDir,
     key_notation: KeyNotation,
     covers: CoverStore,
+    owner: Option<WeakEntity<LibraryApp>>,
 }
 
 impl TrackTableDelegate {
@@ -38,6 +43,7 @@ impl TrackTableDelegate {
             sort_dir: SortDir::Asc,
             key_notation,
             covers,
+            owner: None,
         };
         this.reload();
         this
@@ -97,6 +103,22 @@ impl TrackTableDelegate {
         {
             *existing = track;
         }
+    }
+
+    pub fn set_owner(&mut self, owner: WeakEntity<LibraryApp>) {
+        self.owner = Some(owner);
+    }
+
+    pub fn set_cache(
+        &mut self,
+        cache: Arc<IndexCache>,
+        key_notation: KeyNotation,
+        covers: CoverStore,
+    ) {
+        self.cache = cache;
+        self.key_notation = key_notation;
+        self.covers = covers;
+        self.reload();
     }
 }
 
@@ -247,6 +269,30 @@ impl TableDelegate for TrackTableDelegate {
             .get(row_ix)
             .map(|track| track.cell(col.key.as_ref(), self.key_notation))
             .unwrap_or_default()
+    }
+
+    fn context_menu(
+        &mut self,
+        row_ix: usize,
+        menu: PopupMenu,
+        window: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) -> PopupMenu {
+        if let Some(owner) = &self.owner {
+            let _ = owner.update(cx, |app, cx| {
+                app.select_index(row_ix, window, cx);
+            });
+        }
+        let Some(track) = self.tracks.get(row_ix) else {
+            return menu;
+        };
+        let actions = actions_for_tracks(std::slice::from_ref(&track.record));
+        let mut menu = menu;
+        for action in actions {
+            menu =
+                menu.menu_with_disabled(action.label(), action.id.boxed_action(), !action.enabled);
+        }
+        menu
     }
 }
 
