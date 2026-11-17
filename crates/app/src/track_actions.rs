@@ -173,7 +173,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn kit_missing_copy_names_gpuix() {
         assert!(kit_missing("Identify").contains("gpuix"));
     }

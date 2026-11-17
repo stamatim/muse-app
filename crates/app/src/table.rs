@@ -278,9 +278,13 @@ impl TableDelegate for TrackTableDelegate {
         window: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> PopupMenu {
-        if let Some(owner) = &self.owner {
-            let _ = owner.update(cx, |app, cx| {
-                app.select_index(row_ix, window, cx);
+        // Kit calls this while the table entity is being updated, and selecting
+        // updates the table again, which GPUI rejects. Select after this update.
+        if let Some(owner) = self.owner.clone() {
+            window.defer(cx, move |window, cx| {
+                let _ = owner.update(cx, |app, cx| {
+                    app.select_index(row_ix, window, cx);
+                });
             });
         }
         let Some(track) = self.tracks.get(row_ix) else {

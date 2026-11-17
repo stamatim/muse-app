@@ -234,3 +234,20 @@ fn copy_path_toasts_like_gpuix(cx: &mut gpui_kit::TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn right_click_selects_the_row_without_panicking(cx: &mut gpui_kit::TestAppContext) {
+    let (handle, library) = common::open_library(cx, common::fixture_tracks());
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.right_click("cell-2-title", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        assert_eq!(library.read(cx).selected_row(cx), Some(2));
+    });
+}
