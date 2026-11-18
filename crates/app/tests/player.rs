@@ -849,3 +849,81 @@ fn corrupt_settings_json_is_never_clobbered(cx: &mut gpui_kit::TestAppContext) {
         "a failed settings load must not clobber the corrupt file"
     );
 }
+
+fn open_with_settings(
+    cx: &mut gpui_kit::TestAppContext,
+    settings: AppSettings,
+    settings_path: std::path::PathBuf,
+    opened_vault: Option<std::path::PathBuf>,
+) -> (
+    gpui_kit::WindowHandle<gpui_kit::base::Root>,
+    gpui_kit::Entity<LibraryApp>,
+) {
+    common::boot(cx);
+    common::open_window(cx, |window, cx| {
+        cx.new(|cx| {
+            LibraryApp::from_open(
+                LibraryOpen {
+                    settings_path: Some(settings_path),
+                    opened_vault,
+                    ..LibraryOpen::new(IndexCache::memory().unwrap(), settings, "settings")
+                },
+                window,
+                cx,
+            )
+        })
+    })
+}
+
+#[gpui_kit::test]
+fn exit_writes_a_change_still_waiting_on_the_debounce(cx: &mut gpui_kit::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let settings_path = dir.path().join("settings.json");
+    let (handle, library) =
+        open_with_settings(cx, AppSettings::default(), settings_path.clone(), None);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        library.update(cx, |this, cx| {
+            // Debounced: nothing is written until the timer fires.
+            this.toggle_mute(window, cx);
+        });
+    })
+    .unwrap();
+    assert!(!settings_path.exists());
+
+    cx.update(|cx| library.update(cx, |this, _| this.write_pending_now()));
+    let raw = std::fs::read_to_string(&settings_path).unwrap();
+    assert!(raw.contains("\"muted\": true"), "{raw}");
+}
+
+#[gpui_kit::test]
+fn save_paths_keeps_the_vault_this_session_opened(cx: &mut gpui_kit::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let settings_path = dir.path().join("settings.json");
+    let settings = AppSettings {
+        vault_path: Some("/disk/vault".into()),
+        ..AppSettings::default()
+    };
+    let (handle, library) = open_with_settings(
+        cx,
+        settings,
+        settings_path.clone(),
+        Some("/cli/vault".into()),
+    );
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(library.read(cx).settings_vault_draft(cx), "/cli/vault");
+        window.click("room-settings", cx);
+        window.render_frame(cx);
+        window.click("settings-save-paths", cx);
+        window.render_frame(cx);
+        // Same vault as the session: save only, no reopen.
+        assert_eq!(window.find("status").label(), Some("Saved paths"));
+        assert_eq!(
+            library.read(cx).settings().vault_path.as_deref(),
+            Some("/cli/vault")
+        );
+    })
+    .unwrap();
+}

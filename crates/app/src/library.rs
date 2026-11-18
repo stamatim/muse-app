@@ -150,8 +150,12 @@ pub struct LibraryApp {
     queue: Queue,
     queue_path: Option<PathBuf>,
     queue_save_gen: u64,
+    /// A queue change is waiting on the debounce and not yet handed to a write.
+    queue_dirty: bool,
     settings_path: Option<PathBuf>,
     settings_save_gen: u64,
+    /// A settings change is waiting on the debounce and not yet handed to a write.
+    settings_dirty: bool,
     opened_vault: Option<PathBuf>,
     queue_open: bool,
     palette_open: bool,
@@ -173,6 +177,7 @@ pub struct LibraryApp {
     _settings_save: Option<Task<()>>,
     _browse: Option<Task<()>>,
     _rebuild: Option<Task<()>>,
+    _reopen: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
 
@@ -376,8 +381,10 @@ impl LibraryApp {
             queue,
             queue_path,
             queue_save_gen: 0,
+            queue_dirty: false,
             settings_path,
             settings_save_gen: 0,
+            settings_dirty: false,
             opened_vault,
             queue_open: false,
             palette_open: false,
@@ -404,9 +411,11 @@ impl LibraryApp {
             _settings_save: None,
             _browse: None,
             _rebuild: None,
+            _reopen: None,
             _subs: Vec::new(),
         };
         this.bind_events(window, cx);
+        this.bind_write_on_exit(cx);
         this.bind_table_owner(cx);
         this.fill_settings_drafts(window, cx);
         this.reload_schema();
@@ -730,6 +739,11 @@ impl LibraryApp {
         self.toggle_palette(window, cx);
     }
 
+    /// Text in the Settings → Vault field.
+    pub fn settings_vault_draft(&self, cx: &App) -> String {
+        self.settings_vault.read(cx).value().to_string()
+    }
+
     pub fn last_toast(&self) -> Option<&Toast> {
         self.last_toast.as_ref()
     }
@@ -1023,6 +1037,7 @@ impl LibraryApp {
             return;
         }
         self.settings_save_gen = self.settings_save_gen.wrapping_add(1);
+        self.settings_dirty = true;
         let gen = self.settings_save_gen;
         let wait = Self::queue_debounce_ms();
         self._settings_save = Some(cx.spawn(async move |this, cx| {
@@ -1036,6 +1051,7 @@ impl LibraryApp {
                     if this.settings_save_gen != gen {
                         return None;
                     }
+                    this.settings_dirty = false;
                     this.settings_path
                         .clone()
                         .map(|path| (path, this.settings.clone()))
@@ -1057,6 +1073,7 @@ impl LibraryApp {
             return;
         };
         self.settings_save_gen = self.settings_save_gen.wrapping_add(1);
+        self.settings_dirty = false;
         let settings = self.settings.clone();
         self._settings_save = Some(cx.spawn(async move |_, cx| {
             let _ = cx
@@ -1065,11 +1082,43 @@ impl LibraryApp {
         }));
     }
 
+    /// Write any settings or queue change still waiting on the debounce, on
+    /// this thread. Quit and window close use this so the last change survives.
+    pub fn write_pending_now(&mut self) {
+        if self.settings_dirty {
+            self.settings_dirty = false;
+            self.settings_save_gen = self.settings_save_gen.wrapping_add(1);
+            if let Some(path) = &self.settings_path {
+                if let Err(error) = save_app_settings(&self.settings, path) {
+                    eprintln!("muse-kit: saving settings on exit failed: {error}");
+                }
+            }
+        }
+        if self.queue_dirty {
+            self.queue_dirty = false;
+            self.queue_save_gen = self.queue_save_gen.wrapping_add(1);
+            if let Some(path) = &self.queue_path {
+                if let Err(error) = save_queue_file(&self.queue, path) {
+                    eprintln!("muse-kit: saving queue on exit failed: {error}");
+                }
+            }
+        }
+    }
+
+    fn bind_write_on_exit(&mut self, cx: &mut Context<Self>) {
+        self._subs.push(cx.on_app_quit(|this, _cx| {
+            this.write_pending_now();
+            async {}
+        }));
+        cx.on_release(|this, _cx| this.write_pending_now()).detach();
+    }
+
     fn persist_queue(&mut self, cx: &mut Context<Self>) {
         if self.queue_path.is_none() {
             return;
         }
         self.queue_save_gen = self.queue_save_gen.wrapping_add(1);
+        self.queue_dirty = true;
         let gen = self.queue_save_gen;
         let wait = Self::queue_debounce_ms();
         self._queue_save = Some(cx.spawn(async move |this, cx| {
@@ -1083,6 +1132,7 @@ impl LibraryApp {
                     if this.queue_save_gen != gen {
                         return None;
                     }
+                    this.queue_dirty = false;
                     this.queue_path
                         .clone()
                         .map(|path| (path, this.queue.clone()))
@@ -1104,6 +1154,7 @@ impl LibraryApp {
             return;
         };
         self.queue_save_gen = self.queue_save_gen.wrapping_add(1);
+        self.queue_dirty = false;
         let queue = self.queue.clone();
         self._queue_save = Some(cx.spawn(async move |_, cx| {
             let _ = cx
@@ -1471,42 +1522,60 @@ impl LibraryApp {
         cx.notify();
     }
 
+    /// Open the vault in `settings.json` off the UI thread. An empty cache means
+    /// a full scan, which must not freeze the window.
     pub(crate) fn reopen_vault(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match crate::open_library_from_settings(&self.settings) {
-            Ok(library) => {
-                self.opened_vault = Some(library.settings.vault_path.clone());
-                self.cache = Arc::new(library.cache);
-                self.open_error = None;
-                if let Some(path) = &self.opened_vault {
-                    self.vault_label = format!("{}  ·  settings", path.display()).into();
-                }
-                self.covers = CoverStore::new(cover_cache_dir(self.opened_vault.as_deref()));
-                self.peaks =
-                    PeakExtractor::with_cache_dir(peaks_cache_dir(self.opened_vault.as_deref()));
-                let cache = Arc::clone(&self.cache);
-                let covers = self.covers.clone();
-                let notation = self.key_notation;
-                self.table.update(cx, |table, cx| {
-                    table.delegate_mut().set_cache(cache, notation, covers);
-                    table.refresh(cx);
-                });
-                self.reload_schema();
-                self.refresh_tracks(window, cx);
-                self.status = SharedString::from(format!(
-                    "Vault · {}",
-                    self.opened_vault
-                        .as_ref()
-                        .map(|path| path.display().to_string())
-                        .unwrap_or_default()
-                ));
-            }
-            Err(error) => {
-                let message = error.to_string();
-                self.open_error = Some(message.clone().into());
-                self.toast_error(message, window, cx);
-            }
+        if self.busy {
+            return;
         }
+        self.busy = true;
+        self.status = "Opening vault…".into();
+        let settings = self.settings.clone();
+        self._reopen = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { crate::open_library_from_settings(&settings) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                match result {
+                    Ok(library) => this.finish_reopen(library, window, cx),
+                    Err(error) => {
+                        let message = error.to_string();
+                        this.open_error = Some(message.clone().into());
+                        this.toast_error(message, window, cx);
+                    }
+                }
+                cx.notify();
+            });
+        }));
         cx.notify();
+    }
+
+    fn finish_reopen(
+        &mut self,
+        library: muse_domain::Library,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let vault = library.settings.vault_path.clone();
+        self.cache = Arc::new(library.cache);
+        self.open_error = None;
+        self.vault_label = format!("{}  ·  settings", vault.display()).into();
+        self.covers = CoverStore::new(cover_cache_dir(Some(&vault)));
+        self.peaks = PeakExtractor::with_cache_dir(peaks_cache_dir(Some(&vault)));
+        self.opened_vault = Some(vault.clone());
+        // The old vault's selection and inspector track don't exist here.
+        self.selected_path = None;
+        let cache = Arc::clone(&self.cache);
+        let covers = self.covers.clone();
+        let notation = self.key_notation;
+        self.table.update(cx, |table, cx| {
+            table.delegate_mut().set_cache(cache, notation, covers);
+            table.refresh(cx);
+        });
+        self.reload_schema();
+        self.refresh_tracks(window, cx);
+        self.status = SharedString::from(format!("Vault · {}", vault.display()));
     }
 
     fn session_settings(&self) -> AppSettings {

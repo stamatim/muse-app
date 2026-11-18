@@ -39,12 +39,14 @@ impl LibraryApp {
     }
 
     pub(crate) fn fill_settings_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Show the vault this session actually opened (CLI/env may differ from
+        // settings.json), so Save paths never switches vaults behind your back.
         let vault = path_draft(
-            self.settings.vault_path.as_deref(),
             self.opened_vault
                 .as_ref()
                 .map(|path| path.to_string_lossy())
                 .as_deref(),
+            self.settings.vault_path.as_deref(),
         );
         let collection = self.settings.collection_path.clone().unwrap_or_default();
         let dj = self.settings.dj_library_path.clone().unwrap_or_default();
@@ -108,6 +110,11 @@ impl LibraryApp {
         let dj = nonempty(self.settings_dj.read(cx).value());
         let pattern = nonempty(self.settings_filename.read(cx).value())
             .or_else(|| Some(DEFAULT_FILENAME_PATTERN.into()));
+        let vault_changed = match (&vault, &self.opened_vault) {
+            (Some(next), Some(open)) => paths_differ(next, &open.to_string_lossy()),
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
         self.settings.vault_path = vault.clone();
         self.settings.collection_path = collection;
         self.settings.dj_library_path = dj.clone();
@@ -117,7 +124,7 @@ impl LibraryApp {
             .map(str::trim)
             .is_some_and(|value| !value.is_empty());
         self.persist_settings(cx);
-        if vault.is_some() {
+        if vault_changed {
             self.reopen_vault(window, cx);
         } else {
             self.status = "Saved paths".into();
@@ -536,6 +543,11 @@ fn path_draft(draft: Option<&str>, fallback: Option<&str>) -> String {
         .or(fallback)
         .unwrap_or("")
         .to_string()
+}
+
+/// True when the two paths differ once trailing slashes are ignored.
+fn paths_differ(a: &str, b: &str) -> bool {
+    a.trim_end_matches('/') != b.trim_end_matches('/')
 }
 
 fn nonempty(value: impl AsRef<str>) -> Option<String> {
