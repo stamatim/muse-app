@@ -31,7 +31,7 @@ use muse_player::{PeakExtractor, PeakView, Player, Snapshot};
 
 use crate::actions::*;
 use crate::covers::{cover_cache_dir, peaks_cache_dir, CoverStore, COVER_CONCURRENCY};
-use crate::host::{copy_text, reveal_path};
+use crate::host::reveal_path;
 use crate::library::settings::SettingsTab;
 use crate::palette::PaletteContext;
 use crate::playback::{clamp_speed, DEFAULT_SPEED};
@@ -1371,7 +1371,8 @@ impl LibraryApp {
                 .unwrap_or(false)
         };
         PaletteContext {
-            has_session: self.open_error.is_none(),
+            // No vault is not a session: rebuild/identify need one.
+            has_session: self.open_error.is_none() && self.opened_vault.is_some(),
             busy: self.busy,
             inspector_open: self.inspector_open,
             playing: self.player_snap.playing,
@@ -1439,6 +1440,10 @@ impl LibraryApp {
     }
 
     fn run_track_action(&mut self, id: TrackActionId, window: &mut Window, cx: &mut Context<Self>) {
+        // Menus and shortcuts reach here without the palette's enablement check.
+        if !self.track_action_enabled(id) {
+            return;
+        }
         match id {
             TrackActionId::Play => self.play_selected(window, cx),
             TrackActionId::PlayNext => {
@@ -1462,6 +1467,19 @@ impl LibraryApp {
         }
     }
 
+    fn track_action_enabled(&self, id: TrackActionId) -> bool {
+        let Some(track) = self
+            .selected_path
+            .as_ref()
+            .and_then(|path| self.cache.by_path(path).ok().flatten())
+        else {
+            return false;
+        };
+        actions_for_tracks(std::slice::from_ref(&track))
+            .iter()
+            .any(|action| action.id == id && action.enabled)
+    }
+
     pub fn reveal_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = self.selected_path.clone() else {
             return;
@@ -1482,7 +1500,6 @@ impl LibraryApp {
             return;
         };
         cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
-        let _ = copy_text(&path);
         self.toast_success("Path copied", window, cx);
     }
 

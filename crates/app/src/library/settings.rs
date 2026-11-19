@@ -155,7 +155,7 @@ impl LibraryApp {
             }
         };
         let Ok(resolved) = resolve_settings(&self.session_settings()) else {
-            self.toast_kit_missing("Custom metadata", window, cx);
+            self.toast_error("Open a vault first.", window, cx);
             return;
         };
         match add_schema_field(
@@ -189,7 +189,7 @@ impl LibraryApp {
         cx: &mut Context<Self>,
     ) {
         let Ok(resolved) = resolve_settings(&self.session_settings()) else {
-            self.toast_kit_missing("Custom metadata", window, cx);
+            self.toast_error("Open a vault first.", window, cx);
             return;
         };
         match remove_schema_field(&resolved, &key) {
@@ -519,7 +519,7 @@ impl LibraryApp {
             .border_color(cx.theme().border)
             .flex()
             .items_center()
-            .justify_end()
+            .justify_center()
             .when(!busy, |this| {
                 this.cursor_pointer()
                     .on_click(cx.listener(move |this, _, window, cx| {

@@ -1,7 +1,6 @@
-//! Reveal-in-Finder, copy path, and folder picking. Port of gpuix host-actions
+//! Reveal-in-Finder and folder picking. Port of gpuix host-actions
 //! and folder-picker.
 
-use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -15,13 +14,6 @@ pub fn normalize_picked_folder(path: Option<&str>) -> Option<String> {
         return None;
     }
     Some(path.trim_end_matches('/').to_string())
-}
-
-pub fn copy_text(text: &str) -> bool {
-    if cfg!(target_os = "macos") {
-        return pipe_to(&["pbcopy"], text);
-    }
-    pipe_to(&["wl-copy"], text) || pipe_to(&["xclip", "-selection", "clipboard"], text)
 }
 
 pub fn reveal_path(path: &str) -> bool {
@@ -98,28 +90,6 @@ fn run_stdout(args: &[&str]) -> Option<String> {
     }
     let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
     (!text.is_empty()).then_some(text)
-}
-
-fn pipe_to(args: &[&str], text: &str) -> bool {
-    let Some((cmd, rest)) = args.split_first() else {
-        return false;
-    };
-    let mut child = match Command::new(cmd)
-        .args(rest)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(_) => return false,
-    };
-    if let Some(stdin) = child.stdin.as_mut() {
-        if stdin.write_all(text.as_bytes()).is_err() {
-            return false;
-        }
-    }
-    child.wait().map(|status| status.success()).unwrap_or(false)
 }
 
 #[cfg(test)]

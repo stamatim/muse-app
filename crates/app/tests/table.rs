@@ -251,3 +251,33 @@ fn right_click_selects_the_row_without_panicking(cx: &mut gpui_kit::TestAppConte
         assert_eq!(library.read(cx).selected_row(cx), Some(2));
     });
 }
+
+#[gpui_kit::test]
+fn track_menu_actions_need_a_selected_track(cx: &mut gpui_kit::TestAppContext) {
+    let (handle, library) = common::open_library(cx, common::fixture_tracks());
+    let dispatch = |cx: &mut gpui_kit::TestAppContext| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.dispatch_action(Box::new(muse_kit::TrackIdentify), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+
+    cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    // Menu bar items dispatch without the palette's enablement check.
+    dispatch(cx);
+    cx.update(|cx| assert_eq!(library.read(cx).last_toast_title(), None));
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        library.update(cx, |this, cx| this.select_index(0, window, cx));
+    })
+    .unwrap();
+    dispatch(cx);
+    cx.update(|cx| {
+        assert!(library
+            .read(cx)
+            .last_toast_title()
+            .is_some_and(|title| title.starts_with("Identify isn’t in muse-kit yet")));
+    });
+}

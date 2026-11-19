@@ -1,7 +1,7 @@
 //! ⌘K command palette overlay.
 
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem};
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
     div, px, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
@@ -35,7 +35,6 @@ impl LibraryApp {
             return;
         }
         self.palette_open = false;
-        window.close_dialog(cx);
         self.focus_handle.focus(window, cx);
         cx.notify();
     }
