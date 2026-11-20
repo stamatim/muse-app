@@ -6,7 +6,7 @@
 //! is the token file, rewritten as `ThemeColor` fields.
 
 use gpui_kit::component::{Theme, ThemeColor, ThemeMode};
-use gpui_kit::{px, rgb, App, Hsla, Rgba};
+use gpui_kit::{px, rgb, Anchor, App, Hsla, Rgba};
 
 /// Muse dark hex from `theme.generated.ts` `dsHex.dark`.
 const BACKGROUND: u32 = 0x0b0d13;
@@ -47,6 +47,8 @@ pub fn apply_muse_theme(cx: &mut App) {
         theme.radius = px(crate::space::RADIUS_LG);
         theme.radius_lg = px(crate::space::SPACE_4); // 16px large-surface radius
         theme.colors = muse_dark_colors();
+        theme.notification.placement = Anchor::BottomRight;
+        theme.notification.max_items = 3;
     });
 }
 

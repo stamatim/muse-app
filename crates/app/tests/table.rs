@@ -186,6 +186,8 @@ fn sidecar_cover_replaces_the_placeholder(cx: &mut gpui_kit::TestAppContext) {
                     open_error: None,
                     enable_player: false,
                     queue_path: None,
+                    settings_path: None,
+                    opened_vault: None,
                 },
                 window,
                 cx,
@@ -214,4 +216,68 @@ fn sidecar_cover_replaces_the_placeholder(cx: &mut gpui_kit::TestAppContext) {
         assert!(window.find("inspector-cover-image").visible());
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn copy_path_toasts_like_gpuix(cx: &mut gpui_kit::TestAppContext) {
+    let (handle, library) = common::open_library(cx, common::fixture_tracks());
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        library.update(cx, |this, cx| {
+            this.select_index(0, window, cx);
+            this.copy_selected_path(window, cx);
+        });
+        window.render_frame(cx);
+        assert_eq!(library.read(cx).last_toast_title(), Some("Path copied"));
+        assert_eq!(window.find("status").label(), Some("Path copied"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn right_click_selects_the_row_without_panicking(cx: &mut gpui_kit::TestAppContext) {
+    let (handle, library) = common::open_library(cx, common::fixture_tracks());
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.right_click("cell-2-title", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        assert_eq!(library.read(cx).selected_row(cx), Some(2));
+    });
+}
+
+#[gpui_kit::test]
+fn track_menu_actions_need_a_selected_track(cx: &mut gpui_kit::TestAppContext) {
+    let (handle, library) = common::open_library(cx, common::fixture_tracks());
+    let dispatch = |cx: &mut gpui_kit::TestAppContext| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.dispatch_action(Box::new(muse_kit::TrackIdentify), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+
+    cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    // Menu bar items dispatch without the palette's enablement check.
+    dispatch(cx);
+    cx.update(|cx| assert_eq!(library.read(cx).last_toast_title(), None));
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        library.update(cx, |this, cx| this.select_index(0, window, cx));
+    })
+    .unwrap();
+    dispatch(cx);
+    cx.update(|cx| {
+        assert!(library
+            .read(cx)
+            .last_toast_title()
+            .is_some_and(|title| title.starts_with("Identify isn’t in muse-kit yet")));
+    });
 }

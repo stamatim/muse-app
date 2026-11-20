@@ -11,6 +11,7 @@ use muse_kit::{apply_muse_theme, LibraryApp, Room, Track};
 pub fn boot(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui_kit::init(cx);
+        muse_kit::init_app(cx);
         apply_muse_theme(cx);
     });
 }
