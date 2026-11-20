@@ -6,7 +6,9 @@ use gpui_kit::{
     px, size, App, AppContext as _, Bounds, Entity, Point, Render, TestAppContext, Window,
     WindowBounds, WindowHandle, WindowOptions,
 };
-use muse_kit::{apply_muse_theme, LibraryApp, Room, Track};
+use muse_kit::{
+    apply_muse_theme, open_library_from_settings, AppSettings, LibraryApp, LibraryOpen, Room, Track,
+};
 
 pub fn boot(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -151,6 +153,33 @@ pub fn room_tracks() -> Vec<Track> {
         )
         .with_room(Room::Cold),
     ]
+}
+
+pub fn open_vault(
+    cx: &mut TestAppContext,
+    settings: AppSettings,
+) -> (WindowHandle<Root>, Entity<LibraryApp>) {
+    let library = open_library_from_settings(&settings).expect("open vault");
+    let vault = settings.vault_path.as_deref().map(std::path::PathBuf::from);
+    boot(cx);
+    open_window(cx, |window, cx| {
+        cx.new(|cx| {
+            LibraryApp::from_open(
+                LibraryOpen {
+                    cache: library.cache,
+                    settings,
+                    vault_label: "vault".into(),
+                    open_error: None,
+                    enable_player: false,
+                    queue_path: None,
+                    settings_path: None,
+                    opened_vault: vault,
+                },
+                window,
+                cx,
+            )
+        })
+    })
 }
 
 pub fn sine_wav(path: &std::path::Path, freq: f64, seconds: f64) {

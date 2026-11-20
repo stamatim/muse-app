@@ -11,6 +11,7 @@ Stamati approved moving Muse off gpuix onto gpui-kit after the Step 1 spike (`mu
 | 3 | Library screen: rooms, search, DataTable, inspector BPM/key, player bar on `crates/player`. gpuix is unchanged. |
 | 4A | Album art (embedded tags + sidecars, cached off the UI thread), waveform scrubber, in-memory play queue. Settings / command palette / menus / toasts stay in 4B. |
 | 4B | Settings view + `settings.json` read/write (atomic, unknown keys, no startup write). Command palette, macOS app menus, row context menus, toasts. Parity checklist below. |
+| 5A | Write paths in muse-kit: identify, ingest, process, DJ relocate, Cold, trash (OS trash + undo), tag write-back. gpuix stays shipped; DMG switch is 5B. |
 
 ## Step 2 — what is in Rust
 
@@ -36,12 +37,9 @@ Leave these in `packages/domain` until the Kit UI needs them. Do not half-port.
 
 | Area | TS modules | Why it can wait |
 | --- | --- | --- |
-| Identify / near-miss | `identity.ts`, `identity-policy.ts`, `near-miss.ts`, `identifyPath` / `identifyInbox` | Needs the identity engine + file moves + review UI |
-| Ingest / download | `ingest.ts`, `ingestUrl` | yt-dlp, covers, sidecars |
-| Relocate / DJ / process / trash | `relocate.ts`, `trash.ts`, `markProcessed`, `setDjLibrary`, `deleteUnplayable` | File moves; Kit inspector shows these read-only |
-| Tag write-back | `saveMetadata` → `identity.writeTags` | Inspector tags are read-only; BPM/key stay SQLite-only |
-| Job abort | `job-control.ts` | Progress UI |
 | napi bridge | `identity-native.ts` and friends | Optional. Not wired: the core is covered by Rust tests, and a second binding would duplicate the TS suite without a Kit caller. Revisit when gpuix should call Rust for cache/settings. |
+
+Identify / ingest / relocate / trash / tag write-back / job abort now live in `crates/domain` (`library_actions`, `relocate`, `trash`, `ingest`, `near_miss`, `job`) and are wired in `muse-kit`. gpuix still calls the TypeScript copies so both apps can share a vault until 5B.
 
 ## Step 3 — library screen
 
@@ -52,7 +50,7 @@ Leave these in `packages/domain` until the Kit UI needs them. Do not half-port.
 | Rooms | Inbox / Collection / DJ / Cold filter via `IndexCache::for_view`. Collection includes DJ rows (`room IN ('collection','dj')`). Heading is `{room} · {count}`. DJ is hidden when `djLibraryPath` is unset. Starts on Inbox; gpuix does not persist last room either. |
 | Search | Filters the current room through `TrackQuery.search`. |
 | Table | gpui-kit `DataTable`: cover (embedded/sidecar art or letter placeholder), title, artist, album, BPM, key, time, format/quality. Default sort artist ASC. Sort keys go through domain SQL, including Camelot key. Resizable columns, row selection, Enter / double-click to play. Key column follows `keyNotation` from settings.json. |
-| Inspector | Right panel. Real cover (96px), tags, mark processed, DJ toggle, and Trash are read-only with a note. BPM and key save through `save_library_fields` into SQLite only (`bpm_user_edited` / `key_user_edited`); never written to files. Play next / Add to queue live here (no row menus this phase). |
+| Inspector | Right panel. Real cover (96px). Tags are editable and **Save tags** writes title/artist/… (and optional cover file) through `save_metadata` / `muse_identity::write_tags` — never BPM or key. BPM and key stay SQLite-only (`save_library_fields`). Play next / Add to queue sit under the title. Mark processed, DJ toggle, and Trash (confirm in-panel) run the same file moves as gpuix. |
 | Player bar | `crates/player` on a background thread. Play/pause (40px circle, idle until a track is loaded), shuffle / prev / next / repeat, waveform scrubber (40px hit target, painted-bounds seek), elapsed/remaining, volume, speed cycle `0.5…2` (same speed does not seek, #46). Queue panel above the bar. Linux tests use `MUSE_PLAYER_SILENT=1`. |
 | Theme | Stamati `dsHex.dark` mapped in `crates/app/src/theme.rs`. Dark, one accent, 40px hit targets on custom chrome. Sidebar spacing uses the 4px `space` / `GAP` scale in `crates/app/src/space.rs` (px, not rem helpers) so room rows stay inset with `radius.md`. |
 
@@ -88,7 +86,7 @@ Port of the gpuix cover cache, file-peak scrubber, and play-queue model into `mu
 
 ## Step 4B — settings, palette, menus, toasts
 
-Port of gpuix settings, command palette, track menus, and toasts into `muse-kit`. Identify / ingest / DJ relocate / trash / tag write-back still toast as missing.
+Port of gpuix settings, command palette, track menus, and toasts into `muse-kit`. Write paths landed in 5A.
 
 | Surface | Status |
 | --- | --- |
@@ -97,7 +95,7 @@ Port of gpuix settings, command palette, track menus, and toasts into `muse-kit`
 | Command palette | ⌘K / `secondary-k`. Same command ids, titles, groups, and enablement as `command-palette.ts`. Overlay in the window (`command-palette`) so tests can find it. Kit `Command` filters by substring; gpuix requires every whitespace token. |
 | App menus | Native `cx.set_menus` (Muse / View / Playback / Track / Library). gpuix had no macOS menu bar — this is new chrome that maps the same commands. |
 | Row context menus | Right-click a table row: Play, Play next, Add to queue, Reveal in Finder, Copy path, Identify, Mark processed, DJ on/off, Cold, Trash. Enablement matches `track-actions.ts`. |
-| Toasts | Kit `Notification`, bottom-right, max 3. Same copy as gpuix for reveal / copy / rebuild-failed / job-style errors. Success/info autohide (kit 5s vs gpuix 4s); errors stay. Deferred write paths toast `X isn’t in muse-kit yet. Use gpuix for this write path.` Rebuild success is status-bar only, matching gpuix `jobs.act`. |
+| Toasts | Kit `Notification`, bottom-right, max 3. Same copy as gpuix for reveal / copy / rebuild-failed / bulk move / identify / trash / ingest / undo. Success/info autohide (kit 5s vs gpuix 4s); errors and Undo stay. Rebuild / identify-inbox success is status-bar only, matching gpuix `jobs.act`. |
 
 ### Intentional differences (4B)
 
@@ -106,7 +104,29 @@ Port of gpuix settings, command palette, track menus, and toasts into `muse-kit`
 - Native macOS menus exist in kit; gpuix used palette + sidebar + row menus only.
 - Palette is an in-window overlay, not a kit `Dialog`, so `command-palette` is queryable in tests.
 - Copy path writes the GPUI clipboard and also tries `pbcopy` / `wl-copy`. Toast is success after the GPUI write.
-- Identify / ingest / process / DJ relocate / trash / tag write-back remain gpuix-only; kit shows the command and toasts.
+
+## Step 5A — write paths
+
+Port of gpuix identify / ingest / process / DJ / Cold / trash / tag write-back into `muse-domain` + `muse-kit`. File moves match `packages/domain`: never overwrite an existing destination, EXDEV copy-to-partial then rename, trash is Freedesktop/macOS Trash (never unlink), BPM/key stay SQLite-only.
+
+| Surface | Status |
+| --- | --- |
+| Identify inbox / selected | `identify_inbox` / `identify_path` off the UI thread. Inbox **Identify** button, palette `lib-identify` / `track-identify`, app menu, row menu. Near-miss pairs persist in `.muse/near-misses.yaml` and show **Same work / Keep both / Dismiss**. |
+| Ingest URL | Inbox field + **Download**. yt-dlp + optional ffmpeg, same cover notes as gpuix. Missing yt-dlp toasts the domain error. |
+| Mark processed | Moves a playable unprocessed inbox track into collection and switches the room. |
+| DJ on/off | Relocates to/from `djLibraryPath`. Undo restores the previous room. |
+| Cold | Relocates out of collection/DJ/inbox into cold storage. Undo restores. |
+| Trash | Confirm in the inspector. Moves to OS trash (same locations as gpuix). Undo restores. Never permanent delete. |
+| Tag write-back | Inspector **Save tags** writes title/artist/album/… and optional cover bytes. `AudioTags::for_write_back` zeros BPM/key so they are never written to files. |
+| Job cancel | Palette **Cancel** sets `JobToken` for identify / ingest / rebuild. Cancelled jobs toast `format_cancelled`. Playback is not blocked. |
+
+### Intentional differences (5A)
+
+- Kit does not show gpuix's unsaved-tags dirty dialog when changing rows; Save tags is explicit.
+- Play / Play next / Add to queue sit above the tag fields so 40px controls stay on screen; gpuix keeps them in the Playback card under tags.
+- Identify-inbox success is status-bar only (gpuix `jobs.act`); selected identify / process / DJ / cold / trash / ingest toast `summarizeBulk` / `formatIngestStatus`.
+- Progress is the status line, not a determinate bar.
+- Tag inputs use kit `Input::small()`; action buttons stay 40px.
 
 ## Parity checklist (gpuix → muse-kit)
 
@@ -122,10 +142,10 @@ Gate for phase 5 (switch DMG packaging, remove gpuix). **done** / **intentionall
 | Track table: cover, title, artist, album, BPM, key, time, format | done |
 | Sort (artist default ASC, Camelot key SQL) | done (kit applies DESC to every sort expression; gpuix SQL still last-expression only) |
 | Row selection, Enter / double-click play | done |
-| Inspector: tags, cover, BPM/key | done (BPM/key writable; tags read-only) |
-| Inspector: Play next / Add to queue | done |
-| Inspector: mark processed / DJ / Trash | missing (read-only note; commands toast) |
-| Tag write-back (title/artist/cover file tags) | missing |
+| Inspector: tags, cover, BPM/key | done (BPM/key SQLite-only; tags writable in 5A) |
+| Inspector: Play next / Add to queue | done (placed above tags so 40px hits stay visible) |
+| Inspector: mark processed / DJ / Trash | done (Trash confirms in-panel, same copy as gpuix) |
+| Tag write-back (title/artist/cover file tags) | done (BPM/key never written to files) |
 | Player bar: play/pause, prev/next, volume, mute, speed | done |
 | Waveform scrubber, file peaks cache | done |
 | Album art (sidecar, folder, embedded) | done (vault `.muse/cache/covers`, SHA-256; gpuix home cache SHA-1) |
@@ -138,36 +158,36 @@ Gate for phase 5 (switch DMG packaging, remove gpuix). **done** / **intentionall
 | Settings: custom metadata schema | done |
 | Settings: folder picker | done |
 | Persist volume / mute / speed / inspector-open | done |
-| Persist sidebar / inspector widths | missing (kit panes are fixed width) |
+| Persist sidebar / inspector widths | intentionally different (kit panes are fixed width) |
 | Command palette (same ids + ⌘K) | done (substring match vs token-every) |
 | Row context menus | done |
 | macOS application menu | intentionally different (new in kit; gpuix had none) |
 | Toasts: Revealed in Finder / Path copied / copy-reveal errors | done (kit autohide 5s vs 4s) |
-| Toasts: bulk move / identify / trash / ingest / undo | missing (those write paths are missing; commands toast kit-missing) |
-| Toasts: job failed / cancelled | done for rebuild fail; cancel is a no-op info toast |
-| Identify inbox / identify selected | missing |
-| Ingest / download URL | missing |
-| Relocate / DJ library copy / cold / trash / undo | missing |
-| Near-miss review | missing |
-| Job abort / progress UI | missing |
-| Spectrum visualizer | missing |
-| Hover time tooltip on scrubber | missing (elapsed/remaining still update) |
+| Toasts: bulk move / identify / trash / ingest / undo | done (`summarizeBulk`, Undo on relocate/trash; kit autohide 5s vs 4s) |
+| Toasts: job failed / cancelled | done (identify / ingest / rebuild honor `JobToken`) |
+| Identify inbox / identify selected | done |
+| Ingest / download URL | done |
+| Relocate / DJ library copy / cold / trash / undo | done |
+| Near-miss review | done |
+| Job abort / progress UI | done (cancel + status line; no determinate bar — intentionally different) |
+| Spectrum visualizer | intentionally different (deferred; not part of write-path parity) |
+| Hover time tooltip on scrubber | intentionally different (elapsed/remaining still update) |
 | Letter vs disc art placeholder | intentionally different (letter initial) |
 | Cover/peak cache location | intentionally different (vault vs `~/Library/Caches/Muse`) |
 | Title bar / window chrome | intentionally different (kit native window) |
-| Pane drag-resize | missing |
-| gpuix DMG packaging | missing (phase 5) |
+| Pane drag-resize | intentionally different (fixed pane widths) |
+| gpuix DMG packaging | missing (phase 5B) |
 
 ## Checklist for later steps
 
 - [x] Kit shell: rooms as real filters (`cache.for_view`), search, keyboard list nav
 - [x] Inspector: `save_library_fields` for BPM/key
-- [ ] Inspector: tag write-back for title/artist/…
+- [x] Inspector: tag write-back for title/artist/…
 - [x] Player: reuse `crates/player` (waveform / queue card in phase 4)
 - [x] Album art from tags/sidecars, waveform scrubber, play queue (phase 4A)
 - [x] Settings UI, command palette, context menus, toasts (phase 4B)
-- [ ] Identify / ingest / DJ move / trash
-- [ ] Packaging `muse-kit` next to (then instead of) the gpuix binary
+- [x] Identify / ingest / DJ move / trash
+- [ ] Packaging `muse-kit` next to (then instead of) the gpuix binary (phase 5B)
 - [ ] napi only if gpuix still ships and we want one implementation; otherwise delete the TS domain after Kit is the only UI
 - [ ] New ADR if Effect is no longer the domain owner (ADR-0002 still describes the gpuix app)
 
@@ -195,8 +215,9 @@ Confirm:
 8. Opening muse-kit on a v1 cache upgrades it to schema v2; gpuix still opens the vault.
 9. `queue.json` beside settings.json should round-trip with gpuix (quit with a queue in one app, open the other). A missing or corrupt sidecar starts empty; deleted files drop out of the restored queue.
 10. `settings.json` now round-trips with gpuix: change volume, mute, speed, inspector, or key notation in kit, reopen gpuix (and the reverse). Unknown keys stay. A CLI vault must not overwrite `vaultPath` until you click **Save paths**. A corrupt settings file without a `.bak` must stay untouched.
-11. ⌘K opens the command palette. Right-click a row for Play / Play next / Add to queue / Reveal in Finder / Copy path. Identify / DJ / Trash toast that those write paths are still gpuix.
+11. ⌘K opens the command palette. Right-click a row for Play / Play next / Add to queue / Reveal / Copy path / Identify / process / DJ / Cold / Trash. Those write paths now run in kit (toasts match gpuix). Use a **copy** of a few tracks, not the Syncthing vault, to try them.
 12. `cache.sqlite` may gain `schema_meta` + BPM/key columns if the vault was still v1 — that is the intended shared migration. `{vault}/.muse/cache/covers` and `peaks` may appear; that is kit thumbnail/waveform cache, not a gpuix file.
+13. On a copy of a few files: Identify inbox, Save tags (title/artist — BPM/key stay SQLite-only), Mark processed, DJ on/off, Cold, Trash + Undo. Confirm the source file is never overwritten or unlinked on failure. Cancel a long Identify from the palette.
 
 ## Rust pin
 

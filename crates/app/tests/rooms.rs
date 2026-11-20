@@ -237,3 +237,147 @@ fn command_palette_opens_and_closes(cx: &mut gpui_kit::TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn process_dj_cold_and_trash_move_files_and_toast(cx: &mut gpui_kit::TestAppContext) {
+    let vault = tempfile::tempdir().unwrap();
+    let dj = tempfile::tempdir().unwrap();
+    let trash_home = tempfile::tempdir().unwrap();
+    unsafe { std::env::set_var("XDG_DATA_HOME", trash_home.path()) };
+
+    std::fs::create_dir_all(vault.path().join("inbox")).unwrap();
+    let file = vault.path().join("inbox/dump.wav");
+    common::sine_wav(&file, 196.0, 0.4);
+    let mut settings = AppSettings::default();
+    settings.vault_path = Some(vault.path().to_string_lossy().into());
+    settings.dj_library_path = Some(dj.path().to_string_lossy().into());
+
+    let (handle, library) = common::open_vault(cx, settings);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("identify-inbox").visible());
+        library.update(cx, |this, cx| {
+            this.select_index(0, window, cx);
+            this.identify_inbox_now(window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        library.update(cx, |this, cx| {
+            this.select_index(0, window, cx);
+            this.set_inspector_tag("title", "Keeper", window, cx);
+            this.set_inspector_tag("artist", "Aye", window, cx);
+            this.save_selected_tags(window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        library.update(cx, |this, cx| {
+            this.select_index(0, window, cx);
+            this.run_write_action(muse_kit::TrackActionId::Process, window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        assert_eq!(library.read(cx).room(), Room::Collection);
+        assert!(library
+            .read(cx)
+            .last_toast_title()
+            .is_some_and(|title| title.contains("processed")));
+    });
+
+    let processed = vault.path().join("collection").join("Aye - Keeper.wav");
+    assert!(processed.exists(), "processed file should be in collection");
+    assert!(!file.exists(), "inbox original should have moved");
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        library.update(cx, |this, cx| {
+            this.select_index(0, window, cx);
+            this.run_write_action(muse_kit::TrackActionId::DjOn, window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(dj.path().join("Aye - Keeper.wav").exists());
+    cx.update(|cx| {
+        assert!(library
+            .read(cx)
+            .last_toast_title()
+            .is_some_and(|title| title.to_lowercase().contains("dj")));
+    });
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        library.update(cx, |this, cx| {
+            this.switch_room(Room::Dj, window, cx);
+            this.select_index(0, window, cx);
+            this.run_write_action(muse_kit::TrackActionId::DjOff, window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(processed.exists());
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        library.update(cx, |this, cx| {
+            this.switch_room(Room::Collection, window, cx);
+            this.select_index(0, window, cx);
+            this.run_write_action(muse_kit::TrackActionId::Cold, window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(vault
+        .path()
+        .join("cold storage")
+        .join("Aye - Keeper.wav")
+        .exists());
+    cx.update(|cx| {
+        assert!(library
+            .read(cx)
+            .last_toast_title()
+            .is_some_and(|title| title.contains("cold")));
+    });
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        library.update(cx, |this, cx| {
+            this.switch_room(Room::Cold, window, cx);
+            this.select_index(0, window, cx);
+            this.ask_trash_selected(window, cx);
+            this.confirm_trash(window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(!vault
+        .path()
+        .join("cold storage")
+        .join("Aye - Keeper.wav")
+        .exists());
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert!(library
+            .read(cx)
+            .last_toast_title()
+            .is_some_and(|title| title.to_lowercase().contains("trash")));
+        library.update(cx, |this, cx| this.undo_last(window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(
+        vault
+            .path()
+            .join("cold storage")
+            .join("Aye - Keeper.wav")
+            .exists(),
+        "undo should restore the file from Trash"
+    );
+}

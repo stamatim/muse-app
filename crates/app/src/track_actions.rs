@@ -124,8 +124,109 @@ pub fn actions_for_tracks(tracks: &[TrackRecord]) -> Vec<TrackAction> {
     ]
 }
 
-pub fn kit_missing(feature: &str) -> String {
-    format!("{feature} isn’t in muse-kit yet. Use gpuix for this write path.")
+pub fn recover_status(message: &str) -> String {
+    let text = message.trim();
+    if text.is_empty() {
+        return "Something failed. Try again.".into();
+    }
+    if regex_has_recovery(text) {
+        text.into()
+    } else {
+        format!("{text} Try again, or Rebuild if the list looks stale.")
+    }
+}
+
+fn regex_has_recovery(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("try again")
+        || lower.contains("check ")
+        || lower.contains("type ")
+        || lower.contains("choose ")
+        || lower.contains("open ")
+        || lower.contains("rebuild")
+        || lower.contains("identify")
+}
+
+pub fn ingest_url_looks_valid(url: &str) -> bool {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    (lower.starts_with("http://") || lower.starts_with("https://"))
+        && trimmed.split_whitespace().count() == 1
+        && trimmed.len() > 8
+}
+
+pub fn ingest_url_hint() -> &'static str {
+    "Paste a full http(s) URL. yt-dlp needs the whole link."
+}
+
+pub fn bulk_trash_title(count: usize, name: Option<&str>) -> String {
+    if count == 1 {
+        match name {
+            Some(name) if !name.is_empty() => format!("Move “{name}” to Trash?"),
+            _ => "Move this file to Trash?".into(),
+        }
+    } else {
+        format!("Move {count} files to Trash?")
+    }
+}
+
+pub fn bulk_trash_detail(count: usize) -> &'static str {
+    if count == 1 {
+        "It leaves the library and is not cold-stored. You can restore it from the Trash. Muse will not permanently delete it."
+    } else {
+        "They leave the library and are not cold-stored. You can restore them from the Trash. Muse will not permanently delete them."
+    }
+}
+
+/// `verb` is the past participle phrase ("Processed", "Moved to cold storage").
+pub fn summarize_bulk(verb: &str, ok: usize, fail: usize) -> String {
+    let done = if verb.is_empty() {
+        String::new()
+    } else {
+        let mut chars = verb.chars();
+        match chars.next() {
+            Some(first) => first.to_lowercase().collect::<String>() + chars.as_str(),
+            None => String::new(),
+        }
+    };
+    let tracks = |count: usize| {
+        if count == 1 {
+            "1 track".to_string()
+        } else {
+            format!("{count} tracks")
+        }
+    };
+    if ok == 0 && fail == 0 {
+        "Nothing to change".into()
+    } else if fail == 0 {
+        format!("{} {done}", tracks(ok))
+    } else if ok == 0 {
+        format!("{} failed. Try again.", tracks(fail))
+    } else {
+        format!("{} {done}, {fail} failed", tracks(ok))
+    }
+}
+
+pub fn bulk_failure_detail(title: Option<&str>, path: &str, cause: &str) -> String {
+    let name = title
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            std::path::Path::new(path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(path)
+                .to_string()
+        });
+    format!("{name}: {}", recover_status(cause))
+}
+
+pub fn file_stem_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(path)
+        .to_string()
 }
 
 #[cfg(test)]
@@ -173,8 +274,29 @@ mod tests {
     }
 
     #[test]
-    fn kit_missing_copy_names_gpuix() {
-        assert!(kit_missing("Identify").contains("gpuix"));
+    fn summarize_bulk_matches_gpuix() {
+        assert_eq!(summarize_bulk("Processed", 3, 0), "3 tracks processed");
+        assert_eq!(
+            summarize_bulk("Moved to cold storage", 1, 0),
+            "1 track moved to cold storage"
+        );
+        assert_eq!(
+            summarize_bulk("Processed", 2, 1),
+            "2 tracks processed, 1 failed"
+        );
+        assert_eq!(
+            summarize_bulk("Processed", 0, 2),
+            "2 tracks failed. Try again."
+        );
+        assert_eq!(summarize_bulk("Identified", 0, 0), "Nothing to change");
+    }
+
+    #[test]
+    fn ingest_url_needs_a_full_http_link() {
+        assert!(ingest_url_looks_valid("https://soundcloud.com/x"));
+        assert!(ingest_url_looks_valid("  http://example.com/a  "));
+        assert!(!ingest_url_looks_valid("soundcloud.com/x"));
+        assert!(!ingest_url_looks_valid(""));
     }
 
     #[test]

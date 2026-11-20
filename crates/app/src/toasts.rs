@@ -19,6 +19,7 @@ pub struct Toast {
     pub kind: ToastKind,
     pub title: String,
     pub detail: Option<String>,
+    pub undo: bool,
 }
 
 impl Toast {
@@ -27,6 +28,7 @@ impl Toast {
             kind: ToastKind::Success,
             title: title.into(),
             detail: None,
+            undo: false,
         }
     }
 
@@ -35,6 +37,7 @@ impl Toast {
             kind: ToastKind::Info,
             title: title.into(),
             detail: None,
+            undo: false,
         }
     }
 
@@ -43,11 +46,17 @@ impl Toast {
             kind: ToastKind::Error,
             title: title.into(),
             detail: None,
+            undo: false,
         }
     }
 
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
+        self
+    }
+
+    pub fn with_undo(mut self) -> Self {
+        self.undo = true;
         self
     }
 
@@ -59,12 +68,14 @@ impl Toast {
     }
 
     pub fn push(self, window: &mut Window, cx: &mut gpui_kit::App) {
+        let sticky = self.kind == ToastKind::Error || self.undo;
         let mut note = match self.kind {
             ToastKind::Success => Notification::success(&self.title),
             ToastKind::Info => Notification::info(&self.title),
-            ToastKind::Error => Notification::error(&self.title).autohide(false),
+            ToastKind::Error => Notification::error(&self.title),
         }
-        .placement(Anchor::BottomRight);
+        .placement(Anchor::BottomRight)
+        .autohide(!sticky);
         if let Some(detail) = &self.detail {
             note = note.title(&self.title).message(detail);
         }

@@ -28,6 +28,64 @@ pub fn reveal_path(path: &str) -> bool {
     run(&["xdg-open", &parent])
 }
 
+pub fn cover_mime(path: &str) -> &'static str {
+    match Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        _ => "image/jpeg",
+    }
+}
+
+#[allow(dead_code)]
+pub fn is_cover_file(path: &str) -> bool {
+    matches!(
+        Path::new(path)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.to_ascii_lowercase())
+            .as_deref(),
+        Some("jpg" | "jpeg" | "png" | "gif" | "webp")
+    )
+}
+
+pub fn pick_cover_file(prompt: &str) -> Option<String> {
+    if cfg!(target_os = "macos") {
+        let script = format!(
+            "try\n  POSIX path of (choose file with prompt {} of type {{\"public.jpeg\", \"public.png\", \"public.gif\", \"public.webp\", \"JPEG\", \"PNG\", \"GIF\"}} without invisibles)\non error\n  return \"\"\nend try",
+            json_string(prompt)
+        );
+        let output = Command::new("osascript")
+            .args(["-e", &script])
+            .output()
+            .ok()?;
+        return normalize_picked_folder(Some(String::from_utf8_lossy(&output.stdout).trim()));
+    }
+    let zenity_title = format!("--title={prompt}");
+    if let Some(path) = run_stdout(&[
+        "zenity",
+        "--file-selection",
+        zenity_title.as_str(),
+        "--file-filter=Images | *.jpg *.jpeg *.png *.gif *.webp",
+    ]) {
+        return normalize_picked_folder(Some(&path));
+    }
+    run_stdout(&[
+        "kdialog",
+        "--getopenfilename",
+        ".",
+        "*.jpg *.jpeg *.png *.gif *.webp",
+        "--title",
+        prompt,
+    ])
+    .and_then(|path| normalize_picked_folder(Some(&path)))
+}
+
 pub fn pick_folder(prompt: &str) -> Option<String> {
     if cfg!(target_os = "macos") {
         let script = format!(
@@ -104,5 +162,13 @@ mod tests {
         );
         assert_eq!(normalize_picked_folder(Some("  ")), None);
         assert_eq!(normalize_picked_folder(None), None);
+    }
+
+    #[test]
+    fn cover_mime_matches_gpuix() {
+        assert_eq!(cover_mime("/art.png"), "image/png");
+        assert_eq!(cover_mime("/art.jpg"), "image/jpeg");
+        assert!(is_cover_file("/art.webp"));
+        assert!(!is_cover_file("/track.wav"));
     }
 }

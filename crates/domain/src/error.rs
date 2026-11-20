@@ -17,6 +17,26 @@ pub enum DomainError {
     TrackNotFound { path: String },
     #[error("DJ library path is not configured")]
     DjLibraryPathMissing,
+    #[error("track is not processed: {path}")]
+    NotProcessed { path: String },
+    #[error("yt-dlp is not installed. Set MUSE_YT_DLP or put yt-dlp on PATH.")]
+    YtDlpMissing,
+    #[error("download failed for {url}: {cause}")]
+    IngestFailed { url: String, cause: String },
+    #[error("move failed {from} → {to}: {cause}")]
+    FileMoveFailed {
+        from: String,
+        to: String,
+        cause: String,
+    },
+    #[error("trash failed for {path}: {cause}")]
+    TrashFailed { path: String, cause: String },
+    #[error("{job} cancelled")]
+    JobCancelled { job: String },
+    #[error("identity failed for {path}: {cause}")]
+    IdentityFailed { path: String, cause: String },
+    #[error("destination already exists: {path}")]
+    DestinationExists { path: String },
     #[error("{op} failed for {path}: {cause}")]
     FileIo {
         op: &'static str,

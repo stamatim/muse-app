@@ -76,6 +76,13 @@ pub fn in_same_directory(from: &Path, to: &Path) -> bool {
     from.parent() == to.parent()
 }
 
+/// Pick a free name in `directory`. `current` may keep its own path.
+pub fn unique_destination(directory: &Path, filename: &str, current: &Path) -> PathBuf {
+    next_available_name(directory, filename, |candidate| {
+        candidate != current && candidate.exists()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,5 +111,21 @@ mod tests {
     #[test]
     fn strips_characters_that_break_finder() {
         assert_eq!(sanitize_filename("a/b:c*?.wav"), "a b c .wav");
+    }
+
+    #[test]
+    fn unique_destination_keeps_the_current_path_and_avoids_collisions() {
+        let dir = tempfile::tempdir().unwrap();
+        let current = dir.path().join("Dusk - Night Bus.wav");
+        std::fs::write(&current, b"a").unwrap();
+        assert_eq!(
+            unique_destination(dir.path(), "Dusk - Night Bus.wav", &current),
+            current
+        );
+        let other = dir.path().join("taken.wav");
+        std::fs::write(&other, b"b").unwrap();
+        let dest = unique_destination(dir.path(), "taken.wav", &current);
+        assert_eq!(dest, dir.path().join("taken (2).wav"));
+        assert!(!dest.exists());
     }
 }

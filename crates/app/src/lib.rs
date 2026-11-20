@@ -29,9 +29,11 @@ pub use cache::{
 };
 pub use library::{room_label, AppView, LibraryApp, LibraryOpen, RoomCounts};
 pub use muse_domain::{
-    load_app_settings, AppSettings, IndexCache, KeyNotation, PlayQueue, Room, SortDir, TrackSort,
+    load_app_settings, open_resolved, sync_index, AppSettings, IndexCache, KeyNotation, Library,
+    PlayQueue, Room, SortDir, SyncIndexOptions, TrackSort,
 };
 pub use theme::apply_muse_theme;
+pub use track_actions::TrackActionId;
 pub use tracks::{format_duration, format_quality, to_camelot, Track};
 pub use vault::{
     cache_path, default_settings_path, parse_cli_vault, resolve_vault, settings_vault_path_raw,

@@ -278,6 +278,6 @@ fn track_menu_actions_need_a_selected_track(cx: &mut gpui_kit::TestAppContext) {
         assert!(library
             .read(cx)
             .last_toast_title()
-            .is_some_and(|title| title.starts_with("Identify isn’t in muse-kit yet")));
+            .is_some_and(|title| title.contains("vault") || title.contains("Identifying")));
     });
 }

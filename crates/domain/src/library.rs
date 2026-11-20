@@ -67,6 +67,17 @@ pub fn open_vault(path: impl AsRef<Path>) -> Result<Library, DomainError> {
 pub trait ProbeEngine {
     fn probe(&self, path: &Path) -> ProbeResult;
     fn same_work(&self, left: &ProbeResult, right: &ProbeResult) -> bool;
+    fn compare(
+        &self,
+        left: &ProbeResult,
+        right: &ProbeResult,
+    ) -> crate::identity_policy::WorkComparison {
+        let similarity = muse_identity::similarity(&left.fingerprint, &right.fingerprint);
+        crate::identity_policy::WorkComparison {
+            same: self.same_work(left, right),
+            similarity,
+        }
+    }
 }
 
 pub struct NativeProbe;
@@ -117,6 +128,7 @@ pub struct SyncIndexOptions<'a> {
     pub roots: Option<Vec<PathBuf>>,
     pub on_progress: Option<&'a mut dyn FnMut(IndexProgress)>,
     pub probe: Option<&'a dyn ProbeEngine>,
+    pub abort: Option<&'a crate::job::JobToken>,
 }
 
 impl Default for SyncIndexOptions<'_> {
@@ -127,6 +139,7 @@ impl Default for SyncIndexOptions<'_> {
             roots: None,
             on_progress: None,
             probe: None,
+            abort: None,
         }
     }
 }
@@ -152,7 +165,7 @@ fn signatures_match(track: &TrackRecord, info: &FileInfo) -> bool {
     track.size == info.size && (track.mtime_ms - info.mtime_ms).abs() < 0.5
 }
 
-fn as_probe(track: &TrackRecord) -> ProbeResult {
+pub(crate) fn as_probe(track: &TrackRecord) -> ProbeResult {
     ProbeResult {
         playable: track.playable,
         unplayable_reason: track.unplayable_reason.clone(),
@@ -235,7 +248,7 @@ fn match_work(
     }
 }
 
-fn to_track(
+pub(crate) fn to_track(
     path: &Path,
     identity: &str,
     probe: &ProbeResult,
@@ -420,6 +433,7 @@ pub fn sync_index(
     let mut done = 0;
 
     for path in &files {
+        crate::job::check_abort(options.abort, "Rebuild")?;
         if let Some(on_progress) = options.on_progress.as_mut() {
             on_progress(IndexProgress {
                 done,
@@ -496,6 +510,7 @@ pub fn rebuild_index<'a>(
     cache: &IndexCache,
     on_progress: Option<&'a mut dyn FnMut(IndexProgress)>,
     probe: Option<&'a dyn ProbeEngine>,
+    abort: Option<&'a crate::job::JobToken>,
 ) -> Result<Vec<TrackRecord>, DomainError> {
     let preserved: HashMap<String, TrackRecord> = cache
         .all()?
@@ -511,6 +526,7 @@ pub fn rebuild_index<'a>(
             refresh_works: false,
             on_progress,
             probe,
+            abort,
             ..SyncIndexOptions::default()
         },
     )?;
@@ -921,7 +937,8 @@ mod tests {
         .unwrap();
 
         let probe = CountingProbe::new();
-        let rebuilt = rebuild_index(&library.settings, &library.cache, None, Some(&probe)).unwrap();
+        let rebuilt =
+            rebuild_index(&library.settings, &library.cache, None, Some(&probe), None).unwrap();
         assert_eq!(rebuilt.len(), 2);
         assert_eq!(probe.count(), 2);
     }
@@ -968,7 +985,7 @@ mod tests {
         assert_eq!(after_sync.musical_key.as_deref(), Some("5A"));
         assert!(after_sync.bpm_user_edited);
 
-        rebuild_index(&library.settings, &library.cache, None, None).unwrap();
+        rebuild_index(&library.settings, &library.cache, None, None, None).unwrap();
         let after_rebuild = library
             .cache
             .by_path(&path.to_string_lossy())
@@ -1038,13 +1055,311 @@ mod tests {
 
         std::fs::remove_dir_all(&library.settings.works_dir).unwrap();
         std::fs::write(&library.settings.works_dir, "not a directory").unwrap();
-        let failed = rebuild_index(&library.settings, &library.cache, None, None);
+        let failed = rebuild_index(&library.settings, &library.cache, None, None, None);
         assert!(
             failed.is_err(),
             "rebuild should fail when .muse/works is not a directory"
         );
         assert_eq!(library.cache.all().unwrap().len(), 1);
         assert_eq!(library.cache.all().unwrap()[0].path, before[0].path);
+    }
+
+    #[test]
+    fn identify_tag_process_dj_and_cold_move_files_and_update_the_cache() {
+        use crate::library_actions::{
+            identify_inbox, mark_processed, move_to_cold, save_metadata, set_dj_library,
+        };
+        use crate::types::{AudioTags, MetadataInput};
+
+        let dir = tempfile::tempdir().unwrap();
+        let dj = tempfile::tempdir().unwrap();
+        let library = open_resolved(&AppSettings {
+            vault_path: Some(dir.path().to_string_lossy().into()),
+            dj_library_path: Some(dj.path().to_string_lossy().into()),
+            ..AppSettings::default()
+        })
+        .unwrap();
+        sine_wav(&library.settings.inbox_path.join("dump.wav"), 220.0);
+        sync_index(
+            &library.settings,
+            &library.cache,
+            SyncIndexOptions::default(),
+        )
+        .unwrap();
+        identify_inbox(&library.settings, &library.cache, None, None, None).unwrap();
+        let inbox = library
+            .cache
+            .for_view(Room::Inbox, Default::default())
+            .unwrap();
+        assert_eq!(inbox.len(), 1);
+        let tagged = save_metadata(
+            &library.settings,
+            &library.cache,
+            &inbox[0].path,
+            &MetadataInput {
+                tags: AudioTags {
+                    title: Some("Night Bus".into()),
+                    artist: Some("Dusk".into()),
+                    ..AudioTags::default()
+                },
+                fields: Default::default(),
+                cover: None,
+            },
+        )
+        .unwrap();
+        assert!(tagged.ends_with("Dusk - Night Bus.wav"));
+        assert!(tagged.exists());
+        let processed =
+            mark_processed(&library.settings, &library.cache, tagged.to_str().unwrap()).unwrap();
+        assert!(processed.starts_with(&library.settings.collection_path));
+        assert!(!tagged.exists());
+        let work = crate::muse_system::read_work(
+            &library.settings,
+            &library
+                .cache
+                .by_path(&processed.to_string_lossy())
+                .unwrap()
+                .unwrap()
+                .identity,
+        )
+        .unwrap();
+        assert!(work.processed);
+
+        let dj_path = set_dj_library(
+            &library.settings,
+            &library.cache,
+            processed.to_str().unwrap(),
+            true,
+        )
+        .unwrap();
+        assert!(dj_path.starts_with(dj.path()));
+        assert!(!processed.exists());
+        let back = set_dj_library(
+            &library.settings,
+            &library.cache,
+            dj_path.to_str().unwrap(),
+            false,
+        )
+        .unwrap();
+        assert!(back.starts_with(&library.settings.collection_path));
+        assert!(!dj_path.exists());
+
+        let cold = move_to_cold(&library.settings, &library.cache, back.to_str().unwrap()).unwrap();
+        assert!(cold.starts_with(&library.settings.cold_storage_path));
+        assert!(!back.exists());
+        assert_eq!(
+            library
+                .cache
+                .by_path(&cold.to_string_lossy())
+                .unwrap()
+                .unwrap()
+                .room,
+            Room::Cold
+        );
+    }
+
+    #[test]
+    fn same_format_duplicate_goes_to_duplicates_and_failure_leaves_source() {
+        use crate::library_actions::{identify_path, IdentifyPathOptions};
+        use crate::relocate::relocate_file;
+        use crate::types::{AudioTags, MetadataInput};
+
+        let (_dir, library) = temp_library();
+        let original = library.settings.inbox_path.join("keeper.wav");
+        sine_wav(&original, 110.0);
+        identify_path(
+            &library.settings,
+            &library.cache,
+            &original,
+            IdentifyPathOptions::default(),
+        )
+        .unwrap();
+        crate::library_actions::save_metadata(
+            &library.settings,
+            &library.cache,
+            library
+                .cache
+                .for_view(Room::Inbox, Default::default())
+                .unwrap()[0]
+                .path
+                .as_str(),
+            &MetadataInput {
+                tags: AudioTags {
+                    title: Some("Keep".into()),
+                    artist: Some("A".into()),
+                    has_cover: true,
+                    ..AudioTags::default()
+                },
+                fields: Default::default(),
+                cover: None,
+            },
+        )
+        .unwrap();
+        crate::library_actions::mark_processed(
+            &library.settings,
+            &library.cache,
+            library
+                .cache
+                .for_view(Room::Inbox, Default::default())
+                .unwrap()[0]
+                .path
+                .as_str(),
+        )
+        .unwrap();
+
+        let same = library.settings.inbox_path.join("copy.wav");
+        sine_wav(&same, 110.0);
+        let rejected = crate::library_actions::identify_path(
+            &library.settings,
+            &library.cache,
+            &same,
+            IdentifyPathOptions::default(),
+        )
+        .unwrap();
+        match rejected {
+            crate::library_actions::IdentifyResult::RejectedSameFormat { stored_at, .. } => {
+                assert!(stored_at.starts_with(&library.settings.duplicates_path));
+                assert!(stored_at.exists());
+                assert!(!same.exists());
+            }
+            other => panic!("{other:?}"),
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("src.wav");
+        let to = dir.path().join("dst.wav");
+        std::fs::write(&from, "bytes").unwrap();
+        std::fs::write(&to, "keep").unwrap();
+        assert!(relocate_file(&from, &to).is_err());
+        assert_eq!(std::fs::read_to_string(&from).unwrap(), "bytes");
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "keep");
+    }
+
+    #[test]
+    fn trash_moves_to_os_trash_and_restore_puts_it_back() {
+        use crate::library_actions::{delete_unplayable, restore_from_trash};
+
+        let data_home = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("XDG_DATA_HOME");
+        std::env::set_var("XDG_DATA_HOME", data_home.path());
+        let vault = tempfile::tempdir().unwrap();
+        let library = open_resolved(&AppSettings {
+            vault_path: Some(vault.path().to_string_lossy().into()),
+            ..AppSettings::default()
+        })
+        .unwrap();
+        let file = library.settings.inbox_path.join("broken.wav");
+        std::fs::write(&file, "not audio").unwrap();
+        sync_index(
+            &library.settings,
+            &library.cache,
+            SyncIndexOptions::default(),
+        )
+        .unwrap();
+        let declined = delete_unplayable(
+            &library.settings,
+            &library.cache,
+            file.to_str().unwrap(),
+            false,
+        )
+        .unwrap();
+        assert!(!declined.trashed);
+        assert!(file.exists());
+        let trashed = delete_unplayable(
+            &library.settings,
+            &library.cache,
+            file.to_str().unwrap(),
+            true,
+        )
+        .unwrap();
+        assert!(trashed.trashed);
+        assert!(!file.exists());
+        let dest = PathBuf::from(trashed.trashed_path.as_ref().unwrap());
+        assert!(dest.exists());
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "not audio");
+        assert!(library
+            .cache
+            .by_path(file.to_str().unwrap())
+            .unwrap()
+            .is_none());
+
+        let restored = restore_from_trash(
+            &library.settings,
+            &library.cache,
+            file.to_str().unwrap(),
+            dest.to_str().unwrap(),
+        )
+        .unwrap();
+        assert!(restored.restored);
+        assert!(Path::new(&restored.path).exists());
+        assert_eq!(
+            std::fs::read_to_string(&restored.path).unwrap(),
+            "not audio"
+        );
+        match previous {
+            Some(value) => std::env::set_var("XDG_DATA_HOME", value),
+            None => std::env::remove_var("XDG_DATA_HOME"),
+        }
+    }
+
+    #[test]
+    fn tag_write_back_does_not_write_bpm_or_key() {
+        use crate::library_actions::{identify_path, save_metadata, IdentifyPathOptions};
+        use crate::library_fields::LibraryFieldDraft;
+        use crate::types::{AudioTags, MetadataInput};
+
+        let (_dir, library) = temp_library();
+        let path = library.settings.inbox_path.join("tagged.wav");
+        sine_wav(&path, 440.0);
+        identify_path(
+            &library.settings,
+            &library.cache,
+            &path,
+            IdentifyPathOptions::default(),
+        )
+        .unwrap();
+        let current = library
+            .cache
+            .for_view(Room::Inbox, Default::default())
+            .unwrap()[0]
+            .path
+            .clone();
+        save_library_fields(
+            &library.cache,
+            &current,
+            &LibraryFieldDraft {
+                bpm: Some(Some("128".into())),
+                key: Some(Some("8A".into())),
+            },
+        )
+        .unwrap();
+        let dest = save_metadata(
+            &library.settings,
+            &library.cache,
+            &current,
+            &MetadataInput {
+                tags: AudioTags {
+                    title: Some("Night Bus".into()),
+                    artist: Some("Dusk".into()),
+                    ..AudioTags::default()
+                },
+                fields: Default::default(),
+                cover: None,
+            },
+        )
+        .unwrap();
+        let tags = muse_identity::read_tags(dest.to_str().unwrap()).unwrap();
+        assert_eq!(tags.title.as_deref(), Some("Night Bus"));
+        assert_eq!(tags.artist.as_deref(), Some("Dusk"));
+        assert!(tags.bpm.is_none(), "bpm must not be written to the file");
+        assert!(tags.key.is_none(), "key must not be written to the file");
+        let record = library
+            .cache
+            .by_path(dest.to_str().unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.bpm, Some(128.0));
+        assert!(record.bpm_user_edited);
     }
 
     fn filetime_set(path: &Path, time: SystemTime) {

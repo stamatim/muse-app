@@ -178,6 +178,141 @@ pub struct ProbeResult {
     pub tags: AudioTags,
 }
 
+impl AudioTags {
+    /// Tags written back to the file. BPM and key stay SQLite-only.
+    pub fn for_write_back(&self) -> muse_identity::AudioTags {
+        muse_identity::AudioTags {
+            title: self.title.clone(),
+            artist: self.artist.clone(),
+            album_artist: self.album_artist.clone(),
+            album: self.album.clone(),
+            date: self.date.clone(),
+            track_number: self.track_number.clone(),
+            genres: self.genres.clone(),
+            remixer: self.remixer.clone(),
+            label: self.label.clone(),
+            bpm: None,
+            key: None,
+            has_cover: self.has_cover,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProbeSnapshot {
+    pub path: String,
+    pub playable: bool,
+    pub unplayable_reason: Option<String>,
+    pub pcm_sha256: Option<String>,
+    pub fingerprint: Vec<u32>,
+    pub identity_hint: String,
+    pub format: String,
+    pub codec: String,
+    pub sample_rate: u32,
+    pub channels: u32,
+    pub bits_per_sample: u32,
+    pub duration_secs: f64,
+    pub tags: AudioTags,
+}
+
+impl ProbeSnapshot {
+    pub fn from_probe(path: impl Into<String>, probe: &ProbeResult) -> Self {
+        Self {
+            path: path.into(),
+            playable: probe.playable,
+            unplayable_reason: probe.unplayable_reason.clone(),
+            pcm_sha256: probe.pcm_sha256.clone(),
+            fingerprint: probe.fingerprint.clone(),
+            identity_hint: probe.identity_hint.clone(),
+            format: probe.format.clone(),
+            codec: probe.codec.clone(),
+            sample_rate: probe.sample_rate,
+            channels: probe.channels,
+            bits_per_sample: probe.bits_per_sample,
+            duration_secs: probe.duration_secs,
+            tags: probe.tags.clone(),
+        }
+    }
+
+    pub fn from_track(track: &TrackRecord) -> Self {
+        Self {
+            path: track.path.clone(),
+            playable: track.playable,
+            unplayable_reason: track.unplayable_reason.clone(),
+            pcm_sha256: track.pcm_sha256.clone(),
+            fingerprint: track.fingerprint.clone(),
+            identity_hint: track.identity.clone(),
+            format: track.format.clone(),
+            codec: track.codec.clone(),
+            sample_rate: track.sample_rate,
+            channels: track.channels,
+            bits_per_sample: track.bits_per_sample,
+            duration_secs: track.duration_secs,
+            tags: AudioTags {
+                title: track.title.clone(),
+                artist: track.artist.clone(),
+                album_artist: track.album_artist.clone(),
+                album: track.album.clone(),
+                date: track.date.clone(),
+                track_number: track.track_number.clone(),
+                genres: track.genres.clone(),
+                remixer: track.remixer.clone(),
+                label: track.label.clone(),
+                bpm: track.bpm.map(|value| value.to_string()),
+                key: track.musical_key.clone(),
+                has_cover: track.has_cover,
+            },
+        }
+    }
+
+    pub fn as_probe(&self) -> ProbeResult {
+        ProbeResult {
+            playable: self.playable,
+            unplayable_reason: self.unplayable_reason.clone(),
+            pcm_sha256: self.pcm_sha256.clone(),
+            fingerprint: self.fingerprint.clone(),
+            identity_hint: self.identity_hint.clone(),
+            format: self.format.clone(),
+            codec: self.codec.clone(),
+            sample_rate: self.sample_rate,
+            channels: self.channels,
+            bits_per_sample: self.bits_per_sample,
+            duration_secs: self.duration_secs,
+            tags: self.tags.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MetadataInput {
+    pub tags: AudioTags,
+    pub fields: BTreeMap<String, String>,
+    pub cover: Option<CoverInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoverInput {
+    pub mime: String,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NearMissMatch {
+    pub path: String,
+    pub candidate: String,
+    pub similarity: f64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct IdentityReport {
+    pub identified: Vec<String>,
+    pub unplayable: Vec<String>,
+    pub rejected_same_format: Vec<String>,
+    pub demoted_to_cold: Vec<String>,
+    pub near_misses: Vec<NearMissMatch>,
+    pub notes: Vec<String>,
+}
+
 impl From<muse_identity::ProbeResult> for ProbeResult {
     fn from(probe: muse_identity::ProbeResult) -> Self {
         Self {

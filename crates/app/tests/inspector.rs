@@ -208,3 +208,85 @@ fn key_notation_toggle_persists_to_settings_json(cx: &mut gpui_kit::TestAppConte
         "key notation should persist: {raw}"
     );
 }
+
+#[gpui_kit::test]
+fn inspector_exposes_tag_save_process_and_trash(cx: &mut gpui_kit::TestAppContext) {
+    let (handle, library) = common::open_library(cx, common::room_tracks());
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        library.update(cx, |this, cx| this.select_index(0, window, cx));
+        window.render_frame(cx);
+        assert!(window.find("save-tags").visible());
+        assert!(window.find("inspector-tag-title").visible());
+        assert!(
+            window.try_find("inspector-process").is_some(),
+            "inbox tracks should offer Mark processed"
+        );
+        assert!(
+            window.try_find("inspector-trash").is_some(),
+            "inspector should offer Move to Trash"
+        );
+        library.update(cx, |this, cx| this.ask_trash_selected(window, cx));
+        window.render_frame(cx);
+        assert!(library.read(cx).trash_pending());
+        assert!(window.try_find("inspector-trash-confirm").is_some());
+        library.update(cx, |this, cx| this.cancel_trash(cx));
+        window.render_frame(cx);
+        assert!(!library.read(cx).trash_pending());
+        assert!(window.try_find("inspector-trash").is_some());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn save_tags_writes_title_and_artist_not_bpm(cx: &mut gpui_kit::TestAppContext) {
+    let vault = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(vault.path().join("inbox")).unwrap();
+    let file = vault.path().join("inbox/dump.wav");
+    common::sine_wav(&file, 220.0, 0.4);
+    let mut settings = AppSettings::default();
+    settings.vault_path = Some(vault.path().to_string_lossy().into());
+
+    let (handle, library) = common::open_vault(cx, settings);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        library.update(cx, |this, cx| {
+            this.select_index(0, window, cx);
+            this.set_inspector_tag("title", "Night Bus", window, cx);
+            this.set_inspector_tag("artist", "Dusk", window, cx);
+            this.save_selected_tags(window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(library.read(cx).last_toast_title(), Some("Tags saved"));
+        let titles = library.read(cx).titles(cx);
+        assert!(
+            titles.iter().any(|title| title == "Night Bus"),
+            "expected renamed title, got {titles:?}"
+        );
+    })
+    .unwrap();
+
+    let dest = vault.path().join("inbox").join("Dusk - Night Bus.wav");
+    assert!(
+        dest.exists(),
+        "tag save should rename using the filename pattern"
+    );
+    let tags = muse_identity::read_tags(&dest.to_string_lossy()).unwrap();
+    assert_eq!(tags.title.as_deref(), Some("Night Bus"));
+    assert_eq!(tags.artist.as_deref(), Some("Dusk"));
+    assert!(
+        tags.bpm.is_none(),
+        "BPM must not be written back to the file"
+    );
+    assert!(
+        tags.key.is_none(),
+        "key must not be written back to the file"
+    );
+}

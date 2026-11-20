@@ -5,27 +5,32 @@ mod palette_overlay;
 mod player_bar;
 mod queue_panel;
 mod settings;
+mod write_paths;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::CommandState;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::table::{DataTable, TableEvent, TableState};
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle, FontWeight,
+    div, px, Anchor, App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle, FontWeight,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, ParentElement as _,
     Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
     TestSupportExt as _, Window,
 };
 use muse_domain::{
     format_bpm, format_key, library_draft_from_track, rebuild_index, resolve_settings,
-    save_app_settings, save_library_fields, AppSettings, IndexCache, KeyNotation,
-    LibraryFieldDraft, NativeProbe, Room, SchemaField, SortDir, TrackRecord, TrackSort,
+    save_app_settings, save_library_fields, AppSettings, IndexCache, JobToken, KeyNotation,
+    LibraryFieldDraft, NativeProbe, NearMissDecision, NearMissRecord, Room, SchemaField, SortDir,
+    TrackRecord, TrackSort,
 };
 use muse_player::{PeakExtractor, PeakView, Player, Snapshot};
 
@@ -33,6 +38,7 @@ use crate::actions::*;
 use crate::covers::{cover_cache_dir, peaks_cache_dir, CoverStore, COVER_CONCURRENCY};
 use crate::host::reveal_path;
 use crate::library::settings::SettingsTab;
+use crate::library::write_paths::PendingUndo;
 use crate::palette::PaletteContext;
 use crate::playback::{clamp_speed, DEFAULT_SPEED};
 use crate::queue::{
@@ -46,8 +52,10 @@ use crate::scrubber::{
 };
 use crate::space::sidebar as sidebar_space;
 use crate::table::TrackTableDelegate;
-use crate::toasts::Toast;
-use crate::track_actions::{actions_for_tracks, kit_missing, TrackActionId};
+use crate::toasts::{Toast, ToastKind};
+use crate::track_actions::{
+    actions_for_tracks, ingest_url_hint, ingest_url_looks_valid, TrackActionId,
+};
 use crate::tracks::Track;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +127,22 @@ pub struct LibraryApp {
     search: Entity<InputState>,
     inspector_bpm: Entity<InputState>,
     inspector_key: Entity<InputState>,
+    inspector_title: Entity<InputState>,
+    inspector_artist: Entity<InputState>,
+    inspector_album_artist: Entity<InputState>,
+    inspector_album: Entity<InputState>,
+    inspector_date: Entity<InputState>,
+    inspector_track_number: Entity<InputState>,
+    inspector_genres: Entity<InputState>,
+    inspector_remixer: Entity<InputState>,
+    inspector_label: Entity<InputState>,
+    inspector_cover: Entity<InputState>,
+    inspector_schema: HashMap<String, Entity<InputState>>,
+    ingest_url: Entity<InputState>,
+    trash_ask: Option<Vec<String>>,
+    job_token: Option<JobToken>,
+    pending_undo: Option<PendingUndo>,
+    near_misses: Vec<NearMissRecord>,
     volume: Entity<SliderState>,
     settings_vault: Entity<InputState>,
     settings_collection: Entity<InputState>,
@@ -178,6 +202,7 @@ pub struct LibraryApp {
     _browse: Option<Task<()>>,
     _rebuild: Option<Task<()>>,
     _reopen: Option<Task<()>>,
+    _job: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
 
@@ -306,6 +331,19 @@ impl LibraryApp {
                 "8A"
             })
         });
+        let inspector_title = cx.new(|cx| InputState::new(window, cx));
+        let inspector_artist = cx.new(|cx| InputState::new(window, cx));
+        let inspector_album_artist = cx.new(|cx| InputState::new(window, cx));
+        let inspector_album = cx.new(|cx| InputState::new(window, cx));
+        let inspector_date = cx.new(|cx| InputState::new(window, cx));
+        let inspector_track_number = cx.new(|cx| InputState::new(window, cx));
+        let inspector_genres = cx.new(|cx| InputState::new(window, cx));
+        let inspector_remixer = cx.new(|cx| InputState::new(window, cx));
+        let inspector_label = cx.new(|cx| InputState::new(window, cx));
+        let inspector_cover =
+            cx.new(|cx| InputState::new(window, cx).placeholder("/path/to/art.jpg"));
+        let ingest_url =
+            cx.new(|cx| InputState::new(window, cx).placeholder("yt-dlp / SoundCloud URL"));
         let volume = cx.new(|_| {
             SliderState::new()
                 .min(0.0)
@@ -350,6 +388,22 @@ impl LibraryApp {
             search,
             inspector_bpm,
             inspector_key,
+            inspector_title,
+            inspector_artist,
+            inspector_album_artist,
+            inspector_album,
+            inspector_date,
+            inspector_track_number,
+            inspector_genres,
+            inspector_remixer,
+            inspector_label,
+            inspector_cover,
+            inspector_schema: HashMap::new(),
+            ingest_url,
+            trash_ask: None,
+            job_token: None,
+            pending_undo: None,
+            near_misses: Vec::new(),
             volume,
             settings_vault,
             settings_collection,
@@ -412,6 +466,7 @@ impl LibraryApp {
             _browse: None,
             _rebuild: None,
             _reopen: None,
+            _job: None,
             _subs: Vec::new(),
         };
         this.bind_events(window, cx);
@@ -419,6 +474,7 @@ impl LibraryApp {
         this.bind_table_owner(cx);
         this.fill_settings_drafts(window, cx);
         this.reload_schema();
+        this.reload_near_misses();
         this.ensure_covers(cx);
         this.refresh_status();
         this.focus_handle.focus(window, cx);
@@ -485,6 +541,14 @@ impl LibraryApp {
                     }
                 }
                 _ => {}
+            }),
+        );
+        let ingest = self.ingest_url.clone();
+        subs.push(
+            cx.subscribe_in(&ingest, window, |this, _, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.ingest_now(window, cx);
+                }
             }),
         );
         subs.push(cx.subscribe(&volume, |this, _, event: &SliderEvent, cx| {
@@ -632,6 +696,98 @@ impl LibraryApp {
         self.inspector_key.update(cx, |input, cx| {
             input.set_value(key, window, cx);
         });
+        let title = self.inspector_title.clone();
+        let artist = self.inspector_artist.clone();
+        let album_artist = self.inspector_album_artist.clone();
+        let album = self.inspector_album.clone();
+        let date = self.inspector_date.clone();
+        let track_number = self.inspector_track_number.clone();
+        let genres = self.inspector_genres.clone();
+        let remixer = self.inspector_remixer.clone();
+        let label = self.inspector_label.clone();
+        let fill = |input: Entity<InputState>,
+                    value: String,
+                    window: &mut Window,
+                    cx: &mut Context<Self>| {
+            input.update(cx, |input, cx| {
+                input.set_value(value, window, cx);
+            });
+        };
+        fill(
+            title,
+            record.and_then(|r| r.title.clone()).unwrap_or_default(),
+            window,
+            cx,
+        );
+        fill(
+            artist,
+            record.and_then(|r| r.artist.clone()).unwrap_or_default(),
+            window,
+            cx,
+        );
+        fill(
+            album_artist,
+            record
+                .and_then(|r| r.album_artist.clone())
+                .unwrap_or_default(),
+            window,
+            cx,
+        );
+        fill(
+            album,
+            record.and_then(|r| r.album.clone()).unwrap_or_default(),
+            window,
+            cx,
+        );
+        fill(
+            date,
+            record.and_then(|r| r.date.clone()).unwrap_or_default(),
+            window,
+            cx,
+        );
+        fill(
+            track_number,
+            record
+                .and_then(|r| r.track_number.clone())
+                .unwrap_or_default(),
+            window,
+            cx,
+        );
+        fill(
+            genres,
+            record.and_then(|r| r.genres.clone()).unwrap_or_default(),
+            window,
+            cx,
+        );
+        fill(
+            remixer,
+            record.and_then(|r| r.remixer.clone()).unwrap_or_default(),
+            window,
+            cx,
+        );
+        fill(
+            label,
+            record.and_then(|r| r.label.clone()).unwrap_or_default(),
+            window,
+            cx,
+        );
+        self.inspector_cover.update(cx, |input, cx| {
+            input.set_value("", window, cx);
+        });
+        let schema = self.schema.clone();
+        for field in schema {
+            let value = record
+                .and_then(|record| record.fields.get(&field.key).cloned())
+                .unwrap_or_default();
+            if !self.inspector_schema.contains_key(&field.key) {
+                let input = cx.new(|cx| InputState::new(window, cx));
+                self.inspector_schema.insert(field.key.clone(), input);
+            }
+            let input = self.inspector_schema[&field.key].clone();
+            input.update(cx, |input, cx| {
+                input.set_value(value, window, cx);
+            });
+        }
     }
 
     pub fn commit_library_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1392,7 +1548,31 @@ impl LibraryApp {
         if self.open_error.is_none() {
             self.status = toast.status_line().into();
         }
-        toast.clone().push(window, cx);
+        let sticky = toast.kind == ToastKind::Error || toast.undo;
+        let mut note = match toast.kind {
+            ToastKind::Success => Notification::success(&toast.title),
+            ToastKind::Info => Notification::info(&toast.title),
+            ToastKind::Error => Notification::error(&toast.title),
+        }
+        .placement(Anchor::BottomRight)
+        .autohide(!sticky);
+        if let Some(detail) = &toast.detail {
+            note = note.title(&toast.title).message(detail);
+        }
+        if toast.undo {
+            let entity = cx.weak_entity();
+            note = note.action(move |_, _, _cx| {
+                Button::new("toast-undo").primary().label("Undo").on_click({
+                    let entity = entity.clone();
+                    move |_, window, cx| {
+                        if let Some(entity) = entity.upgrade() {
+                            entity.update(cx, |this, cx| this.undo_last(window, cx));
+                        }
+                    }
+                })
+            });
+        }
+        window.push_notification(note, cx);
         self.last_toast = Some(toast);
     }
 
@@ -1403,15 +1583,6 @@ impl LibraryApp {
         cx: &mut Context<Self>,
     ) {
         self.toast(Toast::error(title), window, cx);
-    }
-
-    pub(crate) fn toast_kit_missing(
-        &mut self,
-        feature: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.toast(Toast::info(kit_missing(feature)), window, cx);
     }
 
     fn toast_success(
@@ -1458,12 +1629,12 @@ impl LibraryApp {
             }
             TrackActionId::Reveal => self.reveal_selected(window, cx),
             TrackActionId::CopyPath => self.copy_selected_path(window, cx),
-            TrackActionId::Identify => self.toast_kit_missing("Identify", window, cx),
-            TrackActionId::Process => self.toast_kit_missing("Mark processed", window, cx),
-            TrackActionId::DjOn => self.toast_kit_missing("Add to DJ library", window, cx),
-            TrackActionId::DjOff => self.toast_kit_missing("Remove from DJ library", window, cx),
-            TrackActionId::Cold => self.toast_kit_missing("Move to cold storage", window, cx),
-            TrackActionId::Trash => self.toast_kit_missing("Move to Trash", window, cx),
+            TrackActionId::Identify
+            | TrackActionId::Process
+            | TrackActionId::DjOn
+            | TrackActionId::DjOff
+            | TrackActionId::Cold
+            | TrackActionId::Trash => self.run_write_action(id, window, cx),
         }
     }
 
@@ -1511,20 +1682,36 @@ impl LibraryApp {
             self.toast_error("Open a vault before rebuilding.", window, cx);
             return;
         };
+        let token = JobToken::new();
         self.busy = true;
+        self.job_token = Some(token.clone());
         let cache = Arc::clone(&self.cache);
         self._rebuild = Some(cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    rebuild_index(&resolved, cache.as_ref(), None, Some(&NativeProbe))
+                    rebuild_index(
+                        &resolved,
+                        cache.as_ref(),
+                        None,
+                        Some(&NativeProbe),
+                        Some(&token),
+                    )
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
+                this.job_token = None;
                 match result {
                     Ok(_) => {
                         this.refresh_tracks(window, cx);
                         this.status = "Index rebuilt".into();
+                    }
+                    Err(muse_domain::DomainError::JobCancelled { job }) => {
+                        this.toast_info(
+                            muse_domain::format_cancelled(&job, None, None),
+                            window,
+                            cx,
+                        );
                     }
                     Err(error) => {
                         this.toast(
@@ -1635,12 +1822,10 @@ impl LibraryApp {
             this.rebuild_library(window, cx);
         }))
         .on_action(cx.listener(|this, _: &IdentifyInbox, window, cx| {
-            this.toast_kit_missing("Identify inbox", window, cx);
+            this.identify_inbox_now(window, cx);
         }))
         .on_action(cx.listener(|this, _: &CancelJob, window, cx| {
-            if this.busy {
-                this.toast_info("Nothing to cancel in muse-kit yet.", window, cx);
-            }
+            this.cancel_job(window, cx);
         }))
         .on_action(cx.listener(|this, _: &PlayToggle, window, cx| {
             this.toggle_play(window, cx);
@@ -1920,7 +2105,15 @@ impl LibraryApp {
             return self.render_settings(cx).into_any_element();
         }
         let heading = self.heading_label();
-        let caption = room_caption(self.room);
+        let ingest_text = self.ingest_url.read(cx).value().to_string();
+        let caption = if self.room == Room::Inbox
+            && !ingest_text.trim().is_empty()
+            && !ingest_url_looks_valid(&ingest_text)
+        {
+            ingest_url_hint()
+        } else {
+            room_caption(self.room)
+        };
         div()
             .flex()
             .flex_col()
@@ -1982,8 +2175,12 @@ impl LibraryApp {
                             .id("library-search")
                             .prefix(Icon::new(IconName::Search).small())
                             .cleanable(true),
-                    ),
+                    )
+                    .when(self.room == Room::Inbox, |this| {
+                        this.child(self.render_inbox_tools(cx))
+                    }),
             )
+            .children(self.render_near_miss(cx))
             .children(self.open_error.clone().map(|error| {
                 div()
                     .id("open-error")
@@ -2013,6 +2210,145 @@ impl LibraryApp {
                     ),
             )
             .into_any_element()
+    }
+
+    fn render_inbox_tools(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.busy;
+        let url = self.ingest_url.read(cx).value().to_string();
+        let can_download = !busy && ingest_url_looks_valid(&url);
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div().flex().gap_2().child(
+                    div()
+                        .id("identify-inbox")
+                        .test_support()
+                        .aria_label("Identify")
+                        .h(px(40.))
+                        .px_3()
+                        .rounded(px(10.))
+                        .bg(cx.theme().blue)
+                        .text_color(cx.theme().background)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(!busy, |this| {
+                            this.cursor_pointer()
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.identify_inbox_now(window, cx);
+                                }))
+                        })
+                        .child("Identify"),
+                ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_end()
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(Input::new(&self.ingest_url).id("ingest-url")),
+                    )
+                    .child(
+                        div()
+                            .id("ingest-download")
+                            .test_support()
+                            .aria_label("Download")
+                            .h(px(40.))
+                            .px_3()
+                            .rounded(px(10.))
+                            .bg(cx.theme().secondary)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(can_download, |this| {
+                                this.cursor_pointer().on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        cx.stop_propagation();
+                                        this.ingest_now(window, cx);
+                                    },
+                                ))
+                            })
+                            .child("Download"),
+                    ),
+            )
+    }
+
+    fn render_near_miss(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        if self.room != Room::Inbox {
+            return None;
+        }
+        let item = self.near_misses.first()?.clone();
+        let (left, right, pct) = crate::library::write_paths::near_miss_copy(&item);
+        let extra =
+            (self.near_misses.len() > 1).then(|| format!("{} to review", self.near_misses.len()));
+        let busy = self.busy;
+        Some(
+            div()
+                .id("near-miss-review")
+                .test_support()
+                .px_4()
+                .py_3()
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("Review possible match"),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!(
+                            "{left} and {right} sound {pct}% alike. {} Same work runs keeper rules. Keep both leaves two identities. Dismiss hides this pair.",
+                            item.reason
+                        )),
+                )
+                .children(extra.map(|label| {
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(label)
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(near_miss_button(
+                            "near-miss-same",
+                            "Same work",
+                            busy,
+                            cx,
+                            NearMissDecision::Same,
+                            item.clone(),
+                        ))
+                        .child(near_miss_button(
+                            "near-miss-keep",
+                            "Keep both",
+                            busy,
+                            cx,
+                            NearMissDecision::Distinct,
+                            item.clone(),
+                        ))
+                        .child(near_miss_button(
+                            "near-miss-dismiss",
+                            "Dismiss",
+                            busy,
+                            cx,
+                            NearMissDecision::Dismiss,
+                            item,
+                        )),
+                ),
+        )
     }
 
     fn render_inspector_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2055,6 +2391,35 @@ impl LibraryApp {
             .text_color(cx.theme().muted_foreground)
             .child(self.status.clone())
     }
+}
+
+fn near_miss_button(
+    id: &'static str,
+    label: &'static str,
+    busy: bool,
+    cx: &mut Context<LibraryApp>,
+    decision: NearMissDecision,
+    item: NearMissRecord,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .test_support()
+        .aria_label(label)
+        .h(px(40.))
+        .px_3()
+        .rounded(px(10.))
+        .bg(cx.theme().secondary)
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(!busy, |this| {
+            this.cursor_pointer()
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.decide_near_miss(item.clone(), decision, window, cx);
+                }))
+        })
+        .child(label)
 }
 
 fn counts_from(cache: &IndexCache) -> RoomCounts {
