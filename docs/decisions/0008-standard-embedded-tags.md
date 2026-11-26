@@ -1,10 +1,12 @@
 # ADR-0008: Standard embedded tags
 
-Status: **Accepted**
+Status: **Accepted** (amended 2026-11-25: added ISRC and Catalog Number, dropped Track Number)
 
 ## Decision
 
-Muse writes this fixed set of embedded tags into each audio file: Title, Artist, Album Artist, Album, Date, Track Number (optional), Genres (comma-separated), Cover (embedded art), Remixer, Label.
+Muse writes this fixed set of embedded tags into each audio file: Title, Artist, Album Artist, Album, Date, Genres (comma-separated), Cover (embedded art), Remixer, Label, ISRC, Catalog Number.
+
+Which of these are Required fields depends on Source (see `CONTEXT.md`).
 
 ## Context
 

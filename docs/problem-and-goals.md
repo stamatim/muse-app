@@ -1,6 +1,6 @@
 # Problem statement and goals
 
-Status: **Accepted**
+Status: **Accepted**, narrowed by [ADR-0016](./decisions/0016-v1-is-the-processing-pipeline.md): v1 is the processing pipeline only. Where this file and ADR-0016 to ADR-0020 disagree, the ADRs win.
 
 ## Problem
 
