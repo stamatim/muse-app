@@ -1,17 +1,12 @@
 # Muse docs
 
+> **v1 is the processing pipeline ([ADR-0016](./decisions/0016-v1-is-the-processing-pipeline.md)).** The v1 requirements are in the spec, [#54](https://github.com/stamatim/muse-app/issues/54). The `FR`/`NFR` tables below were written for the earlier app; where they conflict with #54 or ADR-0016 to ADR-0020, those win.
+
 Source-controlled requirements for Muse. When code and these docs disagree, fix one of them in the same PR.
 
 | Doc | What it holds |
 | --- | --- |
-| [gpui-kit-spike.md](./gpui-kit-spike.md) | Read-only gpui-kit library spike (`muse-kit`): what worked, gaps, go/no-go |
-| [gpui-kit-migration.md](./gpui-kit-migration.md) | Step 2+ checklist: Rust domain crate, what is ported, what is still TypeScript |
-| [ui-audit.md](./ui-audit.md) | Whole-app UI/UX audit: findings, skill conflicts, what this pass fixed, and macOS hand-checks |
-| [design-language.md](./design-language.md) | Stamati design-system tokens and components mapped onto Muse / gpuix |
-| [layout.md](./layout.md) | Shared layout primitives: Container, Stack, Spacer, and the 4px gap scale |
-| [motion.md](./motion.md) | Press emulation, overlay fades, gpuix transform limits, and what we refuse to animate |
-| [playback.md](./playback.md) | Playback speed steps, persistence, and why pitch follows the rate |
-| [eleven-ui-adoption.md](./eleven-ui-adoption.md) | ElevenLabs UI ports: what landed, what was skipped, gpuix mappings, macOS hand-checks |
+| [playback.md](./playback.md) | Player engine behaviour (set aside with the player, ADR-0016) |
 | [problem-and-goals.md](./problem-and-goals.md) | The problem, who Muse is for, release path, goals, and what is out of scope |
 | [requirements/functional.md](./requirements/functional.md) | `FR-xxx`: what Muse does, grouped by area and tagged by phase |
 | [requirements/non-functional.md](./requirements/non-functional.md) | `NFR-xxx`: performance, memory, reliability, portability, platforms, UI bar, packaging |
@@ -23,7 +18,7 @@ Open questions (`OQ-xxx`, `OQ-Nxxx`) sit at the bottom of each requirements file
 
 | ADR | Decision |
 | --- | --- |
-| [ADR-0001](./decisions/0001-desktop-app-on-gpuix-gpui.md) | Desktop app on gpuix / gpui |
+| [ADR-0001](./decisions/0001-desktop-app-on-gpuix-gpui.md) | Desktop app on gpuix / gpui (superseded by ADR-0017) |
 | [ADR-0002](./decisions/0002-effect-domain-react-ui-only.md) | Effect owns the library domain; React is UI only |
 | [ADR-0003](./decisions/0003-native-rust-audio.md) | Native Rust audio |
 | [ADR-0004](./decisions/0004-native-rust-waveform-identity.md) | Native Rust waveform identity, local only |
@@ -38,6 +33,11 @@ Open questions (`OQ-xxx`, `OQ-Nxxx`) sit at the bottom of each requirements file
 | [ADR-0013](./decisions/0013-platforms-macos-first-linux-no-windows.md) | macOS first, Linux target, no Windows |
 | [ADR-0014](./decisions/0014-private-dmg-packaging.md) | Private `.dmg` packaging (unsigned first, signed later) |
 | [ADR-0015](./decisions/0015-dj-library-folder-outside-vault.md) | DJ-library folder can sit outside the vault |
+| [ADR-0016](./decisions/0016-v1-is-the-processing-pipeline.md) | v1 is the processing pipeline only |
+| [ADR-0017](./decisions/0017-electrobun-shell-effect-everywhere.md) | Electrobun shell, Effect everywhere |
+| [ADR-0018](./decisions/0018-rust-only-behind-napi.md) | Rust only where TypeScript can't do the job |
+| [ADR-0019](./decisions/0019-quiet-craft-design-system.md) | The UI follows Quiet Craft |
+| [ADR-0020](./decisions/0020-synced-vault-single-writer.md) | Synced vault, single Writer |
 
 ## Phases
 

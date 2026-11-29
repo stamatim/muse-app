@@ -14,37 +14,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.2"
-      - run: |
-          sudo apt-get update && sudo apt-get install -y \
-            libasound2-dev pkg-config \
-            libfontconfig-dev libwayland-dev \
-            libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
-            libssl-dev libzstd-dev vulkan-validationlayers libvulkan1 clang
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run format:check
       - run: bun run native:build
       - run: cargo test --workspace
-      - run: bun test
+      - run: bun run test:js
       - run: bun run typecheck
-
-  macos-dmg:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.99.1
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: "1.4.2"
-      - run: bun install --frozen-lockfile
-      - run: bun run package:macos -- --fetch-yt-dlp
-      - run: test -n "$(ls dist/macos/*.dmg)"
-      # PRs still package; upload only on main so leftover artifacts don't
-      # fail the job when GitHub's storage quota is full.
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        with:
-          name: muse-macos-dmg
-          path: dist/macos/*.dmg
-          if-no-files-found: error
-          retention-days: 3

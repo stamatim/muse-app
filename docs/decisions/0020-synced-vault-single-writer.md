@@ -1,0 +1,17 @@
+# ADR-0020: Syncthing-synced vault with a single Writer
+
+Status: **Accepted**
+
+## Decision
+
+The whole vault syncs across the user's machines (MacBook Pro, Mac Mini, Linux laptop) with Syncthing; `cache.sqlite` is excluded via `.stignore` and rebuilt per machine. Only one machine at a time is the Writer, recorded by a lock file with a heartbeat in `.muse/`; other machines open read-only and can take over a stale lock. Every path Muse stores or compares, including rekordbox's, is relative to the vault root, because the vault sits at the same place under each home directory but usernames differ.
+
+## Context
+
+Two machines processing the same Inbox file would create duplicates or Syncthing conflict files. A server or shared database would contradict ADR-0005 (folders are the truth). rekordbox runs on both Macs with separate databases, so "in rekordbox" is a per-machine fact.
+
+## Consequences
+
+- Each Mac writes its own rekordbox status file into `.muse/`; the Writer treats a track as in rekordbox if any machine reports it.
+- Syncthing `*.sync-conflict-*` files are never ingested; they surface as Sync conflict cards.
+- v1 ships for macOS only (ADR-0013 stands); the Linux laptop holds a replica.

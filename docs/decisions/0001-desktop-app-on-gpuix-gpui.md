@@ -1,6 +1,6 @@
 # ADR-0001: Desktop app on gpuix / gpui
 
-Status: **Accepted**
+Status: **Superseded by ADR-0017**
 
 ## Decision
 
