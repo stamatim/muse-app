@@ -1,3 +1,4 @@
+import { Toast } from "@base-ui/react/toast"
 import { Toggle } from "@base-ui/react/toggle"
 import { ToggleGroup } from "@base-ui/react/toggle-group"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
@@ -7,7 +8,9 @@ import { type ReactNode, useState } from "react"
 import { type InboxState, type InboxTrack, type Source, SOURCES, type VaultInfo } from "@muse/contract"
 
 import { chooseVaultAtom, inboxAtom, openVaultAtom } from "./client.ts"
-import { Badge, Button } from "./ui.tsx"
+import { Triage } from "./triage.tsx"
+import { Toasts } from "./toasts.tsx"
+import { Button } from "./ui.tsx"
 
 export const App = () => {
   const inbox = useAtomValue(inboxAtom)
@@ -73,32 +76,18 @@ const Welcome = ({ unavailable }: { unavailable: InboxState["unavailable"] }) =>
 
 const Inbox = ({ vault, tracks }: { vault: VaultInfo; tracks: readonly InboxTrack[] }) => {
   const [filter, setFilter] = useState<Source | "All">("All")
-  const shown = filter === "All" ? tracks : tracks.filter((track) => track.source === filter)
-  const reading = tracks.filter((track) => track.state === "reading").length
   return (
-    <div className="flex h-full">
-      <Sidebar vault={vault} tracks={tracks} filter={filter} onFilter={setFilter} />
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header className="electrobun-webkit-app-region-drag px-8 pt-6 pb-4">
-          <h1 className="text-heading-lg">{filter === "All" ? "Inbox" : filter}</h1>
-          <p role="status" className="text-fg-secondary tabular-nums">
-            {shown.length === 1 ? "1 track" : `${shown.length} tracks`}
-            {reading > 0 && ` · reading ${reading}`}
-          </p>
-        </header>
-        {shown.length === 0 ? (
-          <Empty source={filter === "All" ? null : filter} />
-        ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto px-8 pt-px pb-8">
-            <ul className="overflow-hidden rounded-2xl bg-card shadow-sm">
-              {shown.map((track) => (
-                <Row key={track.path} track={track} />
-              ))}
-            </ul>
-          </div>
-        )}
-      </main>
-    </div>
+    <Toast.Provider timeout={8000} limit={3}>
+      <div className="flex h-full">
+        <Sidebar vault={vault} tracks={tracks} filter={filter} onFilter={setFilter} />
+        <Triage
+          key={filter}
+          source={filter === "All" ? null : filter}
+          tracks={filter === "All" ? tracks : tracks.filter((track) => track.source === filter)}
+        />
+      </div>
+      <Toasts />
+    </Toast.Provider>
   )
 }
 
@@ -179,42 +168,3 @@ const SourceToggle = ({
     <span className="font-mono text-caption text-fg-secondary tabular-nums">{count}</span>
   </Toggle>
 )
-
-const Empty = ({ source }: { source: Source | null }) => (
-  <div className="grid flex-1 place-items-center px-8 pb-24 text-center">
-    <div className="flex max-w-sm flex-col gap-1">
-      <p className="text-heading-sm">{source ? `Nothing from ${source}` : "The Inbox is empty"}</p>
-      <p className="text-fg-secondary">
-        Files you add to <span className="font-mono text-body-sm">Inbox/{source ?? "Downtify"}</span> appear here on
-        their own.
-      </p>
-    </div>
-  </div>
-)
-
-const duration = (secs: number): string => {
-  const whole = Math.round(secs)
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`
-}
-
-const Row = ({ track }: { track: InboxTrack }) => {
-  const name = track.title ? [track.artist, track.title].filter(Boolean).join(" - ") : track.fileName
-  return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto_48px_56px] items-center gap-4 border-b border-border-subtle px-4 py-2 [contain-intrinsic-size:auto_57px] [content-visibility:auto] last:border-b-0">
-      <div className="min-w-0">
-        <div className="truncate text-heading-sm select-text">{name}</div>
-        <div className="truncate font-mono text-caption leading-[18px] text-fg-tertiary select-text">
-          {track.path.replace(/^Inbox\//, "")}
-        </div>
-      </div>
-      <div className="flex gap-2">
-        {track.state === "unplayable" && <Badge tone="danger">Unplayable</Badge>}
-        <Badge>{track.source}</Badge>
-      </div>
-      <span className="font-mono text-caption text-fg-secondary uppercase">{track.format}</span>
-      <span className="text-right font-mono text-caption text-fg-secondary tabular-nums">
-        {track.state === "reading" ? "Reading" : track.durationSecs === null ? "" : duration(track.durationSecs)}
-      </span>
-    </li>
-  )
-}

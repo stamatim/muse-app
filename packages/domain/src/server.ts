@@ -1,10 +1,11 @@
 import { Effect, Exit, Layer, Scope, Semaphore, Stream, SubscriptionRef } from "effect"
-import { type InboxState, MuseRpcs } from "@muse/contract"
+import { type InboxState, MuseRpcs, NotReady } from "@muse/contract"
 
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
 import { openInbox } from "./inbox.ts"
 import { MachineState, Shell, VaultWatcher } from "./ports.ts"
+import { openProcessing } from "./processing.ts"
 import { prepareVault, vaultAt, vaultInfo } from "./vault.ts"
 
 /** Remembers the last vault in a small JSON file outside any vault. */
@@ -23,7 +24,7 @@ export const machineStateLayer = (file: string) =>
         ),
         rememberVault: (path: string) =>
           fs
-            .writeTextAtomic(file, `${JSON.stringify({ lastVault: path }, null, 2)}\n`)
+            .writeAtomic(file, `${JSON.stringify({ lastVault: path }, null, 2)}\n`)
             .pipe(Effect.catch((error) => Effect.logWarning("Could not remember the vault", error))),
       }
     }),
@@ -40,7 +41,16 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     const appScope = yield* Effect.scope
     const state = yield* SubscriptionRef.make(NO_VAULT)
     const oneAtATime = yield* Semaphore.make(1)
-    let open: { readonly root: string; readonly scope: Scope.Closeable } | null = null
+    let open: {
+      readonly root: string
+      readonly scope: Scope.Closeable
+      readonly processing: Effect.Success<ReturnType<typeof openProcessing>>
+    } | null = null
+
+    const processing = (path: string) =>
+      Effect.suspend(() =>
+        open ? Effect.succeed(open.processing) : Effect.fail(new NotReady({ path, reason: "No vault is open." })),
+      )
 
     const openVault = (path: string) =>
       oneAtATime.withPermits(1)(
@@ -56,7 +66,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
             Scope.provide(scope),
             Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
           )
-          open = { root: vault.root, scope }
+          open = { root: vault.root, scope, processing: yield* openProcessing(vault, inbox) }
           if (previous) yield* Scope.close(previous.scope, Exit.void)
           yield* SubscriptionRef.set(state, { vault: info, unavailable: null, tracks: [] })
           yield* inbox.changes.pipe(
@@ -78,6 +88,11 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     }
 
     return {
+      Approve: ({ path }) => Effect.flatMap(processing(path), (open) => open.approve(path)),
+      Unprocess: ({ path }) => Effect.flatMap(processing(path), (open) => open.unprocess(path)),
+      SetCover: ({ path, image }) => Effect.flatMap(processing(path), (open) => open.setCover(path, image)),
+      GetCover: ({ path, size }) =>
+        Effect.suspend(() => (open ? open.processing.getCover(path, size) : Effect.succeed(null))),
       ChooseVaultFolder: () => shell.chooseFolder,
       OpenVault: ({ path }) => openVault(path),
       // A slow reader only ever needs the newest state.

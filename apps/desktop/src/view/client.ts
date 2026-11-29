@@ -1,5 +1,5 @@
 import { Effect, Stream } from "effect"
-import { AtomRpc } from "effect/reactivity"
+import { Atom, AtomRpc } from "effect/reactivity"
 import { MuseRpcs } from "@muse/contract"
 import { clientProtocol } from "@muse/contract/channel"
 
@@ -25,3 +25,29 @@ export const chooseVaultAtom = MuseClient.runtime.fn(
     if (path) yield* client("OpenVault", { path })
   }),
 )
+
+export const approveAtom = MuseClient.mutation("Approve")
+export const unprocessAtom = MuseClient.mutation("Unprocess")
+export const setCoverAtom = MuseClient.mutation("SetCover")
+
+type CoverKey = { readonly path: string; readonly revision: string; readonly size: "small" | "full" }
+
+const coverFamily = Atom.family((key: string) => {
+  const { path, size } = JSON.parse(key) as CoverKey
+  return MuseClient.runtime
+    .atom(
+      Effect.gen(function* () {
+        const client = yield* MuseClient
+        const cover = yield* client("GetCover", { path, size })
+        if (!cover) return null
+        return yield* Effect.acquireRelease(
+          Effect.sync(() => URL.createObjectURL(new Blob([cover.bytes as BlobPart], { type: cover.mime }))),
+          (url) => Effect.sync(() => URL.revokeObjectURL(url)),
+        )
+      }),
+    )
+    .pipe(Atom.setIdleTTL("1 minute"))
+})
+
+/** A URL for a track's cover. The revision is part of the key, so a new cover is a new atom. */
+export const coverAtom = ({ path, revision, size }: CoverKey) => coverFamily(JSON.stringify({ path, revision, size }))

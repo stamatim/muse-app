@@ -1,6 +1,17 @@
 import { Context, Effect, Layer } from "effect"
 import { randomUUID } from "node:crypto"
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises"
+import {
+  constants,
+  copyFile,
+  mkdir,
+  open as openFile,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises"
 import { dirname, join } from "node:path"
 
 import { isAudioFile } from "./audio.ts"
@@ -30,10 +41,12 @@ export class MuseFs extends Context.Service<
     stat(path: string): Effect.Effect<FileInfo, FileIoFailed>
     readText(path: string): Effect.Effect<string, FileIoFailed>
     writeText(path: string, text: string): Effect.Effect<void, FileIoFailed>
-    /** Readers, and Syncthing, see the old text or the new text, never half of it. */
-    writeTextAtomic(path: string, text: string): Effect.Effect<void, FileIoFailed>
+    /** Readers, Syncthing and a crash see the old contents or the new, never half of them. */
+    writeAtomic(path: string, contents: string | Uint8Array): Effect.Effect<void, FileIoFailed>
     readBytes(path: string): Effect.Effect<Uint8Array, FileIoFailed>
     writeBytes(path: string, bytes: Uint8Array): Effect.Effect<void, FileIoFailed>
+    /** Refuses to overwrite. Instant on APFS. */
+    copyFile(from: string, to: string): Effect.Effect<void, FileIoFailed>
     move(from: string, to: string): Effect.Effect<void, FileMoveFailed>
     remove(path: string): Effect.Effect<void, FileIoFailed>
     trash(path: string): Effect.Effect<string, TrashFailed>
@@ -92,13 +105,19 @@ export const makeNodeFs = (options: NodeFsOptions = {}): MuseFs["Service"] => ({
       },
       catch: (cause) => ioFail("write", path, cause),
     }),
-  writeTextAtomic: (path: string, text: string) =>
+  writeAtomic: (path: string, contents: string | Uint8Array) =>
     Effect.tryPromise({
       try: async () => {
         await mkdir(dirname(path), { recursive: true })
         const partial = join(dirname(path), `.${randomUUID()}.muse-partial`)
         try {
-          await writeFile(partial, text, "utf8")
+          const file = await openFile(partial, "wx")
+          try {
+            await file.writeFile(contents)
+            await file.sync()
+          } finally {
+            await file.close()
+          }
           await rename(partial, path)
         } catch (cause) {
           await rm(partial, { force: true })
@@ -119,6 +138,11 @@ export const makeNodeFs = (options: NodeFsOptions = {}): MuseFs["Service"] => ({
         await writeFile(path, bytes)
       },
       catch: (cause) => ioFail("write", path, cause),
+    }),
+  copyFile: (from: string, to: string) =>
+    Effect.tryPromise({
+      try: () => copyFile(from, to, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE),
+      catch: (cause) => ioFail("copy", from, cause),
     }),
   move: (from: string, to: string) =>
     Effect.tryPromise({

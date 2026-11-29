@@ -8,6 +8,7 @@ class Refused extends Schema.TaggedError<Refused>()("Refused", { why: Schema.Str
 
 const TestRpcs = RpcGroup.make(
   Rpc.make("Double", { payload: { n: Schema.Number }, success: Schema.Number, error: Refused }),
+  Rpc.make("Reverse", { payload: { bytes: Schema.Uint8Array }, success: Schema.Uint8Array }),
   Rpc.make("Forever", { success: Schema.Number, stream: true }),
 )
 
@@ -29,6 +30,7 @@ const serve = (channel: TextChannel, openStreams: Ref.Ref<number>) =>
     Layer.provide(
       TestRpcs.toLayer({
         Double: ({ n }) => (n < 0 ? Effect.fail(new Refused({ why: "negative" })) : Effect.succeed(n * 2)),
+        Reverse: ({ bytes }) => Effect.succeed(Uint8Array.from(bytes).reverse()),
         Forever: () =>
           Stream.concat(Stream.make(1, 2, 3), Stream.never).pipe(
             Stream.onStart(Ref.update(openStreams, (n) => n + 1)),
@@ -60,6 +62,17 @@ it.live("carries results, typed errors and streams", () =>
     const refused = yield* Effect.flip(client.Double({ n: -1 }))
     expect(refused).toMatchObject({ _tag: "Refused", why: "negative" })
     expect(yield* client.Forever().pipe(Stream.take(3), Stream.runCollect)).toEqual([1, 2, 3])
+  }).pipe(Effect.scoped),
+)
+
+it.live("carries bytes both ways", () =>
+  Effect.gen(function* () {
+    const channels = channelPair()
+    yield* Layer.build(serve(channels.server, yield* Ref.make(0)))
+    const client = yield* connect(channels.client, "page-1")
+    const bytes = Uint8Array.from({ length: 256 }, (_, i) => i)
+    const back = yield* client.Reverse({ bytes })
+    expect(Buffer.from(back).equals(Buffer.from(Uint8Array.from(bytes).reverse()))).toBe(true)
   }).pipe(Effect.scoped),
 )
 

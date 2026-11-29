@@ -12,28 +12,30 @@ const sizes = {
   md: "h-(--control-md) rounded-lg px-3 text-body",
 }
 
+export const buttonClass = (variant: keyof typeof variants, size: keyof typeof sizes) =>
+  `inline-flex shrink-0 items-center justify-center gap-2 font-medium whitespace-nowrap transition-[background-color,color,transform] duration-(--duration-fast) ease-(--ease-out) active:scale-[0.97] disabled:bg-component disabled:text-fg-disabled disabled:active:scale-100 ${sizes[size]} ${variants[variant]}`
+
 export const Button = ({
   variant = "secondary",
   size = "md",
-  className = "",
   ...props
 }: Omit<ComponentProps<typeof BaseButton>, "className"> & {
   variant?: keyof typeof variants
   size?: keyof typeof sizes
-  className?: string
-}) => (
-  <BaseButton
-    className={`inline-flex items-center justify-center font-medium whitespace-nowrap transition-[background-color,color,transform] duration-(--duration-fast) ease-(--ease-out) active:scale-[0.97] disabled:bg-component disabled:text-fg-disabled disabled:active:scale-100 ${sizes[size]} ${variants[variant]} ${className}`}
-    {...props}
-  />
+}) => <BaseButton className={buttonClass(variant, size)} {...props} />
+
+export const Kbd = ({ children }: { children: string }) => (
+  <kbd className="rounded-sm px-1 font-mono text-[11px] leading-4 opacity-72 shadow-[inset_0_0_0_1px_currentColor]">
+    {children}
+  </kbd>
 )
 
-export const Badge = ({ tone = "neutral", children }: { tone?: "neutral" | "danger"; children: string }) => (
-  <span
-    className={`rounded-sm px-1.5 text-caption leading-[22px] ${
-      tone === "danger" ? "bg-danger-subtle font-medium text-danger-fg" : "bg-component text-fg-secondary"
-    }`}
-  >
-    {children}
-  </span>
+const tones = {
+  neutral: "bg-component text-fg-secondary",
+  warning: "bg-warning-subtle font-medium text-warning-fg",
+  danger: "bg-danger-subtle font-medium text-danger-fg",
+}
+
+export const Badge = ({ tone = "neutral", children }: { tone?: keyof typeof tones; children: string }) => (
+  <span className={`rounded-sm px-1.5 text-caption leading-[22px] whitespace-nowrap ${tones[tone]}`}>{children}</span>
 )

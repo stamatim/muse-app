@@ -4,6 +4,7 @@
  * the native module, Catalog, rekordbox reader, shell, clock and watcher events are fakes.
  */
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -32,13 +33,22 @@ import {
   VaultWatcher,
   WatchFailed,
 } from "../ports.ts"
+import type { FileMoveFailed } from "../errors.ts"
+import { MuseFs } from "../fs.ts"
+import { IdentityEngine } from "../identity.ts"
+import { NativeIdentityLive } from "../identity-native.ts"
 import { FakeIdentity, TestLayer } from "./test-fakes.ts"
 import { writeSineWav } from "./test-wav.ts"
 
 /** Real time, whatever the test clock says: lets file I/O and fibers make progress. */
 const breathe = (ms = 10) => Effect.promise(() => new Promise<void>((done) => setTimeout(done, ms)))
 
-const makeHarness = Effect.gen(function* () {
+export type HarnessOptions = {
+  /** Uses the real native module instead of the fake. */
+  readonly native?: boolean
+}
+
+const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "muse-rpc-")))
   yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(root, { recursive: true, force: true })))
   const vault = join(root, "vault")
@@ -83,8 +93,24 @@ const makeHarness = Effect.gen(function* () {
     machineStateLayer(join(root, "machine.json")).pipe(Layer.provideMerge(TestLayer)),
   )
   // Built once, so the native fake keeps its tags and counts across app restarts.
-  const edges = yield* Layer.build(fakes)
-  const identity = Context.get(edges, FakeIdentity)
+  const faked = yield* Layer.build(fakes)
+  const identity = Context.get(faked, FakeIdentity)
+  const engine = options.native
+    ? Context.get(yield* Layer.build(NativeIdentityLive), IdentityEngine)
+    : Context.get(faked, IdentityEngine)
+  const disk = Context.get(faked, MuseFs)
+  let damagesAudio = false
+  let beforeMove: (from: string, to: string) => Effect.Effect<void, FileMoveFailed> = () => Effect.void
+  const edges = faked.pipe(
+    Context.add(IdentityEngine, {
+      ...engine,
+      writeCover: (path, mime, bytes) =>
+        engine
+          .writeCover(path, mime, bytes)
+          .pipe(Effect.andThen(Effect.sync(() => damagesAudio && appendFileSync(path, "damage")))),
+    }),
+    Context.add(MuseFs, { ...disk, move: (from, to) => Effect.andThen(beforeMove(from, to), disk.move(from, to)) }),
+  )
 
   let app: Scope.Closeable | null = null
   const stop = Effect.suspend(() => (app ? Scope.close(app, Exit.void) : Effect.void))
@@ -113,6 +139,16 @@ const makeHarness = Effect.gen(function* () {
     root,
     vault,
     identity,
+    /** The native module the app is using: the fake one unless asked otherwise. */
+    engine,
+    /** Makes every cover write damage the audio too, as a bug in the native module could. */
+    damageAudio: () => {
+      damagesAudio = true
+    },
+    /** Runs before every file move, and can refuse it. */
+    onMove: (hook: typeof beforeMove) => {
+      beforeMove = hook
+    },
     get client() {
       return client
     },
@@ -181,10 +217,12 @@ const makeHarness = Effect.gen(function* () {
   }
 })
 
-export type Harness = Effect.Success<typeof makeHarness>
+export type Harness = Effect.Success<ReturnType<typeof makeHarness>>
 
 /** Runs a test against a fresh machine with an empty vault folder that is not open yet. */
-export const withHarness = <A, E>(body: (muse: Harness) => Effect.Effect<A, E, Scope.Scope>) =>
-  Effect.scoped(Effect.flatMap(makeHarness, body))
+export const withHarness = <A, E>(
+  body: (muse: Harness) => Effect.Effect<A, E, Scope.Scope>,
+  options: HarnessOptions = {},
+) => Effect.scoped(Effect.flatMap(makeHarness(options), body))
 
 export const names = (state: InboxState): string[] => state.tracks.map((track) => track.fileName).sort()
