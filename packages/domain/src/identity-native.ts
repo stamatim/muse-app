@@ -16,6 +16,8 @@ const toJsTags = (tags: AudioTags) => ({
   genres: blank(tags.genres),
   remixer: blank(tags.remixer),
   label: blank(tags.label),
+  isrc: blank(tags.isrc),
+  catalogNumber: blank(tags.catalogNumber),
   bpm: blank(tags.bpm),
   key: blank(tags.key),
   hasCover: tags.hasCover,

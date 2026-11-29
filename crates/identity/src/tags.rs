@@ -17,6 +17,9 @@ pub struct AudioTags {
     pub genres: Option<String>,
     pub remixer: Option<String>,
     pub label: Option<String>,
+    pub isrc: Option<String>,
+    pub catalog_number: Option<String>,
+    /// Read only, like `key` and `track_number`: outside the ADR-0008 set, so never written.
     pub bpm: Option<String>,
     pub key: Option<String>,
     pub has_cover: bool,
@@ -51,12 +54,16 @@ pub fn read_tags(path: &str) -> Result<AudioTags, IdentityError> {
         genres: nonempty(tag.genre().map(|s| s.to_string())),
         remixer: text(tag, ItemKey::Remixer),
         label: text(tag, ItemKey::Label).or_else(|| text(tag, ItemKey::Publisher)),
+        isrc: text(tag, ItemKey::Isrc),
+        catalog_number: text(tag, ItemKey::CatalogNumber),
         bpm: first_text(tag, &[ItemKey::Bpm, ItemKey::IntegerBpm]),
         key: first_text(tag, &[ItemKey::InitialKey]),
         has_cover: tagged.tags().iter().any(|entry| !entry.pictures().is_empty()),
     })
 }
 
+/// Writes the whole ADR-0008 set: an absent field is removed from the file.
+/// The cover and anything outside the set are left alone.
 pub fn write_tags(path: &str, tags: &AudioTags) -> Result<(), IdentityError> {
     let mut tagged = Probe::open(path)
         .map_err(|err| IdentityError::Tags(err.to_string()))?
@@ -69,10 +76,11 @@ pub fn write_tags(path: &str, tags: &AudioTags) -> Result<(), IdentityError> {
     set_text(tag, ItemKey::AlbumArtist, tags.album_artist.as_deref());
     set_text(tag, ItemKey::AlbumTitle, tags.album.as_deref());
     set_text(tag, ItemKey::RecordingDate, tags.date.as_deref());
-    set_text(tag, ItemKey::TrackNumber, tags.track_number.as_deref());
     set_text(tag, ItemKey::Genre, tags.genres.as_deref());
     set_text(tag, ItemKey::Remixer, tags.remixer.as_deref());
     set_text(tag, ItemKey::Label, tags.label.as_deref());
+    set_text(tag, ItemKey::Isrc, tags.isrc.as_deref());
+    set_text(tag, ItemKey::CatalogNumber, tags.catalog_number.as_deref());
 
     tagged
         .save_to_path(path, WriteOptions::default())

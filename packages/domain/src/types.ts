@@ -30,6 +30,8 @@ export type AudioTags = {
   genres?: string | null
   remixer?: string | null
   label?: string | null
+  isrc?: string | null
+  catalogNumber?: string | null
   /** Raw TBPM / Vorbis BPM / MP4 tmpo text. Not written back. */
   bpm?: string | null
   /** Raw TKEY / INITIALKEY / key atom text. Not written back. */
