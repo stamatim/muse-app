@@ -5,11 +5,9 @@ target/
 .DS_Store
 *.sqlite
 *.sqlite-journal
-!crates/domain/tests/fixtures/*.sqlite
 .idea/
 .vscode/
 coverage/
-apps/desktop/screenshots/
 native/identity/identity.*.node
 native/player/player.*.node
 

@@ -11,8 +11,7 @@
     "dist/**",
     "target/**",
     "node_modules/**",
-    "**/*.generated.ts",
-    "design/ds-snapshot/**"
+    "**/*.generated.ts"
   ],
   "rules": {
     "eslint/no-unused-vars": [

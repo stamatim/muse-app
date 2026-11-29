@@ -1,21 +1,10 @@
 [workspace]
-members = ["crates/identity", "crates/player", "crates/domain", "crates/app", "native/identity", "native/player"]
+members = ["crates/identity", "native/identity"]
+# Set aside with the player (ADR-0016). See crates/player/README.md.
+exclude = ["crates/player", "native/player"]
 resolver = "2"
 
 [workspace.package]
 edition = "2021"
 license = "UNLICENSED"
 publish = false
-
-# Kit's own docs recommend optimizing these in the workspace root so a debug
-# `cargo run -p muse-kit` stays usable. They do not change the gpuix app.
-[profile.dev.package]
-gpui-pre = { opt-level = 3 }
-gpui-pre-macros = { opt-level = 3 }
-gpui-pre-platform = { opt-level = 3 }
-gpui-component = { opt-level = 3 }
-gpui-kit = { opt-level = 3 }
-gpui-kit-assets = { opt-level = 3 }
-rustybuzz = { opt-level = 3 }
-taffy = { opt-level = 3 }
-ttf-parser = { opt-level = 3 }
