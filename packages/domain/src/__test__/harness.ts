@@ -100,24 +100,48 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
     : Context.get(faked, IdentityEngine)
   const disk = Context.get(faked, MuseFs)
   let damagesAudio = false
+  let afterCoverWrite = () => {}
   let beforeMove: (from: string, to: string) => Effect.Effect<void, FileMoveFailed> = () => Effect.void
-  const edges = faked.pipe(
-    Context.add(IdentityEngine, {
-      ...engine,
-      writeCover: (path, mime, bytes) =>
-        engine
-          .writeCover(path, mime, bytes)
-          .pipe(Effect.andThen(Effect.sync(() => damagesAudio && appendFileSync(path, "damage")))),
-    }),
-    Context.add(MuseFs, { ...disk, move: (from, to) => Effect.andThen(beforeMove(from, to), disk.move(from, to)) }),
-  )
+  let writesLeft = Infinity
+
+  /** What one run of the app sees. Once it has crashed, nothing it does reaches the disk. */
+  const edgesOfOneRun = () => {
+    let crashed = false
+    const write = <A, E>(effect: Effect.Effect<A, E>) =>
+      Effect.suspend(() => {
+        if (writesLeft <= 0) crashed = true
+        else writesLeft -= 1
+        return crashed ? Effect.never : effect
+      })
+    return faked.pipe(
+      Context.add(IdentityEngine, {
+        ...engine,
+        writeCover: (path, mime, bytes) =>
+          write(
+            engine
+              .writeCover(path, mime, bytes)
+              .pipe(Effect.andThen(Effect.sync(() => damagesAudio && appendFileSync(path, "damage"))))
+              .pipe(Effect.tap(() => Effect.sync(afterCoverWrite))),
+          ),
+        removeCover: (path) => write(engine.removeCover(path)),
+      }),
+      Context.add(MuseFs, {
+        ...disk,
+        writeAtomic: (path, contents) => write(disk.writeAtomic(path, contents)),
+        copyFile: (from, to) => write(disk.copyFile(from, to)),
+        remove: (path) => write(disk.remove(path)),
+        move: (from, to) => Effect.andThen(beforeMove(from, to), write(disk.move(from, to))),
+        replace: (from, to) => Effect.andThen(beforeMove(from, to), write(disk.replace(from, to))),
+      }),
+    )
+  }
 
   let app: Scope.Closeable | null = null
   const stop = Effect.suspend(() => (app ? Scope.close(app, Exit.void) : Effect.void))
   const start = Effect.gen(function* () {
     const scope = yield* Scope.make()
     app = scope
-    const server = yield* Layer.buildWithScope(MuseServerLayer, scope).pipe(Effect.provideContext(edges))
+    const server = yield* Layer.buildWithScope(MuseServerLayer, scope).pipe(Effect.provideContext(edgesOfOneRun()))
     return yield* RpcTest.makeClient(MuseRpcs).pipe(Effect.provideContext(server), Scope.provide(scope))
   })
   yield* Effect.addFinalizer(() => stop)
@@ -145,6 +169,10 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
     damageAudio: () => {
       damagesAudio = true
     },
+    /** Runs while a new cover is in the copy but not yet in the file. */
+    onCoverWrite: (hook: () => void) => {
+      afterCoverWrite = hook
+    },
     /** Runs before every file move, and can refuse it. */
     onMove: (hook: typeof beforeMove) => {
       beforeMove = hook
@@ -160,7 +188,20 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
       client = yield* start
     }),
     stop,
+    /** The app dies instead of making this many more writes, then one. Pair with `recover`. */
+    crashAfterWrites: (count: number) => {
+      writesLeft = count
+    },
+    hasCrashed: () => writesLeft <= 0,
+    /** Starts the app again after a crash, which ran no shutdown code. */
+    recover: Effect.gen(function* () {
+      writesLeft = Infinity
+      client = yield* start
+    }),
     currentInbox,
+    history: Effect.suspend(() => client.WatchHistory().pipe(Stream.take(1), Stream.runCollect)).pipe(
+      Effect.map(([first]) => first ?? []),
+    ),
 
     chooseNext: (path: string | null) => {
       chosenFolder = path

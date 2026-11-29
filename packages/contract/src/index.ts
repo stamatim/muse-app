@@ -101,6 +101,28 @@ export const Cover = Schema.Struct({ mime: Schema.String, bytes: Schema.Uint8Arr
 /** Largest image file the UI may send for a cover. */
 export const MAX_COVER_BYTES = 25_000_000
 
+export const Action = Schema.Literals(["approve", "unprocess", "set cover"])
+export type Action = typeof Action.Type
+
+/** One thing Muse did, as History shows it. */
+export const HistoryEntry = Schema.Struct({
+  id: Schema.String,
+  /** ISO 8601, UTC. */
+  at: Schema.String,
+  action: Action,
+  /** Where the file was, and where the action put it. The same for a tag write. */
+  from: Schema.String,
+  to: Schema.String,
+  state: Schema.Literals(["done", "undone", "failed"]),
+  /** Why it failed. */
+  reason: Schema.NullOr(Schema.String),
+  undoable: Schema.Boolean,
+})
+export type HistoryEntry = typeof HistoryEntry.Type
+
+/** What a move did: the file's new path, and the Journal entry that undoes it. */
+export const Moved = Schema.Struct({ path: Schema.String, entry: Schema.String })
+
 /** Everything the UI can ask of the domain. The only way the two talk (ADR-0017). */
 export class MuseRpcs extends RpcGroup.make(
   /** Asks the shell for a folder. Null when the user cancels. */
@@ -113,16 +135,16 @@ export class MuseRpcs extends RpcGroup.make(
   }),
   /** The Inbox now, then again after every change. */
   Rpc.make("WatchInbox", { success: InboxState, stream: true }),
-  /** Checks, renames and moves one Ready track into the Library. Returns its new path. */
+  /** Checks, renames and moves one Ready track into the Library. */
   Rpc.make("Approve", {
     payload: { path: Schema.String },
-    success: Schema.String,
+    success: Moved,
     error: Schema.Union([NotReady, NameTaken, ChangeFailed]),
   }),
-  /** Moves a Library track back to its Source's Inbox folder. Returns its new path. */
+  /** Moves a Library track back to its Source's Inbox folder. */
   Rpc.make("Unprocess", {
     payload: { path: Schema.String },
-    success: Schema.String,
+    success: Moved,
     error: Schema.Union([NotReady, ChangeFailed]),
   }),
   /** Makes an image the cover of an Inbox track. */
@@ -130,6 +152,14 @@ export class MuseRpcs extends RpcGroup.make(
     payload: { path: Schema.String, image: Schema.Uint8Array },
     error: Schema.Union([NotReady, CoverRejected, ChangeFailed]),
   }),
+  /** Reverses one action, or the last one that can be. Returns the action it reversed. */
+  Rpc.make("Undo", {
+    payload: { entry: Schema.NullOr(Schema.String) },
+    success: HistoryEntry,
+    error: Schema.Union([NotReady, NameTaken, ChangeFailed]),
+  }),
+  /** Recent actions, newest first, then again after every change. */
+  Rpc.make("WatchHistory", { success: Schema.Array(HistoryEntry), stream: true }),
   /** An Inbox track's embedded cover, or a small version of it. */
   Rpc.make("GetCover", {
     payload: { path: Schema.String, size: Schema.Literals(["small", "full"]) },

@@ -15,6 +15,11 @@ export const inboxAtom = MuseClient.runtime.atom(
   Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchInbox", undefined))),
 )
 
+/** Recent actions, newest first. */
+export const historyAtom = MuseClient.runtime.atom(
+  Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchHistory", undefined))),
+)
+
 export const openVaultAtom = MuseClient.mutation("OpenVault")
 
 /** Asks for a folder and opens it. Does nothing if the user cancels. */
@@ -27,7 +32,7 @@ export const chooseVaultAtom = MuseClient.runtime.fn(
 )
 
 export const approveAtom = MuseClient.mutation("Approve")
-export const unprocessAtom = MuseClient.mutation("Unprocess")
+export const undoAtom = MuseClient.mutation("Undo")
 export const setCoverAtom = MuseClient.mutation("SetCover")
 
 type CoverKey = { readonly path: string; readonly revision: string; readonly size: "small" | "full" }

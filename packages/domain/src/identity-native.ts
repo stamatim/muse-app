@@ -81,6 +81,7 @@ export const NativeIdentityLive = Layer.effect(
             return cover ? { mime: cover.mime, bytes: new Uint8Array(cover.bytes) } : null
           }),
         writeCover: (path, mime, bytes) => wrap(path, () => native.writeCover(path, mime, Buffer.from(bytes))),
+        removeCover: (path) => wrap(path, () => native.removeCover(path)),
       })
     },
     catch: (cause) =>

@@ -10,7 +10,7 @@ mod fingerprint;
 mod tags;
 
 pub use convert::convert_wav_to_aiff;
-pub use tags::{read_cover, read_tags, write_cover, write_tags, AudioTags, CoverArt};
+pub use tags::{read_cover, read_tags, remove_cover, write_cover, write_tags, AudioTags, CoverArt};
 
 use sha2::{Digest, Sha256};
 

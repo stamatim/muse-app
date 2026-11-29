@@ -125,6 +125,11 @@ pub fn write_cover(path: String, mime: String, bytes: Buffer) -> Result<()> {
         .map_err(|err| Error::from_reason(err.to_string()))
 }
 
+#[napi]
+pub fn remove_cover(path: String) -> Result<()> {
+    muse_identity::remove_cover(&path).map_err(|err| Error::from_reason(err.to_string()))
+}
+
 /// Lossless. Throws for float, compressed, 8-bit, surround or truncated WAVs, and if `dest` exists.
 #[napi]
 pub fn convert_wav_to_aiff(source: String, dest: String) -> Result<()> {

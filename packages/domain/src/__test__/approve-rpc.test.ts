@@ -119,7 +119,7 @@ describe("approve", () => {
         yield* muse.open
         yield* arrive(muse, "Inbox/Beatport/raw name.wav")
         const audio = readFileSync(muse.abs("Inbox/Beatport/raw name.wav"))
-        const to = yield* muse.client.Approve({ path: "Inbox/Beatport/raw name.wav" })
+        const { path: to } = yield* muse.client.Approve({ path: "Inbox/Beatport/raw name.wav" })
         expect(to).toBe("Library/Halden Rue, Saule - Night Ferry (Original Mix).wav")
         expect(readFileSync(muse.abs(to)).equals(audio)).toBe(true)
         expect(muse.list("Inbox/Beatport")).toEqual([])
@@ -295,7 +295,7 @@ describe("approve", () => {
       Effect.gen(function* () {
         yield* muse.open
         yield* arrive(muse, "Inbox/Beatport/a.wav", { cover: { kind: "png", side: 2000 } })
-        const to = yield* muse.client.Approve({ path: "Inbox/Beatport/a.wav" })
+        const { path: to } = yield* muse.client.Approve({ path: "Inbox/Beatport/a.wav" })
         const cover = yield* muse.engine.readCover(muse.abs(to))
         expect(yield* inspectCover(cover!.bytes)).toEqual({ width: 1400, height: 1400, conforms: true })
         expect(muse.list("Inbox/Beatport")).toEqual([])
@@ -309,7 +309,7 @@ describe("approve", () => {
         yield* muse.open
         yield* arrive(muse, "Inbox/Beatport/a.wav")
         const before = yield* muse.engine.readCover(muse.abs("Inbox/Beatport/a.wav"))
-        const to = yield* muse.client.Approve({ path: "Inbox/Beatport/a.wav" })
+        const { path: to } = yield* muse.client.Approve({ path: "Inbox/Beatport/a.wav" })
         const after = yield* muse.engine.readCover(muse.abs(to))
         expect(Buffer.from(after!.bytes).equals(Buffer.from(before!.bytes))).toBe(true)
       }),
@@ -323,8 +323,8 @@ describe("un-process", () => {
       Effect.gen(function* () {
         yield* muse.open
         yield* arrive(muse, `Inbox/${source}/a.wav`)
-        const inLibrary = yield* muse.client.Approve({ path: `Inbox/${source}/a.wav` })
-        const back = yield* muse.client.Unprocess({ path: inLibrary })
+        const { path: inLibrary } = yield* muse.client.Approve({ path: `Inbox/${source}/a.wav` })
+        const { path: back } = yield* muse.client.Unprocess({ path: inLibrary })
         expect(dirname(back)).toBe(`Inbox/${source}`)
         expect(muse.list("Library")).toEqual([])
         const track = yield* trackWhen(muse, back, (t) => t.state === "read")
@@ -339,12 +339,12 @@ describe("un-process", () => {
       Effect.gen(function* () {
         yield* muse.open
         yield* arrive(muse, "Inbox/Beatport/a.wav")
-        const inLibrary = yield* muse.client.Approve({ path: "Inbox/Beatport/a.wav" })
+        const { path: inLibrary } = yield* muse.client.Approve({ path: "Inbox/Beatport/a.wav" })
         yield* muse.stop
         for (const name of muse.list(".muse")) if (name.startsWith("cache.sqlite")) muse.remove(`.muse/${name}`)
         yield* muse.restart
         yield* muse.inboxWhen((s) => s.vault !== null)
-        expect(dirname(yield* muse.client.Unprocess({ path: inLibrary }))).toBe("Inbox/Beatport")
+        expect(dirname((yield* muse.client.Unprocess({ path: inLibrary })).path)).toBe("Inbox/Beatport")
       }),
     ),
   )
@@ -356,7 +356,7 @@ describe("un-process", () => {
         muse.place("Library/by hand.wav", { freq: 300 })
         muse.place("Inbox/Other/by hand.wav", { freq: 310 })
         const before = readFileSync(muse.abs("Inbox/Other/by hand.wav"))
-        expect(yield* muse.client.Unprocess({ path: "Library/by hand.wav" })).toBe("Inbox/Other/by hand (2).wav")
+        expect((yield* muse.client.Unprocess({ path: "Library/by hand.wav" })).path).toBe("Inbox/Other/by hand (2).wav")
         expect(readFileSync(muse.abs("Inbox/Other/by hand.wav")).equals(before)).toBe(true)
       }),
     ),
@@ -461,6 +461,21 @@ describe("setting a cover", () => {
       ),
   )
 
+  it.effect("a file that changes while its cover is being written is left as it became", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        yield* muse.open
+        yield* arrive(muse, "Inbox/WIP/a.wav", { cover: "none" })
+        muse.onCoverWrite(() => muse.place("Inbox/WIP/a.wav", "a newer version"))
+        const image = yield* picture("jpeg", 800, 800)
+        const error = yield* Effect.flip(muse.client.SetCover({ path: "Inbox/WIP/a.wav", image }))
+        expect(error._tag).toBe("ChangeFailed")
+        expect(muse.read("Inbox/WIP/a.wav")).toBe("a newer version")
+        expect(muse.list("Inbox/WIP")).toEqual(["a.wav"])
+      }),
+    ),
+  )
+
   it.effect("a half-written copy is cleared away when the swap fails", () =>
     withHarness((muse) =>
       Effect.gen(function* () {
@@ -495,7 +510,7 @@ describe("with the real native module", () => {
           const ready = yield* trackWhen(muse, path, (t) => t.lane === "ready")
           expect(ready.coverSide).toBe(1400)
 
-          const to = yield* muse.client.Approve({ path })
+          const { path: to } = yield* muse.client.Approve({ path })
           expect(to).toMatch(/^Library\/Halden Rue, Saule - Night Ferry \(Original Mix\)\.mp3$/)
           const after = yield* muse.engine.probe(muse.abs(to))
           expect(after.identityHint).toBe(audio.identityHint)

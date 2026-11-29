@@ -52,6 +52,8 @@ export declare function readCover(path: string): JsCoverArt | null
 
 export declare function readTags(path: string): JsAudioTags
 
+export declare function removeCover(path: string): void
+
 export declare function sameWork(a: JsProbeResult, b: JsProbeResult): boolean
 
 export declare function writeCover(path: string, mime: string, bytes: Buffer): void

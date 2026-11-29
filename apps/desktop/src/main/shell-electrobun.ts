@@ -8,7 +8,7 @@ import type { TextChannel } from "@muse/contract/channel"
 /** Muse's own RPC runs over this: plain text, both ways. */
 export type WireRPC = {
   bun: RPCSchema<{ requests: {}; messages: { wire: { text: string } } }>
-  webview: RPCSchema<{ requests: {}; messages: { wire: { text: string } } }>
+  webview: RPCSchema<{ requests: {}; messages: { wire: { text: string }; undo: {} } }>
 }
 
 export const userDataDir = (): string => Utils.paths.userData
@@ -21,6 +21,8 @@ export const chooseFolder = async (): Promise<string | null> => {
   })
   return path || null
 }
+
+const UNDO = "undo"
 
 const setMenu = () =>
   ApplicationMenu.setApplicationMenu([
@@ -39,7 +41,8 @@ const setMenu = () =>
     {
       label: "Edit",
       submenu: [
-        { role: "undo" },
+        // Not the native undo, which only knows about text.
+        { label: "Undo", action: UNDO, accelerator: "z" },
         { role: "redo" },
         { type: "separator" },
         { role: "cut" },
@@ -74,6 +77,9 @@ export const openWindow = (): TextChannel => {
     },
   }
   setMenu()
+  Electrobun.events.on("application-menu-clicked", (event: { data?: { action?: string } }) => {
+    if (event.data?.action === UNDO) rpc.send.undo({})
+  })
   new BrowserWindow({
     title: "Muse",
     url: "views://main/index.html",

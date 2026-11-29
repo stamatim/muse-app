@@ -14,5 +14,7 @@ export class IdentityEngine extends Context.Service<
     writeTags(path: string, tags: AudioTags): Effect.Effect<void, IdentityFailed>
     readCover(path: string): Effect.Effect<{ mime: string; bytes: Uint8Array } | null, IdentityFailed>
     writeCover(path: string, mime: string, bytes: Uint8Array): Effect.Effect<void, IdentityFailed>
+    /** Other pictures in the file stay. */
+    removeCover(path: string): Effect.Effect<void, IdentityFailed>
   }
 >()("muse/IdentityEngine") {}

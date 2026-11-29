@@ -2,7 +2,7 @@ mod common;
 
 use common::*;
 use lofty::file::TaggedFileExt;
-use muse_identity::{convert_wav_to_aiff, probe, read_cover, read_tags, write_cover, write_tags, AudioTags};
+use muse_identity::{convert_wav_to_aiff, probe, read_cover, read_tags, remove_cover, write_cover, write_tags, AudioTags};
 use std::path::{Path, PathBuf};
 use tempfile::{tempdir, TempDir};
 
@@ -70,6 +70,20 @@ fn replacing_the_cover_leaves_one_picture() {
         let pictures: usize = tagged.tags().iter().map(|tag| tag.pictures().len()).sum();
         assert_eq!(pictures, 1, "{path:?}");
         assert_eq!(read_cover(s(&path)).unwrap().unwrap().mime, "image/png");
+    }
+}
+
+#[test]
+fn removing_the_cover_keeps_the_tags_and_the_audio() {
+    let dir = tempdir().unwrap();
+    for path in files(&dir) {
+        write_tags(s(&path), &full()).unwrap();
+        let audio = probe(s(&path)).pcm_sha256;
+        write_cover(s(&path), "image/jpeg", JPEG).unwrap();
+        remove_cover(s(&path)).unwrap();
+        assert!(read_cover(s(&path)).unwrap().is_none(), "{path:?}");
+        assert_eq!(read_tags(s(&path)).unwrap(), full(), "{path:?}");
+        assert_eq!(probe(s(&path)).pcm_sha256, audio, "{path:?}");
     }
 }
 

@@ -1,6 +1,5 @@
 import { Effect, Semaphore } from "effect"
-import { randomUUID } from "node:crypto"
-import { basename, dirname, extname, join } from "node:path"
+import { basename, dirname, extname, join, sep } from "node:path"
 import { ChangeFailed, CoverRejected, type InboxTrack, MAX_COVER_BYTES, NameTaken, NotReady } from "@muse/contract"
 
 import { isAudioFile } from "./audio.ts"
@@ -9,19 +8,30 @@ import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
 import type { Inbox } from "./inbox.ts"
 import { isIgnoredPath } from "./inbox-files.ts"
-import { type JournalChange, openJournal } from "./journal.ts"
+import { type CoverChange, isCover, isMove, type Journal, type JournalChange, partialCopy, sha256 } from "./journal.ts"
 import { readSources } from "./muse-system.ts"
 import type { CachedRead } from "./track-cache.ts"
 import { fromVaultPath, toVaultPath, type Vault } from "./vault.ts"
 
 const THUMBNAIL_SIDE = 96
 
+type Changes = readonly [JournalChange, ...JournalChange[]]
+
+/** Null takes the cover out. */
+type NewCover = { readonly mime: string; readonly bytes: Uint8Array } | null
+
+/** Where an action left the file that one of its changes was made to. */
+const whereAfter = (changes: readonly JournalChange[], change: CoverChange): string =>
+  changes
+    .slice(changes.indexOf(change))
+    .filter(isMove)
+    .reduce((at, { move }) => (move.from === at ? move.to : at), change.cover.path)
+
 /** Everything that changes a track's file or place. One change at a time, and never cut off halfway. */
-export const openProcessing = (vault: Vault, inbox: Inbox) =>
+export const openProcessing = (vault: Vault, inbox: Inbox, journal: Journal) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
     const identity = yield* IdentityEngine
-    const journal = yield* openJournal(vault)
     const changing = yield* Semaphore.make(1)
 
     /** A page reload interrupts its requests. A change that has begun still finishes. */
@@ -43,35 +53,47 @@ export const openProcessing = (vault: Vault, inbox: Inbox) =>
     })
 
     /**
-     * Writes a cover into a copy, checks the copy still holds the same audio, then swaps it in.
+     * Writes a cover into a copy, or takes it out, checks the copy still holds the same audio, then swaps it in.
      * The original is untouched until the copy is known to be good.
      */
-    const writeCover = Effect.fnUntraced(function* (read: CachedRead, jpeg: Uint8Array) {
+    const writeCover = Effect.fnUntraced(function* (id: string, read: CachedRead, cover: NewCover) {
       const path = fromVaultPath(vault, read.path)
-      const copy = join(dirname(path), `.${randomUUID()}.muse-partial${extname(path)}`)
+      const copy = partialCopy(id, path)
       return yield* Effect.gen(function* () {
         yield* fs.copyFile(path, copy).pipe(failed(read.path))
-        yield* identity.writeCover(copy, "image/jpeg", jpeg).pipe(failed(read.path))
+        yield* (cover ? identity.writeCover(copy, cover.mime, cover.bytes) : identity.removeCover(copy)).pipe(
+          failed(read.path),
+        )
         const info = yield* fs.stat(copy).pipe(failed(read.path))
         const after = yield* inbox.decode(copy, info)
         if (!after.playable || after.identity !== read.identity) {
           return yield* new ChangeFailed({ path: read.path, reason: "Writing the cover would have changed the audio." })
         }
-        yield* fs.move(copy, path).pipe(failed(read.path))
+        if (!(yield* inbox.isCurrent(read))) {
+          return yield* new ChangeFailed({ path: read.path, reason: "The file changed in the meantime." })
+        }
+        yield* fs.replace(copy, path).pipe(failed(read.path))
         return { ...after, path: read.path }
       }).pipe(Effect.onError(() => Effect.ignore(fs.remove(copy))))
     })
 
-    const coverBytes = (path: string) =>
-      identity.readCover(fromVaultPath(vault, path)).pipe(Effect.map((cover) => cover?.bytes ?? null))
+    const coverOf = (path: string) => identity.readCover(fromVaultPath(vault, path))
 
     /** The journal's record of a cover about to be replaced, with the old one kept. */
-    const coverChange = (id: string, path: string) =>
+    const coverChange = (id: string, read: CachedRead, after: Uint8Array | null) =>
       Effect.gen(function* () {
-        const before = yield* coverBytes(path)
-        const change: JournalChange = { cover: { path, before: before ? yield* journal.keepCover(id, before) : null } }
+        const before = yield* coverOf(read.path)
+        if (before) yield* journal.keepCover(id, before.bytes)
+        const change: CoverChange = {
+          cover: {
+            path: read.path,
+            identity: read.identity,
+            before: before && { mime: before.mime },
+            after: after && sha256(after),
+          },
+        }
         return change
-      }).pipe(failed(path))
+      }).pipe(failed(read.path))
 
     /** Runs a journaled plan. A journal that can't be written stops the change before it starts. */
     const journaled = <A, E extends { readonly reason: string }>(
@@ -95,34 +117,39 @@ export const openProcessing = (vault: Vault, inbox: Inbox) =>
           const to = toVaultPath(vault, target)
           if (yield* fs.exists(target)) return yield* new NameTaken({ path, taken: to })
 
-          const bytes = yield* coverBytes(path).pipe(failed(path))
-          const jpeg = bytes
-            ? yield* normaliseCover(bytes).pipe(
+          const cover = yield* coverOf(path).pipe(failed(path))
+          const jpeg = cover
+            ? yield* normaliseCover(cover.bytes).pipe(
                 Effect.mapError((problem) => new NotReady({ path, reason: `The cover is ${problem}.` })),
               )
             : null
 
           const id = yield* journal.newId
-          const changes: JournalChange[] = jpeg ? [yield* coverChange(id, path)] : []
-          changes.push({ move: { from: path, to } })
+          const move = { move: { from: path, to, identity: read.identity } }
+          const changes: Changes = jpeg ? [yield* coverChange(id, read, jpeg), move] : [move]
 
           return yield* journaled(
             path,
             id,
             { action: "approve", changes },
             Effect.gen(function* () {
-              const ready = jpeg ? yield* writeCover(read, jpeg) : read
+              const ready = jpeg ? yield* writeCover(id, read, { mime: "image/jpeg", bytes: jpeg }) : read
               yield* fs.move(fromVaultPath(vault, path), target).pipe(
                 failed(path),
                 // The new cover stays; show the file as it now is.
                 Effect.tapError(() => inbox.accept(ready)),
               )
               yield* inbox.moved(path, { ...ready, path: to })
-              return to
+              return { path: to, entry: id }
             }),
           )
         }),
       )
+
+    const moveTrack = Effect.fnUntraced(function* (read: CachedRead, to: string) {
+      yield* fs.move(fromVaultPath(vault, read.path), fromVaultPath(vault, to)).pipe(failed(read.path))
+      yield* inbox.moved(read.path, { ...read, path: to })
+    })
 
     const unprocess = (path: string) =>
       asOneChange(
@@ -131,8 +158,7 @@ export const openProcessing = (vault: Vault, inbox: Inbox) =>
           const [room, ...rest] = path.split("/")
           if (room !== basename(vault.library) || rest.length === 0 || isIgnoredPath(rest)) return yield* notThere
           if (!isAudioFile(path)) return yield* notThere
-          const from = fromVaultPath(vault, path)
-          const info = yield* fs.stat(from).pipe(Effect.mapError(() => notThere))
+          const info = yield* fs.stat(fromVaultPath(vault, path)).pipe(Effect.mapError(() => notThere))
           if (info.isDirectory) return yield* notThere
 
           const read = yield* inbox.readAt(path, info)
@@ -146,15 +172,12 @@ export const openProcessing = (vault: Vault, inbox: Inbox) =>
           const target = yield* freeName(folder, basename(path))
           const to = toVaultPath(vault, target)
 
+          const id = yield* journal.newId
           return yield* journaled(
             path,
-            yield* journal.newId,
-            { action: "unprocess", changes: [{ move: { from: path, to } }] },
-            Effect.gen(function* () {
-              yield* fs.move(from, target).pipe(failed(path))
-              yield* inbox.moved(path, { ...read, path: to })
-              return to
-            }),
+            id,
+            { action: "unprocess", changes: [{ move: { from: path, to, identity: read.identity } }] },
+            Effect.as(moveTrack(read, to), { path: to, entry: id }),
           )
         }),
       )
@@ -178,27 +201,105 @@ export const openProcessing = (vault: Vault, inbox: Inbox) =>
             Effect.mapError((reason) => new CoverRejected({ path, reason })),
           )
           const id = yield* journal.newId
+          const cover = { mime: "image/jpeg", bytes: jpeg ?? image }
           yield* journaled(
             path,
             id,
-            { action: "set cover", changes: [yield* coverChange(id, path)] },
-            Effect.flatMap(writeCover(read, jpeg ?? image), inbox.accept),
+            { action: "set cover", changes: [yield* coverChange(id, read, cover.bytes)] },
+            Effect.flatMap(writeCover(id, read, cover), inbox.accept),
           )
+        }),
+      )
+
+    /** The file an action left at `path`, if it is still there and still the same audio. */
+    const left = Effect.fnUntraced(function* (path: string, identity: string | undefined) {
+      const gone = new NotReady({ path, reason: `${basename(path)} isn’t where Muse put it any more.` })
+      const info = yield* fs.stat(fromVaultPath(vault, path)).pipe(Effect.mapError(() => gone))
+      const read = yield* inbox.readAt(path, info)
+      if (identity !== undefined && read.identity !== identity) {
+        return yield* new NotReady({ path, reason: `${basename(path)} is a different recording now.` })
+      }
+      return read
+    })
+
+    /** What puts a replaced cover back. It may be back already, after an undo that was cut off. */
+    const coverUndo = Effect.fnUntraced(function* (id: string, undoes: string, { cover }: CoverChange, path: string) {
+      const read = yield* left(path, cover.identity)
+      const old: NewCover = cover.before && {
+        mime: cover.before.mime,
+        bytes: yield* journal
+          .keptCover(undoes)
+          .pipe(Effect.mapError(() => new NotReady({ path, reason: "The old cover isn’t in the Journal any more." }))),
+      }
+      const now = yield* coverOf(path).pipe(
+        Effect.map((cover) => cover && sha256(cover.bytes)),
+        failed(path),
+      )
+      const isBack = now === (old && sha256(old.bytes))
+      if (!isBack && now !== cover.after) {
+        return yield* new NotReady({ path, reason: `${basename(path)} has a different cover now.` })
+      }
+      return { read, old, isBack, change: yield* coverChange(id, read, old && old.bytes) }
+    })
+
+    /** Covers go back first, so an undo cut off before the file moves can simply be tried again. */
+    const undo = (wanted: string | null) =>
+      asOneChange(
+        Effect.gen(function* () {
+          const found = yield* journal.toUndo(wanted)
+          if (!found) {
+            const reason = wanted === null ? "Nothing to undo." : "That can’t be undone any more."
+            return yield* new NotReady({ path: "", reason })
+          }
+          const { entry, shown, now } = found
+          const id = yield* journal.newId
+
+          const covers = yield* Effect.forEach(entry.changes.filter(isCover), (change) =>
+            coverUndo(id, entry.id, change, now(whereAfter(entry.changes, change))),
+          )
+
+          const moves = yield* Effect.forEach(entry.changes.filter(isMove).toReversed(), ({ move }) =>
+            Effect.gen(function* () {
+              const { identity } = yield* left(move.to, move.identity)
+              let to = move.from
+              if (yield* fs.exists(fromVaultPath(vault, to))) {
+                const target = fromVaultPath(vault, to)
+                if (!target.startsWith(vault.inbox + sep)) return yield* new NameTaken({ path: move.to, taken: to })
+                to = toVaultPath(vault, yield* freeName(dirname(target), basename(target)))
+              }
+              return { move: { from: move.to, to, identity } }
+            }),
+          )
+
+          const [first, ...rest] = [...covers.map(({ change }) => change), ...moves]
+          if (!first) return yield* new NotReady({ path: shown.to, reason: "Nothing to undo." })
+          yield* journaled(
+            shown.to,
+            id,
+            { action: "undo", undoes: entry.id, changes: [first, ...rest] },
+            Effect.gen(function* () {
+              for (const { read, old, isBack } of covers) {
+                if (!isBack) yield* inbox.accept(yield* writeCover(id, read, old))
+              }
+              for (const { move } of moves) yield* moveTrack(yield* left(move.from, move.identity), move.to)
+            }),
+          )
+          return { ...shown, state: "undone" as const, undoable: false }
         }),
       )
 
     const getCover = Effect.fnUntraced(
       function* (path: string, size: "small" | "full") {
         if (!(yield* inbox.find(path))) return null
-        const bytes = yield* coverBytes(path)
-        if (!bytes) return null
+        const cover = yield* coverOf(path)
+        if (!cover) return null
         // Always sent as JPEG, so a picture's claimed type never reaches the page.
-        return { mime: "image/jpeg", bytes: yield* thumbnail(bytes, size === "small" ? THUMBNAIL_SIDE : 640) }
+        return { mime: "image/jpeg", bytes: yield* thumbnail(cover.bytes, size === "small" ? THUMBNAIL_SIDE : 640) }
       },
       Effect.catch(() => Effect.succeed(null)),
     )
 
-    return { approve, unprocess, setCover, getCover }
+    return { approve, unprocess, setCover, undo, getCover }
   })
 
 const notReadyReason = (track: InboxTrack): string =>

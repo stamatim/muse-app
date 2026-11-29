@@ -1,62 +1,259 @@
-import { Clock, Effect } from "effect"
-import { randomUUID } from "node:crypto"
-import { join } from "node:path"
-import { stringify } from "yaml"
+import { Clock, Effect, Schema, Stream, SubscriptionRef } from "effect"
+import { createHash, randomUUID } from "node:crypto"
+import { dirname, extname, join } from "node:path"
+import { Action, type HistoryEntry } from "@muse/contract"
+import { parse, stringify } from "yaml"
 
+import { FileIoFailed } from "./errors.ts"
 import { MuseFs } from "./fs.ts"
-import type { Vault } from "./vault.ts"
+import { IdentityEngine } from "./identity.ts"
+import { fromVaultPath, type Vault } from "./vault.ts"
 
-/** Paths are relative to the vault (ADR-0020). */
-export type JournalChange =
-  | { readonly move: { readonly from: string; readonly to: string } }
-  /** `before` names a file beside the entry holding the old cover, or is null when there was none. */
-  | { readonly cover: { readonly path: string; readonly before: string | null } }
+/** Older entries stay on disk but out of History. */
+const KEPT_IN_HISTORY = 500
 
-export type JournalAction = "approve" | "unprocess" | "set cover"
+const ENTRY_FILE = /^(\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z-[0-9a-f]{8})\.yaml$/
 
-type Plan = {
-  readonly action: JournalAction
-  readonly changes: readonly JournalChange[]
-}
+/** Relative to the vault (ADR-0020). Journals sync between machines, so a path is checked before it is used. */
+const VaultPath = Schema.String.check(
+  Schema.makeFilter((path: string) => {
+    const [room, ...rest] = path.split("/")
+    return (
+      ["Inbox", "Library", "Cold storage"].includes(room ?? "") &&
+      rest.length > 0 &&
+      rest.every((part) => part !== "" && part !== "." && part !== ".." && !part.includes("\0"))
+    )
+  }),
+)
+
+const Move = Schema.Struct({
+  move: Schema.Struct({ from: VaultPath, to: VaultPath, identity: Schema.optionalKey(Schema.String) }),
+})
+
+/** `after` is the new cover's SHA-256. The old cover's bytes are beside the entry, in `<id>.cover`. */
+const CoverWrite = Schema.Struct({
+  cover: Schema.Struct({
+    path: VaultPath,
+    identity: Schema.String,
+    before: Schema.NullOr(Schema.Struct({ mime: Schema.String })),
+    after: Schema.NullOr(Schema.String),
+  }),
+})
+
+const Entry = Schema.Struct({
+  id: Schema.String,
+  at: Schema.String,
+  action: Schema.Union([Action, Schema.Literal("undo")]),
+  /** The entry an undo reverses. */
+  undoes: Schema.optionalKey(Schema.String),
+  state: Schema.Literals(["started", "done", "failed"]),
+  reason: Schema.optionalKey(Schema.String),
+  /** In the order they run. Once done, only the ones that happened. */
+  changes: Schema.NonEmptyArray(Schema.Union([Move, CoverWrite])),
+})
+
+export type JournalEntry = typeof Entry.Type
+export type JournalChange = JournalEntry["changes"][number]
+export type MoveChange = typeof Move.Type
+export type CoverChange = typeof CoverWrite.Type
+export type Plan = Pick<JournalEntry, "action" | "undoes" | "changes">
+
+const decodeEntry = Schema.decodeUnknownEffect(Entry)
+
+export const isMove = (change: JournalChange): change is MoveChange => "move" in change
+
+export const isCover = (change: JournalChange): change is CoverChange => "cover" in change
+
+export const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex")
+
+/** Where a cover is written before it is swapped in. Recovery finds it by name. */
+export const partialCopy = (id: string, path: string): string =>
+  join(dirname(path), `.${id}.muse-partial${extname(path)}`)
 
 /**
- * One file per action in `.muse/journal`, written before anything else is touched, so an
- * interrupted action can be finished or rolled back (#60).
+ * One file per action in `.muse/journal`, written before anything else is touched. Opening it
+ * settles every action that was cut off, so do that before anything reads the rooms.
  */
 export const openJournal = (vault: Vault) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
+    const identity = yield* IdentityEngine
     const dir = join(vault.museDir, "journal")
+    /** Oldest first. */
+    const entries = yield* SubscriptionRef.make<readonly JournalEntry[]>([])
+    let lastTime = 0
 
-    const newId = Effect.map(
-      Clock.currentTimeMillis,
-      (now) => `${new Date(now).toISOString().replaceAll(":", "-")}-${randomUUID().slice(0, 8)}`,
-    )
+    const coverPath = (id: string) => join(dir, `${id}.cover`)
+
+    const save = Effect.fnUntraced(function* (entry: JournalEntry) {
+      yield* fs.writeAtomic(join(dir, `${entry.id}.yaml`), stringify(entry))
+      yield* remember(entry)
+    })
+
+    const remember = (entry: JournalEntry) =>
+      SubscriptionRef.update(entries, (all) =>
+        [...all.filter(({ id }) => id !== entry.id), entry]
+          .sort((a, b) => (a.id < b.id ? -1 : 1))
+          .slice(-KEPT_IN_HISTORY),
+      )
+
+    /** Ids sort in the order things happened, even within a millisecond or after the clock goes back. */
+    const newId = Effect.map(Clock.currentTimeMillis, (now) => {
+      lastTime = Math.max(now, lastTime + 1)
+      return `${new Date(lastTime).toISOString().replaceAll(":", "-")}-${randomUUID().slice(0, 8)}`
+    })
+
+    const coverIs = (path: string, after: string | null) =>
+      identity.readCover(path).pipe(
+        Effect.map((cover) => (cover ? sha256(cover.bytes) : null) === after),
+        Effect.catch(() => Effect.succeed(false)),
+      )
+
+    /** Works out from the disk which changes of an action that didn't finish did happen. */
+    const settle = Effect.fnUntraced(function* (entry: JournalEntry, reason: string) {
+      const happened: JournalChange[] = []
+      // Changes run in order, so once a later one is found, the ones before it are known to be done.
+      for (const change of entry.changes.toReversed()) {
+        if (isMove(change)) {
+          const { from, to } = change.move
+          const arrived = yield* fs
+            .finishMove(fromVaultPath(vault, from), fromVaultPath(vault, to))
+            .pipe(Effect.catch(() => fs.exists(fromVaultPath(vault, to))))
+          if (arrived || happened.length > 0) happened.unshift(change)
+          continue
+        }
+        const path = fromVaultPath(vault, change.cover.path)
+        if (happened.length > 0 || (yield* coverIs(path, change.cover.after))) happened.unshift(change)
+        // Only ever a copy: the original is known to be at one of its two places.
+        if (happened.length > 0 || (yield* fs.exists(path))) {
+          yield* Effect.ignore(fs.remove(partialCopy(entry.id, path)))
+        }
+      }
+      const [first, ...rest] = happened
+      const finished = happened.length === entry.changes.length
+      const { reason: _, ...planned } = entry
+      if (!first || (entry.action === "undo" && !finished)) return { ...planned, state: "failed" as const, reason }
+      return {
+        ...planned,
+        // An approval that only got as far as the cover.
+        action: entry.action === "undo" || happened.some(isMove) ? entry.action : ("set cover" as const),
+        state: "done" as const,
+        changes: [first, ...rest] as const,
+      }
+    })
+
+    const load = Effect.gen(function* () {
+      if (!(yield* fs.exists(dir))) return
+      const ids = (yield* fs.readDir(dir))
+        .flatMap((name) => ENTRY_FILE.exec(name)?.[1] ?? [])
+        .sort()
+        .slice(-KEPT_IN_HISTORY)
+      const read = yield* Effect.forEach(
+        ids,
+        (id) =>
+          fs.readText(join(dir, `${id}.yaml`)).pipe(
+            Effect.flatMap((text) =>
+              Effect.try({
+                try: () => parse(text) as unknown,
+                catch: (cause) => new FileIoFailed({ op: "parse", path: id, cause: String(cause) }),
+              }),
+            ),
+            Effect.flatMap(decodeEntry),
+            Effect.filterOrFail((entry) => entry.id === id),
+            Effect.tapError((error) => Effect.logWarning(`Journal entry ${id}`, error)),
+            Effect.catch(() => Effect.succeed(null)),
+          ),
+        { concurrency: 16 },
+      )
+      const known = read.filter((entry) => entry !== null)
+      const newest = /^(.{10}T)(\d\d)-(\d\d)-(.{7})/.exec(ids.at(-1) ?? "")
+      if (newest) lastTime = Date.parse(`${newest[1]}${newest[2]}:${newest[3]}:${newest[4]}`)
+      for (const entry of known) {
+        if (entry.state !== "started") continue
+        yield* settle(entry, "Muse quit before this finished.").pipe(
+          Effect.flatMap((settled) => save(settled).pipe(Effect.catch(() => remember(settled)))),
+        )
+      }
+      const settled = new Set((yield* SubscriptionRef.get(entries)).map(({ id }) => id))
+      yield* SubscriptionRef.update(entries, (all) =>
+        [...known.filter(({ id }) => !settled.has(id)), ...all].sort((a, b) => (a.id < b.id ? -1 : 1)),
+      )
+    })
+    yield* load.pipe(Effect.catch((error) => Effect.logWarning("Journal", error)))
+
+    const done = (all: readonly JournalEntry[]) => all.filter((entry) => entry.state === "done")
+
+    const isUndone = (all: readonly JournalEntry[], id: string) =>
+      all.some((entry) => entry.state === "done" && entry.undoes === id)
+
+    /** Where Muse has since put the file that was at `path` after the entry `id`. */
+    const follow = (all: readonly JournalEntry[], id: string, path: string) =>
+      done(all)
+        .filter((entry) => entry.id > id)
+        .flatMap(({ changes }) => changes.filter(isMove))
+        .reduce((at, { move }) => (move.from === at ? move.to : at), path)
+
+    const isUndoable = (all: readonly JournalEntry[], entry: JournalEntry) =>
+      entry.state === "done" &&
+      entry.action !== "undo" &&
+      !isUndone(all, entry.id) &&
+      // A file that has moved on is put back by undoing that move first.
+      entry.changes.filter(isMove).every(({ move }) => follow(all, entry.id, move.to) === move.to)
+
+    const toHistory = (all: readonly JournalEntry[], entry: JournalEntry): readonly HistoryEntry[] => {
+      if (entry.action === "undo" || entry.state === "started") return []
+      const first = entry.changes[0]
+      const last = entry.changes[entry.changes.length - 1]!
+      return [
+        {
+          id: entry.id,
+          at: entry.at,
+          action: entry.action,
+          from: isMove(first) ? first.move.from : first.cover.path,
+          to: isMove(last) ? last.move.to : last.cover.path,
+          state: entry.state === "failed" ? "failed" : isUndone(all, entry.id) ? "undone" : "done",
+          reason: entry.reason ?? null,
+          undoable: isUndoable(all, entry),
+        },
+      ]
+    }
 
     return {
-      /** Keeps the old cover beside the entry that replaces it. */
-      keepCover: (id: string, bytes: Uint8Array) => {
-        const name = `${id}.cover`
-        return Effect.as(fs.writeAtomic(join(dir, name), bytes), name)
-      },
       newId,
+      /** Keeps the old cover beside the entry that replaces it. */
+      keepCover: (id: string, bytes: Uint8Array) => fs.writeAtomic(coverPath(id), bytes),
+      keptCover: (id: string) => fs.readBytes(coverPath(id)),
+
       /** Records the plan, runs it, then records how it ended. */
       during: <A, E extends { readonly reason: string }, R>(id: string, plan: Plan, run: Effect.Effect<A, E, R>) =>
         Effect.gen(function* () {
           const at = new Date(yield* Clock.currentTimeMillis).toISOString()
-          const write = (state: "started" | "done" | "failed", reason?: string) =>
-            fs.writeAtomic(
-              join(dir, `${id}.yaml`),
-              stringify({ id, at, action: plan.action, state, ...(reason ? { reason } : {}), changes: plan.changes }),
+          const entry: JournalEntry = { id, at, ...plan, state: "started" }
+          yield* save(entry)
+          /** The change itself is over. An entry left at `started` on disk is settled by the next launch. */
+          const end = (ended: JournalEntry) =>
+            save(ended).pipe(
+              Effect.tapError((error) => Effect.logWarning("Journal", error)),
+              Effect.catch(() => remember(ended)),
             )
-          yield* write("started")
-          const result = yield* run.pipe(Effect.tapError((error) => Effect.ignore(write("failed", error.reason))))
-          // The change itself is done. An entry left at `started` is checked against the disk by recovery.
-          yield* write("done").pipe(
-            Effect.tapError((error) => Effect.logWarning("Journal", error)),
-            Effect.ignore,
-          )
+          const result = yield* run.pipe(Effect.tapError(({ reason }) => Effect.flatMap(settle(entry, reason), end)))
+          yield* end({ ...entry, state: "done" })
           return result
         }),
+
+      /** The entry to undo: the one asked for, or the last one that can be. Null when there is none. */
+      toUndo: (id: string | null) =>
+        Effect.map(SubscriptionRef.get(entries), (all) => {
+          const entry = all.findLast((entry) => (id === null || entry.id === id) && isUndoable(all, entry))
+          if (!entry) return null
+          return { entry, shown: toHistory(all, entry)[0]!, now: (path: string) => follow(all, entry.id, path) }
+        }),
+
+      /** Newest first. */
+      history: Stream.map(SubscriptionRef.changes(entries), (all) =>
+        all.toReversed().flatMap((entry) => toHistory(all, entry)),
+      ),
     }
   })
+
+export type Journal = Effect.Success<ReturnType<typeof openJournal>>

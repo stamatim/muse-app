@@ -4,30 +4,24 @@ import { Cause, Exit } from "effect"
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react"
 import { type InboxTrack, MAX_COVER_BYTES, type Source } from "@muse/contract"
 
-import { approveAtom, setCoverAtom, unprocessAtom } from "./client.ts"
+import { approveAtom, setCoverAtom } from "./client.ts"
 import { Cover } from "./cover.tsx"
 import { Inspector } from "./inspector.tsx"
-import { Badge } from "./ui.tsx"
+import { Badge, SectionTitle } from "./ui.tsx"
 import { duration, errorText, missingBadge, missingSentence, placeInInbox, trackName } from "./words.ts"
 
 const imageIn = (data: DataTransfer | null): File | undefined =>
   [...(data?.files ?? [])].find((file) => file.type.startsWith("image/"))
 
 /** Approving, and everything that can follow from it. */
-const useActions = () => {
+const useActions = (undo: (entry: string) => Promise<void>) => {
   const toasts = Toast.useToastManager()
   const approve = useAtomSet(approveAtom, { mode: "promiseExit" })
-  const unprocess = useAtomSet(unprocessAtom, { mode: "promiseExit" })
   const setCover = useAtomSet(setCoverAtom, { mode: "promiseExit" })
   const [busy, setBusy] = useState(false)
 
   const complain = (cause: Cause.Cause<unknown>) =>
     toasts.add({ description: errorText(Cause.squash(cause)), priority: "high" })
-
-  const moveBack = async (path: string) => {
-    const exit = await unprocess({ payload: { path } })
-    if (Exit.isFailure(exit)) complain(exit.cause)
-  }
 
   return {
     busy,
@@ -39,13 +33,15 @@ const useActions = () => {
         complain(exit.cause)
         return false
       }
-      const id = toasts.add({
-        description: `${exit.value.replace(/^Library\//, "")} moved to the Library`,
+      const { path, entry } = exit.value
+      toasts.add({
+        id: entry,
+        description: `${path.replace(/^Library\//, "")} moved to the Library`,
         actionProps: {
-          children: "Move back",
+          children: "Undo",
           onClick: () => {
-            toasts.close(id)
-            void moveBack(exit.value)
+            toasts.close(entry)
+            void undo(entry)
           },
         },
       })
@@ -64,7 +60,15 @@ const useActions = () => {
   }
 }
 
-export const Triage = ({ source, tracks }: { source: Source | null; tracks: readonly InboxTrack[] }) => {
+export const Triage = ({
+  source,
+  tracks,
+  onUndo,
+}: {
+  source: Source | null
+  tracks: readonly InboxTrack[]
+  onUndo: (entry: string) => Promise<void>
+}) => {
   const needsYou = tracks.filter((track) => track.lane === "attention")
   const ready = tracks.filter((track) => track.lane === "ready")
   const reading = tracks.filter((track) => track.lane === null)
@@ -74,7 +78,7 @@ export const Triage = ({ source, tracks }: { source: Source | null; tracks: read
   const [dropOn, setDropOn] = useState<string | null>(null)
   const selected = order.find((track) => track.path === picked) ?? order[0] ?? null
   const list = useRef<HTMLDivElement>(null)
-  const actions = useActions()
+  const actions = useActions(onUndo)
 
   const select = (path: string) => {
     setPicked(path)
@@ -238,9 +242,9 @@ export const Triage = ({ source, tracks }: { source: Source | null; tracks: read
 
 const Lane = ({ title, count, children }: { title: string; count: number; children: ReactNode }) => (
   <div role="group" aria-label={title} className="flex flex-col gap-2">
-    <h2 className="font-mono text-[11px] leading-4 font-medium tracking-[0.04em] text-fg-tertiary uppercase">
+    <SectionTitle>
       {title} · {count}
-    </h2>
+    </SectionTitle>
     {children}
   </div>
 )

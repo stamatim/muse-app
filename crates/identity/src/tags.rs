@@ -134,6 +134,19 @@ pub fn write_cover(path: &str, mime: &str, bytes: &[u8]) -> Result<(), IdentityE
     Ok(())
 }
 
+/// Removes the front cover. Pictures of any other kind are left alone.
+pub fn remove_cover(path: &str) -> Result<(), IdentityError> {
+    let mut tagged = Probe::open(path)
+        .map_err(|err| IdentityError::Tags(err.to_string()))?
+        .read()
+        .map_err(|err| IdentityError::Tags(err.to_string()))?;
+    ensure_primary_tag(&mut tagged)?.remove_picture_type(PictureType::CoverFront);
+    tagged
+        .save_to_path(path, WriteOptions::default())
+        .map_err(|err| IdentityError::Tags(err.to_string()))?;
+    Ok(())
+}
+
 fn ensure_primary_tag(
     tagged: &mut lofty::file::TaggedFile,
 ) -> Result<&mut Tag, IdentityError> {
