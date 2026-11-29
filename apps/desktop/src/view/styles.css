@@ -1,0 +1,96 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource/instrument-serif";
+@import "./tokens.css";
+
+/* Only Quiet Craft's values are reachable from class names. */
+@theme inline {
+  --color-*: initial;
+  --color-page: var(--page);
+  --color-shell: var(--shell);
+  --color-card: var(--card);
+  --color-sunken: var(--sunken);
+  --color-component: var(--component);
+  --color-component-hover: var(--component-hover);
+  --color-component-active: var(--component-active);
+  --color-fg-primary: var(--fg-primary);
+  --color-fg-secondary: var(--fg-secondary);
+  --color-fg-tertiary: var(--fg-tertiary);
+  --color-fg-disabled: var(--fg-disabled);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-default: var(--border-default);
+  --color-inverted-solid: var(--inverted-solid);
+  --color-inverted-solid-hover: var(--inverted-solid-hover);
+  --color-on-inverted: var(--on-inverted);
+  --color-focus-ring: var(--focus-ring);
+  --color-danger-subtle: var(--danger-subtle);
+  --color-danger-fg: var(--danger-fg);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --font-serif: var(--font-serif);
+
+  --radius-*: initial;
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-2xl: var(--radius-2xl);
+  --radius-full: var(--radius-full);
+
+  --shadow-*: initial;
+  --shadow-sm: var(--shadow-sm);
+
+  --text-*: initial;
+  --text-display-md: 32px;
+  --text-display-md--line-height: 36px;
+  --text-display-md--letter-spacing: -0.01em;
+  --text-heading-lg: 20px;
+  --text-heading-lg--line-height: 28px;
+  --text-heading-lg--letter-spacing: -0.015em;
+  --text-heading-lg--font-weight: 600;
+  --text-heading-sm: 14px;
+  --text-heading-sm--line-height: 20px;
+  --text-heading-sm--letter-spacing: -0.005em;
+  --text-heading-sm--font-weight: 500;
+  --text-body: 14px;
+  --text-body--line-height: 22px;
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 20px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-caption--letter-spacing: 0.005em;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background: var(--page);
+    color: var(--fg-primary);
+    font: 400 14px/22px var(--font-sans);
+    font-feature-settings: "ss01", "cv11";
+    -webkit-font-smoothing: antialiased;
+    cursor: default;
+    user-select: none;
+    overscroll-behavior: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}

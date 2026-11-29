@@ -11,6 +11,8 @@
     "test": "bun --bun vitest run"
   },
   "dependencies": {
+    "@effect/sql-sqlite-bun": "^4.1.7",
+    "@muse/contract": "workspace:*",
     "@muse/identity": "workspace:*",
     "effect": "^4.1.7",
     "yaml": "^2.8.1"

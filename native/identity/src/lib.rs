@@ -43,7 +43,32 @@ pub struct JsCoverArt {
 
 #[napi]
 pub fn probe(path: String) -> JsProbeResult {
-    let result = muse_identity::probe(&path);
+    to_js_probe(muse_identity::probe(&path))
+}
+
+pub struct ProbeTask(String);
+
+#[napi]
+impl Task for ProbeTask {
+    type Output = muse_identity::ProbeResult;
+    type JsValue = JsProbeResult;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        Ok(muse_identity::probe(&self.0))
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(to_js_probe(output))
+    }
+}
+
+/// `probe` on a worker thread. Decoding a whole track would otherwise block every other message.
+#[napi]
+pub fn probe_async(path: String) -> AsyncTask<ProbeTask> {
+    AsyncTask::new(ProbeTask(path))
+}
+
+fn to_js_probe(result: muse_identity::ProbeResult) -> JsProbeResult {
     JsProbeResult {
         playable: result.playable,
         unplayable_reason: result.unplayable_reason,

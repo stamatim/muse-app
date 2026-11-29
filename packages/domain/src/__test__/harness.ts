@@ -1,0 +1,190 @@
+/**
+ * The RPC seam (#54, Testing Decisions). Tests send RPC commands and check the files in a
+ * temp vault and the state the domain sends back. The filesystem, `.muse/` and cache are real;
+ * the native module, Catalog, rekordbox reader, shell, clock and watcher events are fakes.
+ */
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { Context, Effect, Exit, Layer, Queue, Scope, Stream } from "effect"
+import { RpcTest } from "effect/rpc"
+import { TestClock } from "effect/testing"
+import { type InboxState, MuseRpcs } from "@muse/contract"
+
+import { MuseServerLayer, machineStateLayer } from "../server.ts"
+import {
+  Catalog,
+  type CatalogCandidate,
+  CatalogUnreachable,
+  RekordboxReader,
+  RekordboxUnreadable,
+  Shell,
+  VaultWatcher,
+  WatchFailed,
+} from "../ports.ts"
+import { FakeIdentity, TestLayer } from "./test-fakes.ts"
+import { writeSineWav } from "./test-wav.ts"
+
+/** Real time, whatever the test clock says: lets file I/O and fibers make progress. */
+const breathe = (ms = 10) => Effect.promise(() => new Promise<void>((done) => setTimeout(done, ms)))
+
+const makeHarness = Effect.gen(function* () {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "muse-rpc-")))
+  yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(root, { recursive: true, force: true })))
+  const vault = join(root, "vault")
+  mkdirSync(vault)
+
+  // Fakes a test can script.
+  let chosenFolder: string | null = vault
+  let watchers = 0
+  const events = new Set<Queue.Queue<string, WatchFailed>>()
+  let candidates: readonly CatalogCandidate[] | "unreachable" = []
+  let rekordboxPaths: readonly string[] | "unreadable" = []
+
+  const fakes = Layer.mergeAll(
+    Layer.succeed(Shell, { chooseFolder: Effect.sync(() => chosenFolder) }),
+    Layer.succeed(VaultWatcher, {
+      watch: () =>
+        Effect.acquireRelease(
+          Effect.gen(function* () {
+            const queue = yield* Queue.unbounded<string, WatchFailed>()
+            events.add(queue)
+            watchers += 1
+            return queue
+          }),
+          (queue) => Effect.sync(() => void events.delete(queue)),
+        ).pipe(Effect.map(Stream.fromQueue)),
+    }),
+    Layer.succeed(Catalog, {
+      lookup: () =>
+        Effect.suspend(() =>
+          candidates === "unreachable"
+            ? Effect.fail(new CatalogUnreachable({ catalog: "Beatport" }))
+            : Effect.succeed(candidates),
+        ),
+    }),
+    Layer.succeed(RekordboxReader, {
+      importedPaths: Effect.suspend(() =>
+        rekordboxPaths === "unreadable"
+          ? Effect.fail(new RekordboxUnreadable({ cause: "test" }))
+          : Effect.succeed(rekordboxPaths),
+      ),
+    }),
+    machineStateLayer(join(root, "machine.json")).pipe(Layer.provideMerge(TestLayer)),
+  )
+  // Built once, so the native fake keeps its tags and counts across app restarts.
+  const edges = yield* Layer.build(fakes)
+  const identity = Context.get(edges, FakeIdentity)
+
+  let app: Scope.Closeable | null = null
+  const stop = Effect.suspend(() => (app ? Scope.close(app, Exit.void) : Effect.void))
+  const start = Effect.gen(function* () {
+    const scope = yield* Scope.make()
+    app = scope
+    const server = yield* Layer.buildWithScope(MuseServerLayer, scope).pipe(Effect.provideContext(edges))
+    return yield* RpcTest.makeClient(MuseRpcs).pipe(Effect.provideContext(server), Scope.provide(scope))
+  })
+  yield* Effect.addFinalizer(() => stop)
+  let client = yield* start
+
+  const currentInbox = Effect.suspend(() => client.WatchInbox().pipe(Stream.take(1), Stream.runCollect)).pipe(
+    Effect.map(([first]): InboxState => {
+      if (!first) throw new Error("WatchInbox sent nothing")
+      return first
+    }),
+  )
+
+  const emit = (path: string) => {
+    for (const queue of events) Queue.offerUnsafe(queue, path)
+  }
+  const abs = (path: string) => join(vault, path)
+
+  return {
+    root,
+    vault,
+    identity,
+    get client() {
+      return client
+    },
+    /** Opens the harness vault and returns once the domain is watching it. */
+    open: Effect.suspend(() => client.OpenVault({ path: vault })),
+    /** Quits and starts the app again, in the same machine and vault. */
+    restart: Effect.gen(function* () {
+      yield* stop
+      client = yield* start
+    }),
+    stop,
+    currentInbox,
+
+    chooseNext: (path: string | null) => {
+      chosenFolder = path
+    },
+    setCatalog: (next: typeof candidates) => {
+      candidates = next
+    },
+    setRekordbox: (next: typeof rekordboxPaths) => {
+      rekordboxPaths = next
+    },
+    watcherStarts: () => watchers,
+
+    abs,
+    exists: (path: string) => existsSync(abs(path)),
+    list: (path: string) => readdirSync(abs(path)).sort(),
+    read: (path: string) => readFileSync(abs(path), "utf8"),
+    /** All YAML under `.muse/works`, joined. */
+    works: () =>
+      existsSync(abs(".muse/works"))
+        ? readdirSync(abs(".muse/works")).map((name) => readFileSync(abs(`.muse/works/${name}`), "utf8"))
+        : [],
+    /** Writes without a watcher event, as if it happened while the app was closed. */
+    place: (path: string, contents: string | { freq: number }) => {
+      mkdirSync(dirname(abs(path)), { recursive: true })
+      if (typeof contents === "string") writeFileSync(abs(path), contents)
+      else writeSineWav(abs(path), { freq: contents.freq, seconds: 0.05 })
+    },
+    emit: (path: string) => emit(abs(path)),
+    move: (from: string, to: string, reported: "in order" | "arrival first" = "in order") => {
+      mkdirSync(dirname(abs(to)), { recursive: true })
+      renameSync(abs(from), abs(to))
+      const paths = [abs(from), abs(to)]
+      for (const path of reported === "in order" ? paths : paths.reverse()) emit(path)
+    },
+    remove: (path: string) => {
+      rmSync(abs(path), { recursive: true, force: true })
+      emit(abs(path))
+    },
+    breathe,
+    /** Passes time on the test clock, giving real file I/O a moment either side. */
+    pass: (millis: number) => breathe().pipe(Effect.andThen(TestClock.adjust(millis)), Effect.andThen(breathe())),
+    /** Lets time pass until the Inbox looks right, and returns it. */
+    inboxWhen: (check: (state: InboxState) => boolean) =>
+      Effect.gen(function* () {
+        let last: InboxState | null = null
+        for (let turn = 0; turn < 150; turn++) {
+          last = yield* currentInbox
+          if (check(last)) return last
+          yield* TestClock.adjust(500)
+          yield* breathe()
+        }
+        throw new Error(`Inbox never looked right. Last: ${JSON.stringify(last, null, 2)}`)
+      }),
+  }
+})
+
+export type Harness = Effect.Success<typeof makeHarness>
+
+/** Runs a test against a fresh machine with an empty vault folder that is not open yet. */
+export const withHarness = <A, E>(body: (muse: Harness) => Effect.Effect<A, E, Scope.Scope>) =>
+  Effect.scoped(Effect.flatMap(makeHarness, body))
+
+export const names = (state: InboxState): string[] => state.tracks.map((track) => track.fileName).sort()

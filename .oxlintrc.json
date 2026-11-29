@@ -8,7 +8,9 @@
     "builtin": true
   },
   "ignorePatterns": [
-    "dist/**",
+    "**/dist/**",
+      "**/.hutch/**",
+      "apps/desktop/build/**",
     "target/**",
     "node_modules/**",
     "**/*.generated.ts"

@@ -2,16 +2,17 @@
   "name": "muse-app",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*", "native/identity"],
+  "workspaces": ["packages/*", "apps/*", "native/identity"],
   "scripts": {
     "native:build": "bun run --filter @muse/identity build",
     "native:build:release": "bun run --filter @muse/identity build:release",
     "test": "bun run native:build && cargo test --workspace && bun run test:js",
-    "test:js": "bun run --filter @muse/domain test && bun test native/identity native/load-addon.test.ts",
-    "typecheck": "bun run --filter @muse/domain typecheck",
+    "dev": "bun run native:build && bun run --cwd apps/desktop dev",
+    "test:js": "bun run --filter @muse/contract test && bun run --filter @muse/domain test && bun test native/identity native/load-addon.test.ts",
+    "typecheck": "bun run --filter '*' typecheck",
     "lint": "oxlint .",
-    "format": "oxfmt packages/domain",
-    "format:check": "oxfmt --check packages/domain"
+    "format": "oxfmt packages apps/desktop",
+    "format:check": "oxfmt --check packages apps/desktop"
   },
   "engines": {
     "bun": ">=1.2.0"

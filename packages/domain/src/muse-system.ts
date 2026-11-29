@@ -1,7 +1,9 @@
 import { Effect } from "effect"
 import { join } from "node:path"
-import { parse, stringify } from "yaml"
+import { type Source, SOURCES } from "@muse/contract"
+import { parse, parseDocument, stringify } from "yaml"
 
+import { FileIoFailed } from "./errors.ts"
 import { MuseFs } from "./fs.ts"
 import type { MuseSchema, ResolvedSettings, SchemaField, WorkRecord } from "./types.ts"
 
@@ -76,6 +78,7 @@ export const readWork = (settings: ResolvedSettings, identity: string) =>
       processed: Boolean(parsed.processed),
       acquired: parsed.acquired ?? null,
       fields: parsed.fields && typeof parsed.fields === "object" ? parsed.fields : {},
+      ...(parsed.sources ? { sources: parsed.sources } : {}),
     } satisfies WorkRecord
   })
 
@@ -90,6 +93,7 @@ export const writeWork = (settings: ResolvedSettings, work: WorkRecord) =>
       processed: work.processed,
       acquired: work.acquired ?? null,
       fields: work.fields ?? {},
+      ...(work.sources ? { sources: work.sources } : {}),
     }
     yield* fs.writeText(workPath(settings, work.identity), stringify(body))
   })
@@ -106,4 +110,39 @@ export const listWorks = (settings: ResolvedSettings) =>
       works.push(yield* readWork(settings, identity))
     }
     return works
+  })
+
+const isSource = (value: unknown): value is Source => SOURCES.includes(value as Source)
+
+/** The Source recorded for each format of a Work. Anything else in the file is ignored. */
+export const readSources = (settings: ResolvedSettings, identity: string) =>
+  Effect.gen(function* () {
+    const { document } = yield* openWork(settings, identity)
+    const sources = (document.toJS() as { sources?: unknown } | null)?.sources
+    const entries = sources && typeof sources === "object" ? Object.entries(sources) : []
+    return Object.fromEntries(entries.filter((entry): entry is [string, Source] => isSource(entry[1])))
+  })
+
+/** Records one Source and keeps everything else in the file, comments and unknown fields included. */
+export const rememberSource = (settings: ResolvedSettings, identity: string, format: string, source: Source) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    const { document, path } = yield* openWork(settings, identity)
+    if (document.contents === null) document.contents = document.createNode({ identity }) as never
+    const current = document.get("sources")
+    if (!current || typeof current !== "object") document.set("sources", document.createNode({}))
+    document.setIn(["sources", format], source)
+    yield* fs.writeTextAtomic(path, document.toString())
+  })
+
+const openWork = (settings: ResolvedSettings, identity: string) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    const path = workPath(settings, identity)
+    const document = parseDocument((yield* fs.exists(path)) ? yield* fs.readText(path) : "")
+    const shape: unknown = document.errors.length === 0 ? document.toJS() : undefined
+    if (shape !== null && (typeof shape !== "object" || Array.isArray(shape))) {
+      return yield* new FileIoFailed({ op: "parse", path, cause: document.errors[0]?.message ?? "not a YAML mapping" })
+    }
+    return { document, path }
   })
