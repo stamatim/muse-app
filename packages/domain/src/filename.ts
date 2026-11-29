@@ -52,6 +52,8 @@ const FEATURING = /\s+[([]?(?:feat\.?|ft\.?|featuring)\s+/i
 /** Every credited artist, in order: `A feat. B; C` is A, B and C. `&`, `x` and `/` can be part of one name, so they stay. */
 export const splitArtists = (artist: string): string[] =>
   artist
+    // ID3v2.4 separates several artists with a NUL.
+    // oxlint-disable-next-line eslint/no-control-regex
     .split(/;|\u0000|, | \/ /)
     .flatMap((part) => part.split(FEATURING).map((name, i) => (i > 0 ? name.replace(/[)\]]\s*$/, "") : name)))
     .map((name) => name.trim())
