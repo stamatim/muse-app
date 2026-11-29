@@ -12,6 +12,29 @@ export const VaultInfo = Schema.Struct({
 })
 export type VaultInfo = typeof VaultInfo.Type
 
+const Text = Schema.NullOr(Schema.String)
+
+/** ADR-0008's embedded tags, without the cover. */
+export const TrackTags = Schema.Struct({
+  title: Text,
+  artist: Text,
+  albumArtist: Text,
+  album: Text,
+  date: Text,
+  genres: Text,
+  remixer: Text,
+  label: Text,
+  isrc: Text,
+  catalogNumber: Text,
+})
+export type TrackTags = typeof TrackTags.Type
+
+export const MissingField = Schema.Struct({
+  field: Schema.Literals(["Title", "Artist", "Cover", "ISRC", "Label"]),
+  reason: Schema.Literals(["missing", "too small", "unreadable"]),
+})
+export type MissingField = typeof MissingField.Type
+
 export const InboxTrack = Schema.Struct({
   /** Relative to the vault root, with `/` separators (ADR-0020). */
   path: Schema.String,
@@ -20,8 +43,17 @@ export const InboxTrack = Schema.Struct({
   /** `reading` until the native module has decoded the file once. */
   state: Schema.Literals(["reading", "read", "unplayable"]),
   unplayableReason: Schema.NullOr(Schema.String),
-  title: Schema.NullOr(Schema.String),
-  artist: Schema.NullOr(Schema.String),
+  tags: TrackTags,
+  /** Shortest side of the embedded cover in pixels. */
+  coverSide: Schema.NullOr(Schema.Number),
+  /** Changes whenever the file does, so a cover is only fetched again when it might differ. */
+  revision: Schema.String,
+  /** Null while the file is being read. */
+  lane: Schema.NullOr(Schema.Literals(["ready", "attention"])),
+  /** The Required fields still missing. Never empty on a Missing field card. */
+  missing: Schema.Array(MissingField),
+  /** The filename the track would get in the Library. */
+  targetName: Schema.NullOr(Schema.String),
   format: Schema.String,
   durationSecs: Schema.NullOr(Schema.Number),
 })
@@ -41,6 +73,34 @@ export class VaultUnavailable extends Schema.TaggedError<VaultUnavailable>()("Va
   reason: Schema.String,
 }) {}
 
+/** The track isn't where the UI thought, or isn't ready. Nothing was changed. */
+export class NotReady extends Schema.TaggedError<NotReady>()("NotReady", {
+  path: Schema.String,
+  reason: Schema.String,
+}) {}
+
+/** A different file already has that name. Nothing was changed. */
+export class NameTaken extends Schema.TaggedError<NameTaken>()("NameTaken", {
+  path: Schema.String,
+  taken: Schema.String,
+}) {}
+
+/** The disk refused. The file is where it was. */
+export class ChangeFailed extends Schema.TaggedError<ChangeFailed>()("ChangeFailed", {
+  path: Schema.String,
+  reason: Schema.String,
+}) {}
+
+export class CoverRejected extends Schema.TaggedError<CoverRejected>()("CoverRejected", {
+  path: Schema.String,
+  reason: Schema.Literals(["too small", "unreadable", "too large"]),
+}) {}
+
+export const Cover = Schema.Struct({ mime: Schema.String, bytes: Schema.Uint8Array })
+
+/** Largest image file the UI may send for a cover. */
+export const MAX_COVER_BYTES = 25_000_000
+
 /** Everything the UI can ask of the domain. The only way the two talk (ADR-0017). */
 export class MuseRpcs extends RpcGroup.make(
   /** Asks the shell for a folder. Null when the user cancels. */
@@ -53,4 +113,26 @@ export class MuseRpcs extends RpcGroup.make(
   }),
   /** The Inbox now, then again after every change. */
   Rpc.make("WatchInbox", { success: InboxState, stream: true }),
+  /** Checks, renames and moves one Ready track into the Library. Returns its new path. */
+  Rpc.make("Approve", {
+    payload: { path: Schema.String },
+    success: Schema.String,
+    error: Schema.Union([NotReady, NameTaken, ChangeFailed]),
+  }),
+  /** Moves a Library track back to its Source's Inbox folder. Returns its new path. */
+  Rpc.make("Unprocess", {
+    payload: { path: Schema.String },
+    success: Schema.String,
+    error: Schema.Union([NotReady, ChangeFailed]),
+  }),
+  /** Makes an image the cover of an Inbox track. */
+  Rpc.make("SetCover", {
+    payload: { path: Schema.String, image: Schema.Uint8Array },
+    error: Schema.Union([NotReady, CoverRejected, ChangeFailed]),
+  }),
+  /** An Inbox track's embedded cover, or a small version of it. */
+  Rpc.make("GetCover", {
+    payload: { path: Schema.String, size: Schema.Literals(["small", "full"]) },
+    success: Schema.NullOr(Cover),
+  }),
 ) {}

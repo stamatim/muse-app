@@ -97,16 +97,16 @@ pub fn read_cover(path: &str) -> Result<Option<CoverArt>, IdentityError> {
     Ok(first_cover(&tagged))
 }
 
+/// The front cover. Files that don't label one use whichever picture comes first.
 fn first_cover(tagged: &lofty::file::TaggedFile) -> Option<CoverArt> {
-    for tag in tagged.tags().iter() {
-        if let Some(picture) = tag.pictures().first() {
-            return Some(CoverArt {
-                mime: mime_to_string(picture.mime_type()),
-                bytes: picture.data().to_vec(),
-            });
-        }
-    }
-    None
+    let pictures = || tagged.tags().iter().flat_map(|tag| tag.pictures());
+    pictures()
+        .find(|picture| picture.pic_type() == PictureType::CoverFront)
+        .or_else(|| pictures().next())
+        .map(|picture| CoverArt {
+            mime: mime_to_string(picture.mime_type()),
+            bytes: picture.data().to_vec(),
+        })
 }
 
 pub fn write_cover(path: &str, mime: &str, bytes: &[u8]) -> Result<(), IdentityError> {
@@ -122,7 +122,12 @@ pub fn write_cover(path: &str, mime: &str, bytes: &[u8]) -> Result<(), IdentityE
         None,
         bytes.to_vec(),
     );
+    // First, because some players show the first picture whatever its type.
+    let others: Vec<Picture> = std::iter::from_fn(|| (tag.picture_count() > 0).then(|| tag.remove_picture(0))).collect();
     tag.push_picture(picture);
+    for other in others {
+        tag.push_picture(other);
+    }
     tagged
         .save_to_path(path, WriteOptions::default())
         .map_err(|err| IdentityError::Tags(err.to_string()))?;

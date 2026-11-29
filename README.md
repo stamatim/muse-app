@@ -10,7 +10,7 @@ v1 is the processing pipeline only ([ADR-0016](./docs/decisions/0016-v1-is-the-p
 
 ## Where things are
 
-So far the app opens a vault and shows the Inbox filling live. The earlier app (gpuix, gpui-kit and the Rust domain port) is at the `pre-pivot` git tag.
+So far the app opens a vault, shows the Inbox filling live, checks each track and approves it into the Library. The earlier app (gpuix, gpui-kit and the Rust domain port) is at the `pre-pivot` git tag.
 
 ```
 apps/desktop          Electrobun shell and React view

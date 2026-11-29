@@ -132,7 +132,7 @@ export const rememberSource = (settings: ResolvedSettings, identity: string, for
     const current = document.get("sources")
     if (!current || typeof current !== "object") document.set("sources", document.createNode({}))
     document.setIn(["sources", format], source)
-    yield* fs.writeTextAtomic(path, document.toString())
+    yield* fs.writeAtomic(path, document.toString())
   })
 
 const openWork = (settings: ResolvedSettings, identity: string) =>

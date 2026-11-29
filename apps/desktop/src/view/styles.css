@@ -24,6 +24,10 @@
   --color-inverted-solid-hover: var(--inverted-solid-hover);
   --color-on-inverted: var(--on-inverted);
   --color-focus-ring: var(--focus-ring);
+  --color-modal: var(--modal);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-warning-fg: var(--warning-fg);
+  --color-positive-fg: var(--positive-fg);
   --color-danger-subtle: var(--danger-subtle);
   --color-danger-fg: var(--danger-fg);
 
@@ -40,6 +44,7 @@
 
   --shadow-*: initial;
   --shadow-sm: var(--shadow-sm);
+  --shadow-lg: var(--shadow-lg);
 
   --text-*: initial;
   --text-display-md: 32px;

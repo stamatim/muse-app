@@ -1,8 +1,10 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun"
 import { Effect, Exit, Scope } from "effect"
 import { Reactivity } from "effect/reactivity"
+import type { TrackTags } from "@muse/contract"
 
 import { MuseFs } from "./fs.ts"
+import type { CoverState } from "./required-fields.ts"
 
 /** What one decode of a file told us. Valid while its size and modified time are unchanged. */
 export type CachedRead = {
@@ -13,15 +15,33 @@ export type CachedRead = {
   readonly playable: boolean
   readonly unplayableReason: string | null
   readonly format: string
-  readonly title: string | null
-  readonly artist: string | null
+  readonly tags: TrackTags
+  readonly cover: CoverState
   readonly durationSecs: number
 }
 
-type Row = Omit<CachedRead, "playable"> & { readonly playable: number }
+type Row = Omit<CachedRead, "playable" | "tags" | "cover"> & {
+  readonly playable: number
+  readonly tags: string
+  readonly cover: string
+}
+
+const toRow = (read: CachedRead): Row => ({
+  ...read,
+  playable: read.playable ? 1 : 0,
+  tags: JSON.stringify(read.tags),
+  cover: JSON.stringify(read.cover),
+})
+
+const fromRow = (row: Row): CachedRead => ({
+  ...row,
+  playable: row.playable === 1,
+  tags: JSON.parse(row.tags) as TrackTags,
+  cover: JSON.parse(row.cover) as CoverState,
+})
 
 /** The old app's caches are 0. Any other number than this is thrown away and rebuilt (ADR-0006). */
-const SCHEMA = 100
+const SCHEMA = 101
 
 const openAt = (filename: string) =>
   Effect.gen(function* () {
@@ -34,7 +54,7 @@ const openAt = (filename: string) =>
       yield* sql.unsafe(`CREATE TABLE reads (
         path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtimeMs REAL NOT NULL, identity TEXT NOT NULL,
         playable INTEGER NOT NULL, unplayableReason TEXT, format TEXT NOT NULL,
-        title TEXT, artist TEXT, durationSecs REAL NOT NULL
+        tags TEXT NOT NULL, cover TEXT NOT NULL, durationSecs REAL NOT NULL
       )`)
       yield* sql.unsafe(`PRAGMA user_version = ${SCHEMA}`)
     }
@@ -75,16 +95,11 @@ export const openTrackCache = (path: string) =>
 
     return {
       all: forgiving(
-        Effect.map(sql<Row>`SELECT * FROM reads`, (rows): readonly CachedRead[] =>
-          rows.map((row) => ({ ...row, playable: row.playable === 1 })),
-        ),
+        Effect.map(sql<Row>`SELECT * FROM reads`, (rows): readonly CachedRead[] => rows.map(fromRow)),
         [],
       ),
       put: (read: CachedRead) =>
-        forgiving(
-          Effect.asVoid(sql`INSERT OR REPLACE INTO reads ${sql.insert({ ...read, playable: read.playable ? 1 : 0 })}`),
-          undefined,
-        ),
+        forgiving(Effect.asVoid(sql`INSERT OR REPLACE INTO reads ${sql.insert(toRow(read))}`), undefined),
       remove: (path: string) => forgiving(Effect.asVoid(sql`DELETE FROM reads WHERE path = ${path}`), undefined),
     }
   }).pipe(Effect.provide(Reactivity.layer))

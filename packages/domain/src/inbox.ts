@@ -1,14 +1,18 @@
 import { Effect, FiberMap, Schedule, Semaphore, Stream, SubscriptionRef } from "effect"
-import { basename, dirname, join, relative, sep } from "node:path"
-import type { InboxTrack, Source } from "@muse/contract"
+import { basename, dirname, extname, join, relative, sep } from "node:path"
+import type { InboxTrack, Source, TrackTags } from "@muse/contract"
 
 import { formatFromPath } from "./audio.ts"
+import { inspectCover } from "./cover.ts"
+import { libraryFilename } from "./filename.ts"
 import { MuseFs, type FileInfo } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
 import { isArrival, isIgnoredPath, sourceFromFolder } from "./inbox-files.ts"
 import { readSources, rememberSource } from "./muse-system.ts"
 import { VaultWatcher } from "./ports.ts"
+import { type CoverState, missingFields } from "./required-fields.ts"
 import { type CachedRead, openTrackCache } from "./track-cache.ts"
+import type { AudioTags } from "./types.ts"
 import { fromVaultPath, toVaultPath, type Vault } from "./vault.ts"
 
 /** A file is picked up once its size and modified time hold still for this long. */
@@ -20,6 +24,32 @@ const READS_AT_ONCE = 2
 type FileStamp = Pick<FileInfo, "size" | "mtimeMs">
 
 const sameFile = (a: FileStamp, b: FileStamp): boolean => a.size === b.size && a.mtimeMs === b.mtimeMs
+
+const NO_TAGS: TrackTags = {
+  title: null,
+  artist: null,
+  albumArtist: null,
+  album: null,
+  date: null,
+  genres: null,
+  remixer: null,
+  label: null,
+  isrc: null,
+  catalogNumber: null,
+}
+
+const trackTags = (tags: AudioTags): TrackTags => ({
+  title: tags.title ?? null,
+  artist: tags.artist ?? null,
+  albumArtist: tags.albumArtist ?? null,
+  album: tags.album ?? null,
+  date: tags.date ?? null,
+  genres: tags.genres ?? null,
+  remixer: tags.remixer ?? null,
+  label: tags.label ?? null,
+  isrc: tags.isrc ?? null,
+  catalogNumber: tags.catalogNumber ?? null,
+})
 
 /** Watches one vault's Inbox for as long as its scope is open. */
 export const openInbox = (vault: Vault) =>
@@ -62,11 +92,33 @@ export const openInbox = (vault: Vault) =>
       source,
       state: "reading",
       unplayableReason: null,
-      title: null,
-      artist: null,
+      tags: NO_TAGS,
+      coverSide: null,
+      revision: "",
+      lane: null,
+      missing: [],
+      targetName: null,
       format: formatFromPath(path),
       durationSecs: null,
     })
+
+    const readTrack = (read: CachedRead, source: Source): InboxTrack => {
+      const path = fromVaultPath(vault, read.path)
+      const missing = read.playable ? missingFields(source, read.tags, read.cover) : []
+      return {
+        ...draft(path, source),
+        state: read.playable ? "read" : "unplayable",
+        unplayableReason: read.unplayableReason,
+        tags: read.tags,
+        coverSide: typeof read.cover === "string" ? null : read.cover.side,
+        revision: `${read.size}-${read.mtimeMs}`,
+        lane: read.playable && missing.length === 0 ? "ready" : "attention",
+        missing,
+        targetName: read.playable ? libraryFilename(read.tags, extname(path)) : null,
+        format: read.format,
+        durationSecs: read.playable ? read.durationSecs : null,
+      }
+    }
 
     /** Waits for the file to hold still. Null when it is empty or goes away. */
     const settle = Effect.fnUntraced(function* (path: string) {
@@ -81,12 +133,21 @@ export const openInbox = (vault: Vault) =>
       return null
     })
 
-    const read = Effect.fnUntraced(function* (path: string, info: FileInfo) {
-      const vaultPath = toVaultPath(vault, path)
+    const coverOf = (path: string, tags: AudioTags) =>
+      Effect.gen(function* () {
+        if (!tags.hasCover) return "none" as const
+        const cover = yield* identity.readCover(path).pipe(Effect.mapError(() => "unreadable" as const))
+        if (!cover) return "none" as const
+        const { width, height } = yield* inspectCover(cover.bytes)
+        return { side: Math.min(width, height) }
+      }).pipe(Effect.catch((problem): Effect.Effect<CoverState> => Effect.succeed(problem)))
+
+    /** Decodes a file without remembering anything about it. */
+    const decode = Effect.fnUntraced(function* (path: string, info: FileStamp) {
       const probe = yield* readLimit
         .withPermits(1)(identity.probe(path))
         .pipe(Effect.catch((error) => Effect.succeed({ failed: error.cause } as const)))
-      const base = { path: vaultPath, size: info.size, mtimeMs: info.mtimeMs }
+      const base = { path: toVaultPath(vault, path), size: info.size, mtimeMs: info.mtimeMs }
       const result: CachedRead =
         "failed" in probe
           ? {
@@ -95,8 +156,8 @@ export const openInbox = (vault: Vault) =>
               playable: false,
               unplayableReason: probe.failed,
               format: formatFromPath(path),
-              title: null,
-              artist: null,
+              tags: NO_TAGS,
+              cover: "none",
               durationSecs: 0,
             }
           : {
@@ -105,14 +166,17 @@ export const openInbox = (vault: Vault) =>
               playable: probe.playable,
               unplayableReason: probe.unplayableReason ?? null,
               format: probe.format,
-              title: probe.tags.title ?? null,
-              artist: probe.tags.artist ?? null,
+              tags: trackTags(probe.tags),
+              cover: yield* coverOf(path, probe.tags),
               durationSecs: probe.durationSecs,
             }
-      reads.set(vaultPath, result)
-      yield* cache.put(result)
       return result
     })
+
+    const remember = (read: CachedRead) => {
+      reads.set(read.path, read)
+      return cache.put(read)
+    }
 
     /** Whether another file of this Work and format is still on disk, and so already owns the recorded Source. */
     const hasTwin = Effect.fnUntraced(function* (mine: CachedRead) {
@@ -151,19 +215,17 @@ export const openInbox = (vault: Vault) =>
       } else {
         const info = yield* settle(path)
         if (!info) return
-        yield* show(draft(path, folder ?? "Other"))
-        result = yield* read(path, info)
+        // Muse itself may have changed the file, and read it, in the meantime.
+        const since = reads.get(vaultPath)
+        if (since && sameFile(info, since)) {
+          result = since
+        } else {
+          yield* show(draft(path, folder ?? "Other"))
+          result = yield* decode(path, info)
+          yield* remember(result)
+        }
       }
-      const source = yield* settleSource(result, folder)
-      yield* show({
-        ...draft(path, source),
-        state: result.playable ? "read" : "unplayable",
-        unplayableReason: result.unplayableReason,
-        title: result.title,
-        artist: result.artist,
-        format: result.format,
-        durationSecs: result.playable ? result.durationSecs : null,
-      })
+      yield* show(readTrack(result, yield* settleSource(result, folder)))
     })
 
     /** On a case-insensitive disk a track's old path still resolves after `Track.wav` becomes `track.wav`. */
@@ -214,9 +276,45 @@ export const openInbox = (vault: Vault) =>
       Effect.forkScoped,
     )
 
+    const stampOf = (path: string) => fs.stat(fromVaultPath(vault, path)).pipe(Effect.catch(() => Effect.succeed(null)))
+
+    /** Shows a file Muse has just written, without waiting for it to settle. */
+    const accept = Effect.fnUntraced(function* (read: CachedRead) {
+      const info = yield* stampOf(read.path)
+      const fresh = info ? { ...read, size: info.size, mtimeMs: info.mtimeMs } : read
+      yield* remember(fresh)
+      yield* look(fromVaultPath(vault, read.path))
+    })
+
     return {
+      find: (path: string) =>
+        Effect.map(SubscriptionRef.get(tracks), (current) => {
+          const track = current.get(path)
+          const read = reads.get(path)
+          return track && read ? { track, read } : null
+        }),
+      /** Whether a file is still exactly what was read. */
+      isCurrent: (read: CachedRead) => Effect.map(stampOf(read.path), (info) => info !== null && sameFile(info, read)),
+      look: (path: string) => look(fromVaultPath(vault, path)),
+      decode,
+      /** What is known of a file in any room, decoding it if need be. */
+      readAt: (path: string, info: FileStamp) =>
+        Effect.suspend(() => {
+          const known = reads.get(path)
+          return known && sameFile(info, known) ? Effect.succeed(known) : decode(fromVaultPath(vault, path), info)
+        }),
+      accept,
+      /** Muse moved a file. Into the Inbox it appears at once; out of it, it is gone. */
+      moved: (from: string, read: CachedRead) =>
+        Effect.gen(function* () {
+          yield* FiberMap.remove(work, fromVaultPath(vault, from))
+          yield* forget(from)
+          yield* accept(read)
+        }),
       changes: Stream.map(SubscriptionRef.changes(tracks), (current): readonly InboxTrack[] =>
         [...current.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
       ),
     }
   })
+
+export type Inbox = Effect.Success<ReturnType<typeof openInbox>>

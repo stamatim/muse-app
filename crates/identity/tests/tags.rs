@@ -135,3 +135,28 @@ fn a_tagged_aiff_is_the_same_work_as_its_wav_at_every_depth() {
         }
     }
 }
+
+#[test]
+fn a_new_cover_wins_over_pictures_already_there_and_keeps_them() {
+    use lofty::config::WriteOptions;
+    use lofty::file::AudioFile;
+    use lofty::picture::{MimeType, Picture, PictureType};
+
+    let dir = tempdir().unwrap();
+    for path in files(&dir) {
+        write_tags(s(&path), &full()).unwrap();
+        let mut tagged = lofty::read_from_path(&path).unwrap();
+        let tag = tagged.primary_tag_mut().unwrap();
+        for (kind, byte) in [(PictureType::CoverBack, 1u8), (PictureType::Other, 2)] {
+            tag.push_picture(Picture::new_unchecked(kind, Some(MimeType::Jpeg), None, vec![byte; 8]));
+        }
+        tagged.save_to_path(&path, WriteOptions::default()).unwrap();
+        assert_eq!(read_cover(s(&path)).unwrap().unwrap().bytes, vec![1; 8], "no front cover yet: {path:?}");
+
+        write_cover(s(&path), "image/jpeg", JPEG).unwrap();
+        assert_eq!(read_cover(s(&path)).unwrap().unwrap().bytes, JPEG, "{path:?}");
+        let tagged = lofty::read_from_path(&path).unwrap();
+        let kinds: Vec<_> = tagged.primary_tag().unwrap().pictures().iter().map(|p| p.pic_type()).collect();
+        assert_eq!(kinds, [PictureType::CoverFront, PictureType::CoverBack, PictureType::Other], "{path:?}");
+    }
+}

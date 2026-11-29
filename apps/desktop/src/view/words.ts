@@ -1,0 +1,46 @@
+import { type InboxTrack, type MissingField, SOURCES } from "@muse/contract"
+
+const ROOM = new RegExp(`^Inbox/(?:${SOURCES.join("|")})?/?`, "i")
+
+export const trackName = (track: InboxTrack): string =>
+  track.tags.title ? [track.tags.artist, track.tags.title].filter(Boolean).join(" - ") : track.fileName
+
+/** Where the file sits inside its Source's folder. */
+export const placeInInbox = (track: InboxTrack): string => track.path.replace(ROOM, "")
+
+const missingText = ({ field, reason }: MissingField): string => {
+  if (field !== "Cover") return field
+  return { missing: "a cover", "too small": "a cover of at least 500 px", unreadable: "a readable cover" }[reason]
+}
+
+export const missingSentence = (missing: readonly MissingField[]): string =>
+  new Intl.ListFormat("en").format(missing.map(missingText))
+
+/** The Missing field card's badge. */
+export const missingBadge = (missing: readonly MissingField[]): string => {
+  const [only, ...rest] = missing
+  if (!only || rest.length > 0) return "Missing fields"
+  if (only.field === "Cover" && only.reason !== "missing") return `Cover ${only.reason}`
+  return `Missing ${only.field === "ISRC" ? "ISRC" : only.field.toLowerCase()}`
+}
+
+export const duration = (secs: number): string => {
+  const whole = Math.round(secs)
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`
+}
+
+const COVER_REJECTED = {
+  "too small": "That image is under 500 px. Use a larger one.",
+  unreadable: "Muse can’t read that as an image.",
+  "too large": "That image file is over 25 MB.",
+}
+
+/** What to tell the user about an error from the domain. */
+export const errorText = (error: unknown): string => {
+  const { _tag, reason, taken } = (error ?? {}) as { _tag?: string; reason?: unknown; taken?: string }
+  if (_tag === "CoverRejected") return COVER_REJECTED[reason as keyof typeof COVER_REJECTED]
+  if (_tag === "NameTaken") return `${taken?.replace(/^Library\//, "")} is already in the Library.`
+  if (_tag === "ChangeFailed") return `Nothing moved. ${String(reason)}`
+  if (_tag === "NotReady") return String(reason)
+  return "That didn’t work. Try again."
+}
