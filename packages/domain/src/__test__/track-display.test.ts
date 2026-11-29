@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "@effect/vitest"
 
 import {
   formatDuration,
@@ -9,7 +9,7 @@ import {
   trackArtistLine,
   trackMetaLine,
   trackTitle,
-} from "./track-display.ts"
+} from "../track-display.ts"
 
 describe("track display", () => {
   test("formats duration, rate, and source for a scannable row", () => {
@@ -19,15 +19,17 @@ describe("track display", () => {
     expect(formatSampleRate(48000)).toBe("48 kHz")
     expect(formatSampleRateCompact(44100)).toBe("44.1kHz")
     expect(formatSource("ytdlp")).toBe("yt-dlp")
-    expect(trackMetaLine({
-      artist: "Dusk",
-      format: "wav",
-      sampleRate: 44100,
-      source: "ytdlp",
-      playable: true,
-      room: "inbox",
-      processed: false,
-    })).toBe("Dusk · wav · 44.1 kHz · yt-dlp")
+    expect(
+      trackMetaLine({
+        artist: "Dusk",
+        format: "wav",
+        sampleRate: 44100,
+        source: "ytdlp",
+        playable: true,
+        room: "inbox",
+        processed: false,
+      }),
+    ).toBe("Dusk · wav · 44.1 kHz · yt-dlp")
   })
 
   test("builds a TIDAL-style quality badge from bits and rate", () => {

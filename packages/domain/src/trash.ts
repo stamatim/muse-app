@@ -136,9 +136,10 @@ const trashWithFinder = async (filePath: string): Promise<void> => {
 }
 
 /** Move a file into the OS Trash. The bytes stay recoverable; this never unlinks the only copy. */
-export const trashFile = async (filePath: string): Promise<string> => {
+export const trashFile = async (filePath: string, choice?: Partial<TrashChoice>): Promise<string> => {
   const resolved = resolve(filePath)
-  if (process.platform === "win32") {
+  const platform = choice?.platform ?? process.platform
+  if (platform === "win32") {
     throw new Error("Windows is not supported")
   }
   const info = await stat(resolved)
@@ -146,18 +147,18 @@ export const trashFile = async (filePath: string): Promise<string> => {
     throw new Error("Only a file can be moved to the Trash")
   }
 
-  if (process.platform === "darwin") {
+  if (platform === "darwin") {
     try {
       await trashWithFinder(resolved)
       if (!existsSync(resolved)) {
-        return join(chooseTrashLocation(resolved).filesDir, basename(resolved))
+        return join(chooseTrashLocation(resolved, choice).filesDir, basename(resolved))
       }
     } catch {
       // Finder is unavailable (headless). Fall through to the Trash directory.
     }
   }
 
-  const location = chooseTrashLocation(resolved)
+  const location = chooseTrashLocation(resolved, choice)
   await mkdir(location.filesDir, { recursive: true })
   if (location.infoDir) await mkdir(location.infoDir, { recursive: true })
   const dest = uniqueInDir(location.filesDir, basename(resolved))

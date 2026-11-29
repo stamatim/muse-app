@@ -14,8 +14,7 @@ const emptyWork = (identity: string): WorkRecord => ({
   fields: {},
 })
 
-const workPath = (settings: ResolvedSettings, identity: string): string =>
-  join(settings.worksDir, `${identity}.yaml`)
+const workPath = (settings: ResolvedSettings, identity: string): string => join(settings.worksDir, `${identity}.yaml`)
 
 export const ensureMuseSystem = (settings: ResolvedSettings) =>
   Effect.gen(function* () {

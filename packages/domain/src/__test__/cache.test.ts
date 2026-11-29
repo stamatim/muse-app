@@ -1,8 +1,8 @@
 import { Database } from "bun:sqlite"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "@effect/vitest"
 
-import { IndexCache, migrateCache, readSchemaVersion, SCHEMA_VERSION } from "./cache.ts"
-import type { TrackRecord } from "./types.ts"
+import { IndexCache, migrateCache, readSchemaVersion, SCHEMA_VERSION } from "../cache.ts"
+import type { TrackRecord } from "../types.ts"
 
 /** The tracks table as it shipped before schema versioning (PR 5B). */
 const LEGACY_TRACKS = `
@@ -65,7 +65,9 @@ describe("index cache queries", () => {
   test("search and sort run in SQL, not over the full table in memory", () => {
     const cache = IndexCache.memory()
     cache.upsert(track({ path: "/a.wav", room: "inbox", title: "Night Bus", artist: "Dusk", durationSecs: 240 }))
-    cache.upsert(track({ path: "/b.wav", room: "inbox", title: "Dawn", artist: "Zed", durationSecs: 90, format: "flac" }))
+    cache.upsert(
+      track({ path: "/b.wav", room: "inbox", title: "Dawn", artist: "Zed", durationSecs: 90, format: "flac" }),
+    )
     cache.upsert(
       track({
         path: "/c.wav",

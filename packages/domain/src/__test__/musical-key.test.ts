@@ -1,6 +1,6 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "@effect/vitest"
 
-import { formatKey, parseKey, resolveKeyNotation, type CamelotKey } from "./musical-key.ts"
+import { formatKey, parseKey, resolveKeyNotation, type CamelotKey } from "../musical-key.ts"
 
 const camelot = (input: string, expected: CamelotKey) => {
   expect(parseKey(input)?.camelot).toBe(expected)

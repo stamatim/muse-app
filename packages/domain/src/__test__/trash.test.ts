@@ -1,9 +1,9 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "@effect/vitest"
 
-import { chooseTrashLocation, encodeTrashPath, trashFile, trashInfoBody } from "./trash.ts"
+import { chooseTrashLocation, encodeTrashPath, trashFile, trashInfoBody } from "../trash.ts"
 
 describe("OS trash", () => {
   test("picks the home trash on the same volume and a volume trash otherwise", () => {
@@ -57,19 +57,12 @@ describe("OS trash", () => {
 
   test("moves the file into the freedesktop trash and keeps the bytes", async () => {
     const dataHome = mkdtempSync(join(tmpdir(), "muse-trash-"))
-    const previous = process.env.XDG_DATA_HOME
-    process.env.XDG_DATA_HOME = dataHome
-    try {
-      const file = join(dataHome, "broken.wav")
-      writeFileSync(file, "not audio")
-      const trashed = await trashFile(file)
-      expect(trashed.startsWith(join(dataHome, "Trash", "files"))).toBe(true)
-      expect(readFileSync(trashed, "utf8")).toBe("not audio")
-      const info = readFileSync(join(dataHome, "Trash", "info", "broken.wav.trashinfo"), "utf8")
-      expect(info).toContain(encodeTrashPath(file))
-    } finally {
-      if (previous === undefined) delete process.env.XDG_DATA_HOME
-      else process.env.XDG_DATA_HOME = previous
-    }
+    const file = join(dataHome, "broken.wav")
+    writeFileSync(file, "not audio")
+    const trashed = await trashFile(file, { platform: "linux", xdgDataHome: dataHome })
+    expect(trashed.startsWith(join(dataHome, "Trash", "files"))).toBe(true)
+    expect(readFileSync(trashed, "utf8")).toBe("not audio")
+    const info = readFileSync(join(dataHome, "Trash", "info", "broken.wav.trashinfo"), "utf8")
+    expect(info).toContain(encodeTrashPath(file))
   })
 })

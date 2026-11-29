@@ -16,21 +16,14 @@ const nodeIo: RelocateIo = {
 }
 
 const isExdev = (error: unknown): boolean =>
-  typeof error === "object" &&
-  error !== null &&
-  "code" in error &&
-  (error as { code?: string }).code === "EXDEV"
+  typeof error === "object" && error !== null && "code" in error && (error as { code?: string }).code === "EXDEV"
 
 /**
  * Move a file, including across volumes.
  * A crash leaves the bytes intact at the old path or at the final new path.
  * The source is removed only after the destination name exists.
  */
-export const relocateFile = async (
-  from: string,
-  to: string,
-  io: RelocateIo = nodeIo,
-): Promise<void> => {
+export const relocateFile = async (from: string, to: string, io: RelocateIo = nodeIo): Promise<void> => {
   if (from === to) return
   await io.mkdir(dirname(to))
   try {

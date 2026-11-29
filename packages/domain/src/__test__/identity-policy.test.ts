@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "@effect/vitest"
 
-import { classifyComparison, decideIdentity } from "./identity-policy.ts"
-import type { ProbeSnapshot } from "./types.ts"
+import { classifyComparison, decideIdentity } from "../identity-policy.ts"
+import type { ProbeSnapshot } from "../types.ts"
 
 const snap = (path: string, format: string, extras: Partial<ProbeSnapshot> = {}): ProbeSnapshot => ({
   path,

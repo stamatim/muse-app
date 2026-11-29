@@ -172,14 +172,10 @@ export const readAppSettings = async (path = defaultSettingsPath()): Promise<Set
 export const loadAppSettings = async (path = defaultSettingsPath()): Promise<AppSettings> =>
   (await readAppSettings(path)).settings
 
-export const saveAppSettings = async (
-  settings: AppSettings,
-  path = defaultSettingsPath(),
-): Promise<void> => settingsWriter.schedule(path, persistableSettings(settings))
+export const saveAppSettings = async (settings: AppSettings, path = defaultSettingsPath()): Promise<void> =>
+  settingsWriter.schedule(path, persistableSettings(settings))
 
-export const loadPlayQueue = async (
-  path = defaultQueuePath(),
-): Promise<AppSettings["queue"]> => {
+export const loadPlayQueue = async (path = defaultQueuePath()): Promise<AppSettings["queue"]> => {
   try {
     const raw = await readFile(path, "utf8")
     const parsed: unknown = JSON.parse(raw)

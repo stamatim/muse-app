@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "@effect/vitest"
 
-import { applyLibraryFieldEdits, mergeLibraryFields } from "./library-fields.ts"
-import type { TrackRecord } from "./types.ts"
+import { applyLibraryFieldEdits, mergeLibraryFields } from "../library-fields.ts"
+import type { TrackRecord } from "../types.ts"
 
 const track = (overrides: Partial<TrackRecord> = {}): TrackRecord => ({
   identity: "/a.wav",

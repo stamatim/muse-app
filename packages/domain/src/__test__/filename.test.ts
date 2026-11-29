@@ -1,6 +1,6 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "@effect/vitest"
 
-import { formatFilename, sanitizeFilename } from "./filename.ts"
+import { formatFilename, sanitizeFilename } from "../filename.ts"
 
 describe("filename", () => {
   test("renders the default pattern", () => {

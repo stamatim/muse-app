@@ -5,7 +5,7 @@ import { dirname, join } from "node:path"
 import { isAudioFile } from "./audio.ts"
 import { FileIoFailed, FileMoveFailed, TrashFailed } from "./errors.ts"
 import { relocateFile } from "./relocate.ts"
-import { trashFile } from "./trash.ts"
+import { trashFile, type TrashChoice } from "./trash.ts"
 
 const ioFail = (op: string, path: string, cause: unknown): FileIoFailed =>
   new FileIoFailed({
@@ -20,7 +20,7 @@ export type FileInfo = {
   isDirectory: boolean
 }
 
-export class MuseFs extends Context.Tag("MuseFs")<
+export class MuseFs extends Context.Service<
   MuseFs,
   {
     exists(path: string): Effect.Effect<boolean>
@@ -36,7 +36,7 @@ export class MuseFs extends Context.Tag("MuseFs")<
     trash(path: string): Effect.Effect<string, TrashFailed>
     walkAudio(roots: readonly string[]): Effect.Effect<string[], FileIoFailed>
   }
->() {}
+>()("muse/MuseFs") {}
 
 const exists = (path: string): Effect.Effect<boolean> =>
   Effect.tryPromise({
@@ -49,9 +49,14 @@ const exists = (path: string): Effect.Effect<boolean> =>
       }
     },
     catch: () => false,
-  }).pipe(Effect.catchAll(() => Effect.succeed(false)))
+  }).pipe(Effect.catch(() => Effect.succeed(false)))
 
-export const makeNodeFs = (): Context.Tag.Service<typeof MuseFs> => ({
+export type NodeFsOptions = {
+  /** Overrides where `trash` puts files, so tests never reach the real Trash. */
+  trash?: Partial<TrashChoice>
+}
+
+export const makeNodeFs = (options: NodeFsOptions = {}): MuseFs["Service"] => ({
   exists,
   mkdirp: (path: string) =>
     Effect.tryPromise({
@@ -100,8 +105,7 @@ export const makeNodeFs = (): Context.Tag.Service<typeof MuseFs> => ({
   move: (from: string, to: string) =>
     Effect.tryPromise({
       try: () => relocateFile(from, to),
-      catch: (cause) =>
-        new FileMoveFailed({ from, to, cause: cause instanceof Error ? cause.message : String(cause) }),
+      catch: (cause) => new FileMoveFailed({ from, to, cause: cause instanceof Error ? cause.message : String(cause) }),
     }),
   remove: (path: string) =>
     Effect.tryPromise({
@@ -110,9 +114,8 @@ export const makeNodeFs = (): Context.Tag.Service<typeof MuseFs> => ({
     }),
   trash: (path: string) =>
     Effect.tryPromise({
-      try: () => trashFile(path),
-      catch: (cause) =>
-        new TrashFailed({ path, cause: cause instanceof Error ? cause.message : String(cause) }),
+      try: () => trashFile(path, options.trash),
+      catch: (cause) => new TrashFailed({ path, cause: cause instanceof Error ? cause.message : String(cause) }),
     }),
   walkAudio: (roots: readonly string[]) =>
     Effect.tryPromise({
