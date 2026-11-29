@@ -8,15 +8,17 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun --bun vitest run"
   },
   "dependencies": {
     "@muse/identity": "workspace:*",
-    "effect": "^3.22.2",
+    "effect": "^4.1.7",
     "yaml": "^2.8.1"
   },
   "devDependencies": {
+    "@effect/vitest": "^4.1.7",
     "@types/bun": "^1.2.0",
-    "typescript": "^5.9.2"
+    "typescript": "^5.9.2",
+    "vitest": "^5"
   }
 }

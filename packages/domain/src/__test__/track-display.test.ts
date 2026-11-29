@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "@effect/vitest"
 
 import {
   formatDuration,
@@ -9,7 +9,7 @@ import {
   trackArtistLine,
   trackMetaLine,
   trackTitle,
-} from "./track-display.ts"
+} from "../track-display.ts"
 
 describe("track display", () => {
   test("formats duration, rate, and source for a scannable row", () => {

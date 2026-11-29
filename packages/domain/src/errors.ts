@@ -20,13 +20,6 @@ export class NotProcessed extends Data.TaggedError("NotProcessed")<{
   readonly path: string
 }> {}
 
-export class YtDlpMissing extends Data.TaggedError("YtDlpMissing")<{}> {}
-
-export class IngestFailed extends Data.TaggedError("IngestFailed")<{
-  readonly url: string
-  readonly cause: string
-}> {}
-
 export class FileMoveFailed extends Data.TaggedError("FileMoveFailed")<{
   readonly from: string
   readonly to: string

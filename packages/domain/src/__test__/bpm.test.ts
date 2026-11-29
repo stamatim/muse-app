@@ -1,6 +1,6 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "@effect/vitest"
 
-import { formatBpm, parseBpm } from "./bpm.ts"
+import { formatBpm, parseBpm } from "../bpm.ts"
 
 describe("bpm parse and format", () => {
   test("accepts tag spellings DJs actually write", () => {

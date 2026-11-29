@@ -1,9 +1,9 @@
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "@effect/vitest"
 
-import { destinationDirectory, isInside, resolveSettings, roomForPath } from "./rooms.ts"
+import { destinationDirectory, isInside, resolveSettings, roomForPath } from "../rooms.ts"
 
 describe("rooms", () => {
   test("creates inbox, collection, and cold storage under the vault", () => {

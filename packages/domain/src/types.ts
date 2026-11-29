@@ -67,6 +67,7 @@ export type MuseSchema = {
 }
 
 export type Acquired = {
+  /** `ytdlp` is only read from vaults made before v1 (ADR-0016); nothing writes it now. */
   kind: "ytdlp" | "manual" | "unknown"
   receipt?: string | null
   url?: string | null

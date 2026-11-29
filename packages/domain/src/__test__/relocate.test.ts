@@ -1,9 +1,9 @@
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "@effect/vitest"
 
-import { relocateFile, type RelocateIo } from "./relocate.ts"
+import { relocateFile, type RelocateIo } from "../relocate.ts"
 
 const exdev = (): NodeJS.ErrnoException => Object.assign(new Error("cross-device"), { code: "EXDEV" })
 

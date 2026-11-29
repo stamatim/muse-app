@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "@effect/vitest"
 
-import { explainKeeper, keeperScore } from "./keeper.ts"
-import type { ProbeSnapshot } from "./types.ts"
+import { explainKeeper, keeperScore } from "../keeper.ts"
+import type { ProbeSnapshot } from "../types.ts"
 
 const base = (overrides: Partial<ProbeSnapshot> = {}): ProbeSnapshot => ({
   path: "/tmp/a.wav",

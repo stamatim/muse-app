@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, test } from "@effect/vitest"
 
 import {
   flushAppSettings,
@@ -12,7 +12,7 @@ import {
   savePlayQueue,
   SettingsCorrupt,
   writeJsonAtomic,
-} from "./settings.ts"
+} from "../settings.ts"
 
 const sandbox = () => mkdtempSync(join(tmpdir(), "muse-settings-"))
 

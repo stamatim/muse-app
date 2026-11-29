@@ -1,8 +1,8 @@
 import { Database } from "bun:sqlite"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "@effect/vitest"
 
-import { IndexCache, migrateCache, readSchemaVersion, SCHEMA_VERSION } from "./cache.ts"
-import type { TrackRecord } from "./types.ts"
+import { IndexCache, migrateCache, readSchemaVersion, SCHEMA_VERSION } from "../cache.ts"
+import type { TrackRecord } from "../types.ts"
 
 /** The tracks table as it shipped before schema versioning (PR 5B). */
 const LEGACY_TRACKS = `

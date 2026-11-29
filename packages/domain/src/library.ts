@@ -25,13 +25,6 @@ import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
 import { classifyComparison, decideIdentity } from "./identity-policy.ts"
 import {
-  attachDownloadedCover,
-  Downloader,
-  findDownloadedThumbnail,
-  relocateSidecar,
-  survivingIngestPath,
-} from "./ingest.ts"
-import {
   addSchemaField,
   ensureMuseSystem,
   listWorks,
@@ -912,32 +905,6 @@ export const restoreFromTrash = (
       }),
     )
     return { path: dest, restored: true } satisfies RestoreTrashResult
-  })
-
-export const ingestUrl = (resolved: ResolvedSettings, cache: IndexCache, url: string, signal?: AbortSignal) =>
-  Effect.gen(function* () {
-    yield* checkAbort(signal, "Download")
-    const downloader = yield* Downloader
-    const identity = yield* IdentityEngine
-    const downloaded = yield* downloader.downloadToInbox(url, resolved.inboxPath, signal)
-    const cover = yield* Effect.tryPromise({
-      try: () =>
-        attachDownloadedCover(downloaded.path, {
-          writeCover: (path, mime, bytes) => Effect.runPromise(identity.writeCover(path, mime, bytes)),
-        }),
-      catch: () => ({
-        embedded: false,
-        sidecar: findDownloadedThumbnail(downloaded.path),
-        note: "Cover could not be attached",
-      }),
-    })
-    const result = yield* identifyPath(resolved, cache, downloaded.path, {
-      kind: "ytdlp",
-      receipt: downloaded.receipt,
-      url: downloaded.url,
-    })
-    relocateSidecar(downloaded.path, survivingIngestPath(result, downloaded.path))
-    return { ...result, coverNote: cover.note, coverEmbedded: cover.embedded }
   })
 
 export const schemaFields = (resolved: ResolvedSettings) => readSchema(resolved)

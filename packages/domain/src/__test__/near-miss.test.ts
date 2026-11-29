@@ -1,6 +1,6 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "@effect/vitest"
 
-import { decideNearMiss, pendingNearMisses, shouldReportNearMiss, upsertNearMiss } from "./near-miss.ts"
+import { decideNearMiss, pendingNearMisses, shouldReportNearMiss, upsertNearMiss } from "../near-miss.ts"
 
 const pair = {
   path: "/inbox/edit.wav",

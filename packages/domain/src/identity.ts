@@ -4,7 +4,7 @@ import { IdentityFailed } from "./errors.ts"
 import type { WorkComparison } from "./identity-policy.ts"
 import type { AudioTags, ProbeResult } from "./types.ts"
 
-export class IdentityEngine extends Context.Tag("IdentityEngine")<
+export class IdentityEngine extends Context.Service<
   IdentityEngine,
   {
     probe(path: string): Effect.Effect<ProbeResult, IdentityFailed>
@@ -15,4 +15,4 @@ export class IdentityEngine extends Context.Tag("IdentityEngine")<
     readCover(path: string): Effect.Effect<{ mime: string; bytes: Uint8Array } | null, IdentityFailed>
     writeCover(path: string, mime: string, bytes: Uint8Array): Effect.Effect<void, IdentityFailed>
   }
->() {}
+>()("muse/IdentityEngine") {}
