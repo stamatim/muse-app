@@ -28,11 +28,8 @@ export class Downloader extends Context.Tag("Downloader")<
   }
 >() {}
 
-export const bundledResource = (
-  kind: "bin" | "native",
-  name: string,
-  execPath = process.execPath,
-): string => join(dirname(execPath), "..", "Resources", kind, name)
+export const bundledResource = (kind: "bin" | "native", name: string, execPath = process.execPath): string =>
+  join(dirname(execPath), "..", "Resources", kind, name)
 
 type ToolLookup = {
   env?: NodeJS.Dict<string>
@@ -44,8 +41,7 @@ type ToolLookup = {
 const findTool = (name: string, envKey: string, opts?: ToolLookup): string | null => {
   const env = opts?.env ?? process.env
   const execPath = opts?.execPath ?? process.execPath
-  const standalone =
-    opts?.standalone ?? (typeof Bun !== "undefined" && Boolean(Bun.isStandaloneExecutable))
+  const standalone = opts?.standalone ?? (typeof Bun !== "undefined" && Boolean(Bun.isStandaloneExecutable))
   const which = opts?.which ?? ((command: string) => Bun.which(command) ?? null)
 
   const override = env[envKey]
@@ -69,10 +65,8 @@ export const EMBEDDABLE_COVER_MIMES = new Set(["image/jpeg", "image/png", "image
 export const COVER_NOTE_NONE = "No cover art from this URL"
 export const COVER_NOTE_EMBEDDED = "Cover art embedded"
 export const COVER_NOTE_SIDECAR = "Cover saved beside the file"
-export const COVER_NOTE_WEBP_NEEDS_FFMPEG =
-  "Cover saved as WebP beside the file · install ffmpeg to embed it"
-export const COVER_NOTE_CONVERT_FAILED =
-  "Cover saved as WebP beside the file · ffmpeg could not convert it"
+export const COVER_NOTE_WEBP_NEEDS_FFMPEG = "Cover saved as WebP beside the file · install ffmpeg to embed it"
+export const COVER_NOTE_CONVERT_FAILED = "Cover saved as WebP beside the file · ffmpeg could not convert it"
 export const COVER_NOTE_EMBED_FAILED = "Cover saved beside the file · could not embed it"
 
 export const mimeForCoverFile = (path: string): string | null => {
@@ -167,11 +161,7 @@ export const buildYtDlpArgs = (input: { url: string; output: string }): string[]
   input.url,
 ]
 
-export const convertImageToJpeg = async (
-  ffmpeg: string,
-  input: string,
-  output: string,
-): Promise<boolean> => {
+export const convertImageToJpeg = async (ffmpeg: string, input: string, output: string): Promise<boolean> => {
   const proc = Bun.spawn([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", input, output], {
     stdout: "pipe",
     stderr: "pipe",

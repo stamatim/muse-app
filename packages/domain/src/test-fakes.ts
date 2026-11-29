@@ -75,8 +75,7 @@ export const FakeIdentityLive = Layer.succeed(
       Effect.sync(() => {
         if (!a.playable || !b.playable) return { same: false, similarity: 0 }
         if (a.pcmSha256 && a.pcmSha256 === b.pcmSha256) return { same: true, similarity: 1 }
-        const injected =
-          a.pcmSha256 && b.pcmSha256 ? similarities.get(pairKey(a.pcmSha256, b.pcmSha256)) : undefined
+        const injected = a.pcmSha256 && b.pcmSha256 ? similarities.get(pairKey(a.pcmSha256, b.pcmSha256)) : undefined
         const similarity = injected ?? 0
         return { same: similarity >= 0.85, similarity }
       }),

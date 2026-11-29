@@ -19,15 +19,17 @@ describe("track display", () => {
     expect(formatSampleRate(48000)).toBe("48 kHz")
     expect(formatSampleRateCompact(44100)).toBe("44.1kHz")
     expect(formatSource("ytdlp")).toBe("yt-dlp")
-    expect(trackMetaLine({
-      artist: "Dusk",
-      format: "wav",
-      sampleRate: 44100,
-      source: "ytdlp",
-      playable: true,
-      room: "inbox",
-      processed: false,
-    })).toBe("Dusk · wav · 44.1 kHz · yt-dlp")
+    expect(
+      trackMetaLine({
+        artist: "Dusk",
+        format: "wav",
+        sampleRate: 44100,
+        source: "ytdlp",
+        playable: true,
+        room: "inbox",
+        processed: false,
+      }),
+    ).toBe("Dusk · wav · 44.1 kHz · yt-dlp")
   })
 
   test("builds a TIDAL-style quality badge from bits and rate", () => {

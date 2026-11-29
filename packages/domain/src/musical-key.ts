@@ -85,7 +85,9 @@ const fromCamelot = (n: number, minor: boolean): ParsedKey | null => {
   return {
     camelot,
     order: (n - 1) * 2 + (minor ? 0 : 1),
-    pitchClass: minor ? CAMELOT_MINOR.indexOf(n as (typeof CAMELOT_MINOR)[number]) : CAMELOT_MAJOR.indexOf(n as (typeof CAMELOT_MAJOR)[number]),
+    pitchClass: minor
+      ? CAMELOT_MINOR.indexOf(n as (typeof CAMELOT_MINOR)[number])
+      : CAMELOT_MAJOR.indexOf(n as (typeof CAMELOT_MAJOR)[number]),
     minor,
   }
 }
@@ -156,10 +158,7 @@ export const parseKey = (value: string | null | undefined): ParsedKey | null => 
 
 export const camelotOf = (value: string | null | undefined): CamelotKey | null => parseKey(value)?.camelot ?? null
 
-export const formatKey = (
-  value: string | null | undefined,
-  notation: KeyNotation = DEFAULT_KEY_NOTATION,
-): string => {
+export const formatKey = (value: string | null | undefined, notation: KeyNotation = DEFAULT_KEY_NOTATION): string => {
   const parsed = parseKey(value)
   if (!parsed) return ""
   if (notation === "musical") return MUSICAL[parsed.camelot] ?? parsed.camelot

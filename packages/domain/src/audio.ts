@@ -15,5 +15,4 @@ export const formatFromPath = (path: string): string => {
   return ext || "unknown"
 }
 
-export const extensionOf = (path: string): string =>
-  extname(path).replace(/^\./, "").toLowerCase() || "wav"
+export const extensionOf = (path: string): string => extname(path).replace(/^\./, "").toLowerCase() || "wav"

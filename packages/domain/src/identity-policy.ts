@@ -41,10 +41,7 @@ export const classifyComparison = (comparison: WorkComparison): "same" | "near-m
   return "different"
 }
 
-export const decideIdentity = (
-  incoming: ProbeSnapshot,
-  existing: ProbeSnapshot | null,
-): IdentityDecision => {
+export const decideIdentity = (incoming: ProbeSnapshot, existing: ProbeSnapshot | null): IdentityDecision => {
   if (!incoming.playable) return { kind: "unplayable" }
   if (!existing) return { kind: "accept" }
   if (incoming.path === existing.path) return { kind: "accept" }

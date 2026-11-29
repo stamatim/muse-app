@@ -31,8 +31,7 @@ export const formatQualityBadge = (track: {
   sampleRate?: number | null
   format?: string | null
 }): string => {
-  const bits =
-    track.bitsPerSample && track.bitsPerSample > 0 ? `${track.bitsPerSample}-bit` : null
+  const bits = track.bitsPerSample && track.bitsPerSample > 0 ? `${track.bitsPerSample}-bit` : null
   const rate = formatSampleRateCompact(track.sampleRate ?? 0)
   if (bits && rate) return `${bits} ${rate}`
   if (rate) return rate
@@ -43,8 +42,7 @@ export const formatQualityBadge = (track: {
 export const trackTitle = (track: { title?: string | null; path: string }): string =>
   track.title?.trim() || track.path.split("/").at(-1) || "Untitled"
 
-export const trackArtistLine = (track: { artist?: string | null }): string =>
-  track.artist?.trim() || ""
+export const trackArtistLine = (track: { artist?: string | null }): string => track.artist?.trim() || ""
 
 export const trackMetaLine = (track: {
   artist?: string | null

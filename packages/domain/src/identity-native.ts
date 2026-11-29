@@ -51,8 +51,7 @@ export const NativeIdentityLive = Layer.effect(
       const wrap = <A>(path: string, run: () => A) =>
         Effect.try({
           try: run,
-          catch: (cause) =>
-            new IdentityFailed({ path, cause: cause instanceof Error ? cause.message : String(cause) }),
+          catch: (cause) => new IdentityFailed({ path, cause: cause instanceof Error ? cause.message : String(cause) }),
         })
       return IdentityEngine.of({
         probe: (path) => wrap(path, () => toProbe(native.probe(path))),

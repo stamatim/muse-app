@@ -100,8 +100,7 @@ export const makeNodeFs = (): Context.Tag.Service<typeof MuseFs> => ({
   move: (from: string, to: string) =>
     Effect.tryPromise({
       try: () => relocateFile(from, to),
-      catch: (cause) =>
-        new FileMoveFailed({ from, to, cause: cause instanceof Error ? cause.message : String(cause) }),
+      catch: (cause) => new FileMoveFailed({ from, to, cause: cause instanceof Error ? cause.message : String(cause) }),
     }),
   remove: (path: string) =>
     Effect.tryPromise({
@@ -111,8 +110,7 @@ export const makeNodeFs = (): Context.Tag.Service<typeof MuseFs> => ({
   trash: (path: string) =>
     Effect.tryPromise({
       try: () => trashFile(path),
-      catch: (cause) =>
-        new TrashFailed({ path, cause: cause instanceof Error ? cause.message : String(cause) }),
+      catch: (cause) => new TrashFailed({ path, cause: cause instanceof Error ? cause.message : String(cause) }),
     }),
   walkAudio: (roots: readonly string[]) =>
     Effect.tryPromise({

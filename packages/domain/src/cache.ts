@@ -260,8 +260,9 @@ export class IndexCache {
   }
 
   upsert(track: TrackRecord): void {
-    this.db.query(
-      `INSERT OR REPLACE INTO tracks (
+    this.db
+      .query(
+        `INSERT OR REPLACE INTO tracks (
         path, identity, format, room, processed, keeper, playable, unplayable_reason,
         title, artist, album_artist, album, date, track_number, genres, remixer, label,
         bpm, musical_key, bpm_user_edited, key_user_edited,
@@ -274,42 +275,43 @@ export class IndexCache {
         $has_cover, $receipt, $source, $duration_secs, $sample_rate, $channels, $bits_per_sample,
         $codec, $fingerprint, $pcm_sha256, $fields, $mtime_ms, $size
       )`,
-    ).run({
-      $path: track.path,
-      $identity: track.identity,
-      $format: track.format,
-      $room: track.room,
-      $processed: track.processed ? 1 : 0,
-      $keeper: track.keeper ? 1 : 0,
-      $playable: track.playable ? 1 : 0,
-      $unplayable_reason: track.unplayableReason ?? null,
-      $title: track.title ?? null,
-      $artist: track.artist ?? null,
-      $album_artist: track.albumArtist ?? null,
-      $album: track.album ?? null,
-      $date: track.date ?? null,
-      $track_number: track.trackNumber ?? null,
-      $genres: track.genres ?? null,
-      $remixer: track.remixer ?? null,
-      $label: track.label ?? null,
-      $bpm: track.bpm ?? null,
-      $musical_key: track.musicalKey ?? null,
-      $bpm_user_edited: track.bpmUserEdited ? 1 : 0,
-      $key_user_edited: track.keyUserEdited ? 1 : 0,
-      $has_cover: track.hasCover ? 1 : 0,
-      $receipt: track.receipt ?? null,
-      $source: track.source ?? null,
-      $duration_secs: track.durationSecs,
-      $sample_rate: track.sampleRate,
-      $channels: track.channels,
-      $bits_per_sample: track.bitsPerSample,
-      $codec: track.codec,
-      $fingerprint: JSON.stringify(track.fingerprint),
-      $pcm_sha256: track.pcmSha256 ?? null,
-      $fields: JSON.stringify(track.fields ?? {}),
-      $mtime_ms: track.mtimeMs,
-      $size: track.size,
-    })
+      )
+      .run({
+        $path: track.path,
+        $identity: track.identity,
+        $format: track.format,
+        $room: track.room,
+        $processed: track.processed ? 1 : 0,
+        $keeper: track.keeper ? 1 : 0,
+        $playable: track.playable ? 1 : 0,
+        $unplayable_reason: track.unplayableReason ?? null,
+        $title: track.title ?? null,
+        $artist: track.artist ?? null,
+        $album_artist: track.albumArtist ?? null,
+        $album: track.album ?? null,
+        $date: track.date ?? null,
+        $track_number: track.trackNumber ?? null,
+        $genres: track.genres ?? null,
+        $remixer: track.remixer ?? null,
+        $label: track.label ?? null,
+        $bpm: track.bpm ?? null,
+        $musical_key: track.musicalKey ?? null,
+        $bpm_user_edited: track.bpmUserEdited ? 1 : 0,
+        $key_user_edited: track.keyUserEdited ? 1 : 0,
+        $has_cover: track.hasCover ? 1 : 0,
+        $receipt: track.receipt ?? null,
+        $source: track.source ?? null,
+        $duration_secs: track.durationSecs,
+        $sample_rate: track.sampleRate,
+        $channels: track.channels,
+        $bits_per_sample: track.bitsPerSample,
+        $codec: track.codec,
+        $fingerprint: JSON.stringify(track.fingerprint),
+        $pcm_sha256: track.pcmSha256 ?? null,
+        $fields: JSON.stringify(track.fields ?? {}),
+        $mtime_ms: track.mtimeMs,
+        $size: track.size,
+      })
   }
 
   removePath(path: string): void {
@@ -317,9 +319,7 @@ export class IndexCache {
   }
 
   byPath(path: string): TrackRecord | undefined {
-    const row = this.db
-      .query("SELECT * FROM tracks WHERE path = $path")
-      .get({ $path: path }) as TrackRow | null
+    const row = this.db.query("SELECT * FROM tracks WHERE path = $path").get({ $path: path }) as TrackRow | null
     return row ? toRecord(row) : undefined
   }
 
@@ -331,16 +331,14 @@ export class IndexCache {
   }
 
   all(): TrackRecord[] {
-    return (this.db.query("SELECT * FROM tracks ORDER BY artist, title, path").all() as TrackRow[]).map(
-      toRecord,
-    )
+    return (this.db.query("SELECT * FROM tracks ORDER BY artist, title, path").all() as TrackRow[]).map(toRecord)
   }
 
   /** List-shaped rows: same sort as `all()`, without fingerprint/fields JSON. */
   allList(): TrackRecord[] {
-    return (
-      this.db.query(`SELECT ${LIST_COLUMNS} FROM tracks ORDER BY artist, title, path`).all() as TrackRow[]
-    ).map(toRecord)
+    return (this.db.query(`SELECT ${LIST_COLUMNS} FROM tracks ORDER BY artist, title, path`).all() as TrackRow[]).map(
+      toRecord,
+    )
   }
 
   paths(): Set<string> {
@@ -395,7 +393,6 @@ const SORT_SQL: Record<TrackSort, string> = {
   path: "path COLLATE NOCASE",
 }
 
-const roomClause = (view: Room): string =>
-  view === "collection" ? "room IN ('collection', 'dj')" : "room = $room"
+const roomClause = (view: Room): string => (view === "collection" ? "room IN ('collection', 'dj')" : "room = $room")
 
 const likeNeedle = (value: string): string => `%${value.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`

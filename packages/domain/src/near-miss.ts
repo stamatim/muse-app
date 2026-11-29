@@ -12,21 +12,16 @@ export type NearMissRecord = NearMissMatch & {
   status: "pending" | "same" | "distinct" | "dismissed"
 }
 
-export const nearMissStorePath = (settings: ResolvedSettings): string =>
-  join(settings.museDir, "near-misses.yaml")
+export const nearMissStorePath = (settings: ResolvedSettings): string => join(settings.museDir, "near-misses.yaml")
 
-export const pairKey = (left: string, right: string): string =>
-  [left, right].slice().sort().join("\0")
+export const pairKey = (left: string, right: string): string => [left, right].slice().sort().join("\0")
 
 export const samePair = (left: NearMissMatch, right: NearMissMatch): boolean =>
   pairKey(left.path, left.candidate) === pairKey(right.path, right.candidate)
 
 export const isReviewedPair = (record: NearMissRecord): boolean => record.status !== "pending"
 
-export const upsertNearMiss = (
-  records: readonly NearMissRecord[],
-  incoming: NearMissRecord,
-): NearMissRecord[] => {
+export const upsertNearMiss = (records: readonly NearMissRecord[], incoming: NearMissRecord): NearMissRecord[] => {
   const next = records.filter((item) => !samePair(item, incoming))
   next.push(incoming)
   return next
@@ -46,10 +41,7 @@ export const decideNearMiss = (
 export const pendingNearMisses = (records: readonly NearMissRecord[]): NearMissRecord[] =>
   records.filter((item) => item.status === "pending")
 
-export const shouldReportNearMiss = (
-  records: readonly NearMissRecord[],
-  match: NearMissMatch,
-): boolean => {
+export const shouldReportNearMiss = (records: readonly NearMissRecord[], match: NearMissMatch): boolean => {
   const existing = records.find((item) => samePair(item, match))
   return !existing || existing.status === "pending"
 }

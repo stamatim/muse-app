@@ -138,10 +138,7 @@ describe("incremental vault open", () => {
       processed: boolean
       fields: Record<string, string>
     }
-    writeFileSync(
-      yamlPath,
-      stringify({ ...current, processed: true, fields: { energy: "8" } }),
-    )
+    writeFileSync(yamlPath, stringify({ ...current, processed: true, fields: { energy: "8" } }))
 
     const report = await run(syncIndex(opened.settings, opened.cache))
     expect(report.probed).toBe(0)
@@ -279,7 +276,9 @@ describe("incremental vault open", () => {
     writeSineWav(join(root, "inbox", "three.wav"), { freq: 440 })
     const controller = new AbortController()
     controller.abort()
-    const failed = await run(identifyInbox(opened.settings, opened.cache, undefined, controller.signal).pipe(Effect.flip))
+    const failed = await run(
+      identifyInbox(opened.settings, opened.cache, undefined, controller.signal).pipe(Effect.flip),
+    )
     expect(failed).toBeInstanceOf(JobCancelled)
   })
 

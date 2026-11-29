@@ -65,7 +65,9 @@ describe("index cache queries", () => {
   test("search and sort run in SQL, not over the full table in memory", () => {
     const cache = IndexCache.memory()
     cache.upsert(track({ path: "/a.wav", room: "inbox", title: "Night Bus", artist: "Dusk", durationSecs: 240 }))
-    cache.upsert(track({ path: "/b.wav", room: "inbox", title: "Dawn", artist: "Zed", durationSecs: 90, format: "flac" }))
+    cache.upsert(
+      track({ path: "/b.wav", room: "inbox", title: "Dawn", artist: "Zed", durationSecs: 90, format: "flac" }),
+    )
     cache.upsert(
       track({
         path: "/c.wav",

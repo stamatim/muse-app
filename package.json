@@ -10,8 +10,8 @@
     "test:js": "bun test packages native/identity native/load-addon.test.ts",
     "typecheck": "bun run --filter @muse/domain typecheck",
     "lint": "oxlint .",
-    "format": "oxfmt packages/domain/src/filename.ts",
-    "format:check": "oxfmt --check packages/domain/src/filename.ts"
+    "format": "oxfmt packages/domain",
+    "format:check": "oxfmt --check packages/domain"
   },
   "engines": {
     "bun": ">=1.2.0"

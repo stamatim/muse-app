@@ -31,7 +31,15 @@ import {
   relocateSidecar,
   survivingIngestPath,
 } from "./ingest.ts"
-import { addSchemaField, ensureMuseSystem, listWorks, readSchema, readWork, removeSchemaField, writeWork } from "./muse-system.ts"
+import {
+  addSchemaField,
+  ensureMuseSystem,
+  listWorks,
+  readSchema,
+  readWork,
+  removeSchemaField,
+  writeWork,
+} from "./muse-system.ts"
 import { destinationDirectory, isInside, resolveSettings, roomForPath } from "./rooms.ts"
 import { assertSupportedPlatform } from "./settings.ts"
 import type {
@@ -270,11 +278,7 @@ export type IndexSyncResult = IndexSyncReport & { tracks: TrackRecord[] }
  * Open-path sync: keep the SQLite cache and only decode files that are new,
  * missing, or whose mtime/size changed (NFR-103).
  */
-export const syncIndex = (
-  resolved: ResolvedSettings,
-  cache: IndexCache,
-  options: SyncIndexOptions = {},
-) =>
+export const syncIndex = (resolved: ResolvedSettings, cache: IndexCache, options: SyncIndexOptions = {}) =>
   Effect.gen(function* () {
     const force = options.force === true
     const refreshWorks = options.refreshWorks !== false
@@ -360,18 +364,12 @@ export const rebuildIndex = (
     return cache.all()
   })
 
-const moveIntoRoom = (
-  resolved: ResolvedSettings,
-  path: string,
-  room: Room,
-  tags: AudioTags,
-) =>
+const moveIntoRoom = (resolved: ResolvedSettings, path: string, room: Room, tags: AudioTags) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
     const directory = destinationDirectory(resolved, room)
     yield* fs.mkdirp(directory)
-    const filename =
-      formatFilename(resolved.filenamePattern, tags, extname(path).replace(/^\./, "")) ?? basename(path)
+    const filename = formatFilename(resolved.filenamePattern, tags, extname(path).replace(/^\./, "")) ?? basename(path)
     const dest = yield* uniqueDestinationEffect(directory, filename, path)
     if (dest !== path) yield* fs.move(path, dest)
     return dest
@@ -445,8 +443,7 @@ export const identifyPath = (
     }
     const decision = decideIdentity(snapshot, existing ? asProbe(existing) : null)
     const info = yield* fs.stat(path)
-    const id =
-      existing?.identity || probe.identityHint || probe.pcmSha256 || path
+    const id = existing?.identity || probe.identityHint || probe.pcmSha256 || path
     const work = yield* readWork(resolved, id)
     const nextWork: WorkRecord = {
       ...work,
@@ -512,7 +509,7 @@ export const identifyPath = (
       const loser = decision.loserPath
       const keeperPath = decision.keeperPath
       const loserTrack = cache.byPath(loser)
-      const loserTags = loser === path ? tagsFromProbe(probe) : (loserTrack ? asProbe(loserTrack).tags : probe.tags)
+      const loserTags = loser === path ? tagsFromProbe(probe) : loserTrack ? asProbe(loserTrack).tags : probe.tags
       const coldPath = yield* moveIntoRoom(resolved, loser, "cold", loserTags)
       cache.removePath(loser)
       const loserProbe = loser === path ? probe : yield* identity.probe(coldPath)
@@ -563,8 +560,7 @@ export const identifyPath = (
     const renamed = yield* Effect.gen(function* () {
       const dest = yield* uniqueDestinationEffect(
         dirname(path),
-        formatFilename(resolved.filenamePattern, probe.tags, extname(path).replace(/^\./, "")) ??
-          basename(path),
+        formatFilename(resolved.filenamePattern, probe.tags, extname(path).replace(/^\./, "")) ?? basename(path),
         path,
       )
       if (dest !== path) yield* fs.move(path, dest)
@@ -699,12 +695,7 @@ export const resolveNearMiss = (
 export const refreshInbox = (resolved: ResolvedSettings, cache: IndexCache) =>
   syncIndex(resolved, cache, { refreshWorks: false, roots: [resolved.inboxPath] })
 
-export const saveMetadata = (
-  resolved: ResolvedSettings,
-  cache: IndexCache,
-  path: string,
-  input: MetadataInput,
-) =>
+export const saveMetadata = (resolved: ResolvedSettings, cache: IndexCache, path: string, input: MetadataInput) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
     const identity = yield* IdentityEngine
@@ -716,8 +707,7 @@ export const saveMetadata = (
     }
     const dest = yield* uniqueDestinationEffect(
       dirname(path),
-      formatFilename(resolved.filenamePattern, input.tags, extname(path).replace(/^\./, "")) ??
-        basename(path),
+      formatFilename(resolved.filenamePattern, input.tags, extname(path).replace(/^\./, "")) ?? basename(path),
       path,
     )
     if (dest !== path) yield* fs.move(path, dest)
@@ -782,12 +772,7 @@ export const markProcessed = (resolved: ResolvedSettings, cache: IndexCache, pat
     return dest
   })
 
-export const setDjLibrary = (
-  resolved: ResolvedSettings,
-  cache: IndexCache,
-  path: string,
-  on: boolean,
-) =>
+export const setDjLibrary = (resolved: ResolvedSettings, cache: IndexCache, path: string, on: boolean) =>
   Effect.gen(function* () {
     const current = cache.byPath(path)
     if (!current) return yield* Effect.fail(new TrackNotFound({ path }))
@@ -851,12 +836,7 @@ export const deleteUnplayable = (
   })
 
 /** Manual room move. Identity and processed stay; the file remains recoverable. */
-export const relocateToRoom = (
-  resolved: ResolvedSettings,
-  cache: IndexCache,
-  path: string,
-  room: Room,
-) =>
+export const relocateToRoom = (resolved: ResolvedSettings, cache: IndexCache, path: string, room: Room) =>
   Effect.gen(function* () {
     const current = cache.byPath(path)
     if (!current) return yield* Effect.fail(new TrackNotFound({ path }))
@@ -934,12 +914,7 @@ export const restoreFromTrash = (
     return { path: dest, restored: true } satisfies RestoreTrashResult
   })
 
-export const ingestUrl = (
-  resolved: ResolvedSettings,
-  cache: IndexCache,
-  url: string,
-  signal?: AbortSignal,
-) =>
+export const ingestUrl = (resolved: ResolvedSettings, cache: IndexCache, url: string, signal?: AbortSignal) =>
   Effect.gen(function* () {
     yield* checkAbort(signal, "Download")
     const downloader = yield* Downloader
@@ -967,7 +942,6 @@ export const ingestUrl = (
 
 export const schemaFields = (resolved: ResolvedSettings) => readSchema(resolved)
 
-export const addField = (resolved: ResolvedSettings, field: SchemaField) =>
-  addSchemaField(resolved, field)
+export const addField = (resolved: ResolvedSettings, field: SchemaField) => addSchemaField(resolved, field)
 
 export { readSchema, addSchemaField, removeSchemaField }

@@ -8,8 +8,7 @@ import { MuseFs, MuseFsLive } from "./fs.ts"
 import { addSchemaField, ensureMuseSystem, readSchema, readWork, writeWork } from "./muse-system.ts"
 import { resolveSettings } from "./rooms.ts"
 
-const run = <A, E>(effect: Effect.Effect<A, E, MuseFs>) =>
-  Effect.runPromise(effect.pipe(Effect.provide(MuseFsLive)))
+const run = <A, E>(effect: Effect.Effect<A, E, MuseFs>) => Effect.runPromise(effect.pipe(Effect.provide(MuseFsLive)))
 
 describe(".muse system", () => {
   test("schema starts empty and stores work yaml by identity", async () => {
