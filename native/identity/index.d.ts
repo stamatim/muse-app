@@ -45,6 +45,9 @@ export interface JsProbeResult {
 
 export declare function probe(path: string): JsProbeResult
 
+/** `probe` on a worker thread. Decoding a whole track would otherwise block every other message. */
+export declare function probeAsync(path: string): Promise<JsProbeResult>
+
 export declare function readCover(path: string): JsCoverArt | null
 
 export declare function readTags(path: string): JsAudioTags

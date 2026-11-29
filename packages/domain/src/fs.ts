@@ -1,5 +1,6 @@
 import { Context, Effect, Layer } from "effect"
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { randomUUID } from "node:crypto"
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 
 import { isAudioFile } from "./audio.ts"
@@ -29,6 +30,8 @@ export class MuseFs extends Context.Service<
     stat(path: string): Effect.Effect<FileInfo, FileIoFailed>
     readText(path: string): Effect.Effect<string, FileIoFailed>
     writeText(path: string, text: string): Effect.Effect<void, FileIoFailed>
+    /** Readers, and Syncthing, see the old text or the new text, never half of it. */
+    writeTextAtomic(path: string, text: string): Effect.Effect<void, FileIoFailed>
     readBytes(path: string): Effect.Effect<Uint8Array, FileIoFailed>
     writeBytes(path: string, bytes: Uint8Array): Effect.Effect<void, FileIoFailed>
     move(from: string, to: string): Effect.Effect<void, FileMoveFailed>
@@ -86,6 +89,21 @@ export const makeNodeFs = (options: NodeFsOptions = {}): MuseFs["Service"] => ({
       try: async () => {
         await mkdir(dirname(path), { recursive: true })
         await writeFile(path, text, "utf8")
+      },
+      catch: (cause) => ioFail("write", path, cause),
+    }),
+  writeTextAtomic: (path: string, text: string) =>
+    Effect.tryPromise({
+      try: async () => {
+        await mkdir(dirname(path), { recursive: true })
+        const partial = join(dirname(path), `.${randomUUID()}.muse-partial`)
+        try {
+          await writeFile(partial, text, "utf8")
+          await rename(partial, path)
+        } catch (cause) {
+          await rm(partial, { force: true })
+          throw cause
+        }
       },
       catch: (cause) => ioFail("write", path, cause),
     }),

@@ -11,3 +11,7 @@ coverage/
 native/identity/identity.*.node
 native/player/player.*.node
 
+
+.hutch/
+apps/desktop/build/
+apps/desktop/artifacts/

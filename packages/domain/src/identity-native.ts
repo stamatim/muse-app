@@ -56,7 +56,12 @@ export const NativeIdentityLive = Layer.effect(
           catch: (cause) => new IdentityFailed({ path, cause: cause instanceof Error ? cause.message : String(cause) }),
         })
       return IdentityEngine.of({
-        probe: (path) => wrap(path, () => toProbe(native.probe(path))),
+        probe: (path) =>
+          Effect.tryPromise({
+            try: async () => toProbe(await native.probeAsync(path)),
+            catch: (cause) =>
+              new IdentityFailed({ path, cause: cause instanceof Error ? cause.message : String(cause) }),
+          }),
         sameWork: (a, b) => Effect.sync(() => native.sameWork(toJsProbe(a), toJsProbe(b))),
         compare: (a, b) =>
           Effect.sync(() => {

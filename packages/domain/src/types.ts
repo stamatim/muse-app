@@ -82,6 +82,8 @@ export type WorkRecord = {
   processed: boolean
   acquired?: Acquired | null
   fields: Record<string, string>
+  /** Source by format. Written by `rememberSource`. */
+  sources?: Record<string, string>
 }
 
 export type TrackRecord = {

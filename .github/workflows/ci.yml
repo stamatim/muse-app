@@ -20,4 +20,6 @@ jobs:
       - run: bun run native:build
       - run: cargo test --workspace
       - run: bun run test:js
+      # Downloads Electrobun's SDK, whose types the desktop app needs.
       - run: bun run typecheck
+      - run: bun run --cwd apps/desktop build:view

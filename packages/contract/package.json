@@ -1,0 +1,23 @@
+{
+  "name": "@muse/contract",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./channel": "./src/channel.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun --bun vitest run"
+  },
+  "dependencies": {
+    "effect": "^4.1.7"
+  },
+  "devDependencies": {
+    "@effect/vitest": "^4.1.7",
+    "@types/bun": "^1.2.0",
+    "typescript": "^5.9.2",
+    "vitest": "^5"
+  }
+}

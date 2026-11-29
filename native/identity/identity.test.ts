@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, test } from "bun:test"
 
-import { convertWavToAiff, probe, readCover, readTags, sameWork, writeCover, writeTags } from "./index.js"
+import { convertWavToAiff, probe, probeAsync, readCover, readTags, sameWork, writeCover, writeTags } from "./index.js"
 
 const writeSineWav = (path: string, freq: number) => {
   const sampleRate = 44100
@@ -88,5 +88,17 @@ describe("native identity", () => {
     expect(readTags(aiff).title).toBe("WIP")
     expect(readCover(aiff)?.mime).toBe("image/jpeg")
     expect(() => convertWavToAiff(wav, aiff)).toThrow("already exists")
+  })
+
+  test("probeAsync gives the same answer without blocking", async () => {
+    const path = join(mkdtempSync(join(tmpdir(), "muse-probe-")), "tone.wav")
+    writeSineWav(path, 440)
+    let ticked = false
+    const pending = probeAsync(path)
+    setTimeout(() => (ticked = true), 0)
+    expect(await pending).toEqual(probe(path))
+    await Bun.sleep(1)
+    expect(ticked).toBe(true)
+    expect((await probeAsync(join(path, "missing.wav"))).playable).toBe(false)
   })
 })
