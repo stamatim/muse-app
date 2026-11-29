@@ -539,7 +539,6 @@ describe("after a crash", () => {
                   Effect.forkDetach,
                 )
                 while (!finished && !muse.hasCrashed()) yield* muse.breathe(5)
-                yield* muse.breathe(20)
                 yield* muse.recover
 
                 // One file, whole, with one of the covers it should have, and nothing half-made.

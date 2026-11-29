@@ -103,15 +103,18 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
   let afterCoverWrite = () => {}
   let beforeMove: (from: string, to: string) => Effect.Effect<void, FileMoveFailed> = () => Effect.void
   let writesLeft = Infinity
+  let run: { crashed: boolean } = { crashed: false }
 
   /** What one run of the app sees. Once it has crashed, nothing it does reaches the disk. */
   const edgesOfOneRun = () => {
-    let crashed = false
+    const self: { crashed: boolean } = { crashed: false }
+    run = self
     const write = <A, E>(effect: Effect.Effect<A, E>) =>
       Effect.suspend(() => {
-        if (writesLeft <= 0) crashed = true
-        else writesLeft -= 1
-        return crashed ? Effect.never : effect
+        if (writesLeft <= 0) self.crashed = true
+        if (self.crashed) return Effect.never
+        writesLeft -= 1
+        return effect
       })
     return faked.pipe(
       Context.add(IdentityEngine, {
@@ -192,9 +195,11 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
     crashAfterWrites: (count: number) => {
       writesLeft = count
     },
-    hasCrashed: () => writesLeft <= 0,
+    /** Whether it has tried the write it died on, so everything before that is on the disk. */
+    hasCrashed: () => run.crashed,
     /** Starts the app again after a crash, which ran no shutdown code. */
     recover: Effect.gen(function* () {
+      run.crashed = true
       writesLeft = Infinity
       client = yield* start
     }),
