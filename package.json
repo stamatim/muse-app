@@ -2,20 +2,16 @@
   "name": "muse-app",
   "private": true,
   "type": "module",
-  "workspaces": ["apps/*", "packages/*", "native/*"],
+  "workspaces": ["packages/*", "native/identity"],
   "scripts": {
-    "dev": "bun run --filter muse-desktop dev",
-    "native:build": "bun run --filter @muse/identity build && bun run --filter @muse/player build",
-    "native:build:release": "bun run --filter @muse/identity build:release && bun run --filter @muse/player build:release",
-    "test": "bun run native:build && cargo test --workspace && bun test",
-    "test:js": "bun test",
-    "typecheck": "bun run --filter @muse/domain typecheck && bun run --filter muse-desktop typecheck",
+    "native:build": "bun run --filter @muse/identity build",
+    "native:build:release": "bun run --filter @muse/identity build:release",
+    "test": "bun run native:build && cargo test --workspace && bun run test:js",
+    "test:js": "bun test packages native/identity native/load-addon.test.ts",
+    "typecheck": "bun run --filter @muse/domain typecheck",
     "lint": "oxlint .",
-    "format": "oxfmt apps/desktop/src/library apps/desktop/src/library-app.tsx apps/desktop/src/library-app.test.tsx apps/desktop/src/menu-nav.test.ts apps/desktop/src/components/ui/segmented.tsx apps/desktop/src/components/ui/primitives.interact.test.tsx apps/desktop/src/contrast.test.ts packages/domain/src/filename.ts",
-    "format:check": "oxfmt --check apps/desktop/src/library apps/desktop/src/library-app.tsx apps/desktop/src/library-app.test.tsx apps/desktop/src/menu-nav.test.ts apps/desktop/src/components/ui/segmented.tsx apps/desktop/src/components/ui/primitives.interact.test.tsx apps/desktop/src/contrast.test.ts packages/domain/src/filename.ts",
-    "ds:sync-tokens": "bun scripts/sync-ds-tokens.ts",
-    "ds:refresh-snapshot": "bun scripts/refresh-ds-snapshot.ts",
-    "package:macos": "bun scripts/package-macos.ts"
+    "format": "oxfmt packages/domain/src/filename.ts",
+    "format:check": "oxfmt --check packages/domain/src/filename.ts"
   },
   "engines": {
     "bun": ">=1.2.0"
