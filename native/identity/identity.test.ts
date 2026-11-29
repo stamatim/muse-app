@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, test } from "bun:test"
 
-import { probe, readTags, sameWork, writeTags } from "./index.js"
+import { convertWavToAiff, probe, readCover, readTags, sameWork, writeCover, writeTags } from "./index.js"
 
 const writeSineWav = (path: string, freq: number) => {
   const sampleRate = 44100
@@ -63,6 +63,8 @@ describe("native identity", () => {
       remixer: "A Friend",
       label: "Workshop",
       genres: "minimal, techno",
+      isrc: "GBKPL2612345",
+      catalogNumber: "WRK-001",
       hasCover: false,
     })
     const tags = readTags(path)
@@ -70,5 +72,21 @@ describe("native identity", () => {
     expect(tags.artist).toBe("Dusk")
     expect(tags.remixer).toBe("A Friend")
     expect(tags.label).toBe("Workshop")
+    expect(tags.isrc).toBe("GBKPL2612345")
+    expect(tags.catalogNumber).toBe("WRK-001")
+  })
+
+  test("converts WAV to AIFF with the same identity, then tags it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "muse-id-"))
+    const wav = join(dir, "wip.wav")
+    const aiff = join(dir, "wip.aiff")
+    writeSineWav(wav, 440)
+    convertWavToAiff(wav, aiff)
+    writeTags(aiff, { title: "WIP", hasCover: false })
+    writeCover(aiff, "image/jpeg", Buffer.from([0xff, 0xd8, 0xff, 0xd9]))
+    expect(probe(aiff).identityHint).toBe(probe(wav).identityHint)
+    expect(readTags(aiff).title).toBe("WIP")
+    expect(readCover(aiff)?.mime).toBe("image/jpeg")
+    expect(() => convertWavToAiff(wav, aiff)).toThrow("already exists")
   })
 })

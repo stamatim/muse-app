@@ -3,10 +3,13 @@
 //! Rust decides whether two files are the same work: same decoded audio,
 //! independent of name, store, or container. Effect decides what to do with a match.
 
+mod aiff;
+mod convert;
 mod decode;
 mod fingerprint;
 mod tags;
 
+pub use convert::convert_wav_to_aiff;
 pub use tags::{read_cover, read_tags, write_cover, write_tags, AudioTags, CoverArt};
 
 use sha2::{Digest, Sha256};
@@ -22,6 +25,8 @@ pub enum IdentityError {
     Io(#[from] std::io::Error),
     #[error("tags: {0}")]
     Tags(String),
+    #[error("convert: {0}")]
+    Convert(String),
 }
 
 #[derive(Debug, Clone)]
@@ -224,6 +229,8 @@ mod tests {
                 genres: Some("minimal, techno".into()),
                 remixer: Some("A Friend".into()),
                 label: Some("Workshop".into()),
+                isrc: None,
+                catalog_number: None,
                 bpm: None,
                 key: None,
                 has_cover: false,

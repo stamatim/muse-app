@@ -12,6 +12,8 @@ pub struct JsAudioTags {
     pub genres: Option<String>,
     pub remixer: Option<String>,
     pub label: Option<String>,
+    pub isrc: Option<String>,
+    pub catalog_number: Option<String>,
     pub bpm: Option<String>,
     pub key: Option<String>,
     pub has_cover: bool,
@@ -98,6 +100,12 @@ pub fn write_cover(path: String, mime: String, bytes: Buffer) -> Result<()> {
         .map_err(|err| Error::from_reason(err.to_string()))
 }
 
+/// Lossless. Throws for float, compressed, 8-bit, surround or truncated WAVs, and if `dest` exists.
+#[napi]
+pub fn convert_wav_to_aiff(source: String, dest: String) -> Result<()> {
+    muse_identity::convert_wav_to_aiff(&source, &dest).map_err(|err| Error::from_reason(err.to_string()))
+}
+
 fn to_js_tags(tags: muse_identity::AudioTags) -> JsAudioTags {
     JsAudioTags {
         title: tags.title,
@@ -109,6 +117,8 @@ fn to_js_tags(tags: muse_identity::AudioTags) -> JsAudioTags {
         genres: tags.genres,
         remixer: tags.remixer,
         label: tags.label,
+        isrc: tags.isrc,
+        catalog_number: tags.catalog_number,
         bpm: tags.bpm,
         key: tags.key,
         has_cover: tags.has_cover,
@@ -126,6 +136,8 @@ fn from_js_tags(tags: JsAudioTags) -> muse_identity::AudioTags {
         genres: tags.genres,
         remixer: tags.remixer,
         label: tags.label,
+        isrc: tags.isrc,
+        catalog_number: tags.catalog_number,
         bpm: tags.bpm,
         key: tags.key,
         has_cover: tags.has_cover,

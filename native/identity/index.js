@@ -699,6 +699,7 @@ if (!nativeBinding) {
 }
 
 module.exports = nativeBinding
+module.exports.convertWavToAiff = nativeBinding.convertWavToAiff
 module.exports.fingerprintSimilarity = nativeBinding.fingerprintSimilarity
 module.exports.probe = nativeBinding.probe
 module.exports.readCover = nativeBinding.readCover

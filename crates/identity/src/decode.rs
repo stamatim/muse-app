@@ -1,5 +1,6 @@
 use sha2::{Digest, Sha256};
 use std::fs::File;
+use std::io::Seek;
 use std::path::Path;
 use symphonia::core::audio::{AudioBufferRef, SampleBuffer, SignalSpec};
 use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
@@ -10,7 +11,7 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
 use crate::fingerprint::FingerprinterSink;
-use crate::{format_from_path, IdentityError};
+use crate::{aiff, format_from_path, IdentityError};
 
 #[derive(Debug, Clone)]
 pub struct AudioInfo {
@@ -26,7 +27,9 @@ pub struct AudioInfo {
 }
 
 pub fn decode_pcm(path: &str) -> Result<AudioInfo, IdentityError> {
-    let file = File::open(path)?;
+    let mut file = File::open(path)?;
+    let frame_limit = aiff::stated_frames(&mut file)?.unwrap_or(u64::MAX);
+    file.rewind()?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
     if let Some(ext) = Path::new(path).extension().and_then(|e| e.to_str()) {
@@ -98,12 +101,14 @@ pub fn decode_pcm(path: &str) -> Result<AudioInfo, IdentityError> {
 
         if let Some(buf) = sample_buf.as_mut() {
             copy_decoded(buf, &decoded);
-            let chunk = buf.samples();
+            let channels = spec.map(|s| s.channels.count()).unwrap_or(1).max(1);
+            let room = (frame_limit - frame_count).saturating_mul(channels as u64);
+            let all = buf.samples();
+            let chunk = &all[..all.len().min(usize::try_from(room).unwrap_or(usize::MAX))];
             for sample in chunk {
                 hasher.update(sample.to_le_bytes());
             }
             samples.extend_from_slice(chunk);
-            let channels = spec.map(|s| s.channels.count()).unwrap_or(1).max(1);
             frame_count += chunk.len() as u64 / channels as u64;
         }
     }
