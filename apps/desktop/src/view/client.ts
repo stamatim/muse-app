@@ -20,6 +20,13 @@ export const historyAtom = MuseClient.runtime.atom(
   Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchHistory", undefined))),
 )
 
+/** Whether this machine may change the vault. */
+export const writerAtom = MuseClient.runtime.atom(
+  Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchWriter", undefined))),
+)
+
+export const takeOverAtom = MuseClient.mutation("TakeOver")
+
 export const openVaultAtom = MuseClient.mutation("OpenVault")
 
 /** Asks for a folder and opens it. Does nothing if the user cancels. */

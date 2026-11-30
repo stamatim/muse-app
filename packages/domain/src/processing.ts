@@ -1,6 +1,14 @@
 import { Effect, Semaphore } from "effect"
 import { basename, dirname, extname, join, sep } from "node:path"
-import { ChangeFailed, CoverRejected, type InboxTrack, MAX_COVER_BYTES, NameTaken, NotReady } from "@muse/contract"
+import {
+  ChangeFailed,
+  CoverRejected,
+  type InboxTrack,
+  MAX_COVER_BYTES,
+  NameTaken,
+  NotReady,
+  NotWriter,
+} from "@muse/contract"
 
 import { isAudioFile } from "./audio.ts"
 import { normaliseCover, thumbnail } from "./cover.ts"
@@ -28,15 +36,33 @@ const whereAfter = (changes: readonly JournalChange[], change: CoverChange): str
     .reduce((at, { move }) => (move.from === at ? move.to : at), change.cover.path)
 
 /** Everything that changes a track's file or place. One change at a time, and never cut off halfway. */
-export const openProcessing = (vault: Vault, inbox: Inbox, journal: Journal) =>
+export const openProcessing = (
+  vault: Vault,
+  inbox: Inbox,
+  journal: Journal,
+  /** Asked before each change. */
+  mayChange: Effect.Effect<void, NotWriter>,
+) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
     const identity = yield* IdentityEngine
     const changing = yield* Semaphore.make(1)
+    let isClosed = false
 
     /** A page reload interrupts its requests. A change that has begun still finishes. */
     const asOneChange = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      changing.withPermits(1)(Effect.uninterruptible(effect))
+      changing.withPermits(1)(
+        Effect.uninterruptible(
+          Effect.gen(function* () {
+            if (isClosed) return yield* new NotWriter()
+            yield* mayChange
+            return yield* effect
+          }),
+        ),
+      )
+
+    // Waits for a change that has begun, so the lock is never let go of, or the Journal read again, during one.
+    yield* Effect.addFinalizer(() => changing.withPermits(1)(Effect.sync(() => (isClosed = true))))
 
     const failed = (path: string) =>
       Effect.mapError((error: { readonly cause: string }) => new ChangeFailed({ path, reason: error.cause }))

@@ -8,6 +8,7 @@ import { approveAtom, setCoverAtom } from "./client.ts"
 import { Cover } from "./cover.tsx"
 import { Inspector } from "./inspector.tsx"
 import { Badge, SectionTitle } from "./ui.tsx"
+import { useIsWriter } from "./writer.tsx"
 import { duration, errorText, missingBadge, missingSentence, placeInInbox, trackName } from "./words.ts"
 
 const imageIn = (data: DataTransfer | null): File | undefined =>
@@ -79,6 +80,7 @@ export const Triage = ({
   const selected = order.find((track) => track.path === picked) ?? order[0] ?? null
   const list = useRef<HTMLDivElement>(null)
   const actions = useActions(onUndo)
+  const isWriter = useIsWriter()
 
   const select = (path: string) => {
     setPicked(path)
@@ -88,7 +90,7 @@ export const Triage = ({
   }
 
   const approve = async (track: InboxTrack) => {
-    if (actions.busy || track.lane !== "ready") return
+    if (!isWriter || actions.busy || track.lane !== "ready") return
     const at = ready.indexOf(track)
     const next = ready[at + 1] ?? ready[at - 1]
     if ((await actions.approve(track)) && next) select(next.path)
@@ -232,6 +234,7 @@ export const Triage = ({
         <Inspector
           track={selected}
           busy={actions.busy}
+          readOnly={!isWriter}
           dropping={dropOn === selected.path}
           onApprove={() => void approve(selected)}
         />

@@ -14,6 +14,7 @@ import { Triage } from "./triage.tsx"
 import { Toasts } from "./toasts.tsx"
 import { Button } from "./ui.tsx"
 import { useUndo } from "./undo.ts"
+import { ReadOnlyBanner } from "./writer.tsx"
 
 export const App = () => {
   const inbox = useAtomValue(inboxAtom)
@@ -100,16 +101,21 @@ const Rooms = ({ vault, tracks }: { vault: VaultInfo; tracks: readonly InboxTrac
     <>
       <div className="flex h-full">
         <Sidebar vault={vault} tracks={tracks} place={place} onPlace={setPlace} />
-        {place === "History" ? (
-          <History onUndo={undo} />
-        ) : (
-          <Triage
-            key={place}
-            source={place === "All" ? null : place}
-            tracks={place === "All" ? tracks : tracks.filter((track) => track.source === place)}
-            onUndo={undo}
-          />
-        )}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <ReadOnlyBanner />
+          <div className="flex min-h-0 flex-1">
+            {place === "History" ? (
+              <History onUndo={undo} />
+            ) : (
+              <Triage
+                key={place}
+                source={place === "All" ? null : place}
+                tracks={place === "All" ? tracks : tracks.filter((track) => track.source === place)}
+                onUndo={undo}
+              />
+            )}
+          </div>
+        </div>
       </div>
       <Toasts />
     </>

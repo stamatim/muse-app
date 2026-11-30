@@ -91,6 +91,14 @@ export class ChangeFailed extends Schema.TaggedError<ChangeFailed>()("ChangeFail
   reason: Schema.String,
 }) {}
 
+/** Another machine is the Writer. Nothing was changed. */
+export class NotWriter extends Schema.TaggedError<NotWriter>()("NotWriter", {}) {}
+
+/** The Writer has checked in too recently to be taken over from. */
+export class WriterBusy extends Schema.TaggedError<WriterBusy>()("WriterBusy", {
+  holder: Schema.NullOr(Schema.String),
+}) {}
+
 export class CoverRejected extends Schema.TaggedError<CoverRejected>()("CoverRejected", {
   path: Schema.String,
   reason: Schema.Literals(["too small", "unreadable", "too large"]),
@@ -123,6 +131,19 @@ export type HistoryEntry = typeof HistoryEntry.Type
 /** What a move did: the file's new path, and the Journal entry that undoes it. */
 export const Moved = Schema.Struct({ path: Schema.String, entry: Schema.String })
 
+/** Whether this machine may change the vault, and who may if not (ADR-0020). */
+export const WriterStatus = Schema.Struct({
+  role: Schema.Literals(["writer", "reader"]),
+  /** This machine was away too long and is waiting to hear whether another took over. */
+  resuming: Schema.Boolean,
+  /** Null on the Writer, when nobody holds the lock, or when it can't be read. */
+  holder: Schema.NullOr(Schema.Struct({ name: Schema.String, thisMachine: Schema.Boolean })),
+  /** ISO 8601, UTC. */
+  lastCheckIn: Schema.NullOr(Schema.String),
+  canTakeOver: Schema.Boolean,
+})
+export type WriterStatus = typeof WriterStatus.Type
+
 /** Everything the UI can ask of the domain. The only way the two talk (ADR-0017). */
 export class MuseRpcs extends RpcGroup.make(
   /** Asks the shell for a folder. Null when the user cancels. */
@@ -135,28 +156,32 @@ export class MuseRpcs extends RpcGroup.make(
   }),
   /** The Inbox now, then again after every change. */
   Rpc.make("WatchInbox", { success: InboxState, stream: true }),
+  /** Who may change the vault, then again after every change. Null until a vault is open. */
+  Rpc.make("WatchWriter", { success: Schema.NullOr(WriterStatus), stream: true }),
+  /** Makes this machine the Writer. Refused while another one is checking in. */
+  Rpc.make("TakeOver", { error: Schema.Union([NotReady, WriterBusy, ChangeFailed, VaultUnavailable]) }),
   /** Checks, renames and moves one Ready track into the Library. */
   Rpc.make("Approve", {
     payload: { path: Schema.String },
     success: Moved,
-    error: Schema.Union([NotReady, NameTaken, ChangeFailed]),
+    error: Schema.Union([NotReady, NotWriter, NameTaken, ChangeFailed]),
   }),
   /** Moves a Library track back to its Source's Inbox folder. */
   Rpc.make("Unprocess", {
     payload: { path: Schema.String },
     success: Moved,
-    error: Schema.Union([NotReady, ChangeFailed]),
+    error: Schema.Union([NotReady, NotWriter, ChangeFailed]),
   }),
   /** Makes an image the cover of an Inbox track. */
   Rpc.make("SetCover", {
     payload: { path: Schema.String, image: Schema.Uint8Array },
-    error: Schema.Union([NotReady, CoverRejected, ChangeFailed]),
+    error: Schema.Union([NotReady, NotWriter, CoverRejected, ChangeFailed]),
   }),
   /** Reverses one action, or the last one that can be. Returns the action it reversed. */
   Rpc.make("Undo", {
     payload: { entry: Schema.NullOr(Schema.String) },
     success: HistoryEntry,
-    error: Schema.Union([NotReady, NameTaken, ChangeFailed]),
+    error: Schema.Union([NotReady, NotWriter, NameTaken, ChangeFailed]),
   }),
   /** Recent actions, newest first, then again after every change. */
   Rpc.make("WatchHistory", { success: Schema.Array(HistoryEntry), stream: true }),

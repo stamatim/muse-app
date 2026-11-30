@@ -5,6 +5,7 @@ import type { HistoryEntry } from "@muse/contract"
 
 import { historyAtom } from "./client.ts"
 import { Badge, Button, SectionTitle } from "./ui.tsx"
+import { useIsWriter } from "./writer.tsx"
 import { actionText, dayOf, fileName, timeOf } from "./words.ts"
 
 const byDay = (entries: readonly HistoryEntry[]): readonly (readonly [string, readonly HistoryEntry[]])[] => [
@@ -13,6 +14,7 @@ const byDay = (entries: readonly HistoryEntry[]): readonly (readonly [string, re
 
 export const History = ({ onUndo }: { onUndo: (entry: string) => Promise<void> }) => {
   const history = useAtomValue(historyAtom)
+  const isWriter = useIsWriter()
   const [undoing, setUndoing] = useState<string | null>(null)
   const entries = AsyncResult.isSuccess(history) ? history.value : []
 
@@ -53,7 +55,7 @@ export const History = ({ onUndo }: { onUndo: (entry: string) => Promise<void> }
                     {entry.undoable ? (
                       <Button
                         size="sm"
-                        disabled={undoing !== null}
+                        disabled={!isWriter || undoing !== null}
                         onClick={() => void undo(entry.id)}
                         aria-label={`Undo: ${actionText(entry)} ${fileName(entry.to)}`}
                       >

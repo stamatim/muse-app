@@ -27,7 +27,7 @@ describe("opening a vault", () => {
       Effect.gen(function* () {
         const info = yield* muse.open
         expect(info).toEqual({ path: muse.vault, name: "vault" })
-        expect(muse.list(".")).toEqual([".muse", "Cold storage", "Inbox", "Library"])
+        expect(muse.list(".")).toEqual([".muse", ".stignore", "Cold storage", "Inbox", "Library"])
         expect(muse.list("Inbox")).toEqual(["Beatport", "Downtify", "Other", "WIP"])
         expect((yield* muse.currentInbox).vault).toEqual(info)
       }),

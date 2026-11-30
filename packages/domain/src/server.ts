@@ -1,5 +1,7 @@
 import { Effect, Exit, Layer, Scope, Semaphore, Stream, SubscriptionRef } from "effect"
-import { type HistoryEntry, type InboxState, MuseRpcs, NotReady } from "@muse/contract"
+import { hostname } from "node:os"
+import { randomUUID } from "node:crypto"
+import { type HistoryEntry, type InboxState, MuseRpcs, NotReady, NotWriter, type WriterStatus } from "@muse/contract"
 
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
@@ -7,26 +9,53 @@ import { openInbox } from "./inbox.ts"
 import { openJournal } from "./journal.ts"
 import { MachineState, Shell, VaultWatcher } from "./ports.ts"
 import { openProcessing } from "./processing.ts"
-import { prepareVault, vaultAt, vaultInfo } from "./vault.ts"
+import type { Role } from "./role.ts"
+import { checkVault, prepareVault, type Vault, vaultAt, vaultInfo } from "./vault.ts"
+import { ignoreCache, openWriter, type Writer } from "./writer.ts"
 
-/** Remembers the last vault in a small JSON file outside any vault. */
-export const machineStateLayer = (file: string) =>
+type Run = { readonly name: string; readonly session: string; readonly isRunning: (session: string) => boolean }
+
+const thisRun = (): Run => ({
+  // Only the first part: the rest depends on the network.
+  name: hostname().split(".")[0] || "Another machine",
+  session: String(process.pid),
+  isRunning: (session) => {
+    try {
+      return Number(session) > 0 && process.kill(Number(session), 0)
+    } catch (error) {
+      return (error as { code?: string }).code === "EPERM"
+    }
+  },
+})
+
+/** Remembers the last vault, and an id for this machine, in a small JSON file outside any vault. */
+export const machineStateLayer = (file: string, { name, session, isRunning }: Run = thisRun()) =>
   Layer.effect(
     MachineState,
     Effect.gen(function* () {
       const fs = yield* MuseFs
+      const read = fs.readText(file).pipe(
+        Effect.map((text) => {
+          const saved = JSON.parse(text) as { lastVault?: unknown; machine?: unknown } | null
+          return {
+            lastVault: typeof saved?.lastVault === "string" ? saved.lastVault : null,
+            machine: typeof saved?.machine === "string" ? saved.machine : null,
+          }
+        }),
+        Effect.catchCause(() => Effect.succeed({ lastVault: null, machine: null })),
+      )
+      const save = (lastVault: string | null) =>
+        fs
+          .writeAtomic(file, `${JSON.stringify({ lastVault, machine: id }, null, 2)}\n`)
+          .pipe(Effect.catch((error) => Effect.logWarning("Could not remember this machine", error)))
+      const saved = yield* read
+      const id = saved.machine ?? randomUUID()
+      if (!saved.machine) yield* save(saved.lastVault)
       return {
-        lastVault: fs.readText(file).pipe(
-          Effect.map((text) => {
-            const saved = JSON.parse(text) as { lastVault?: unknown } | null
-            return typeof saved?.lastVault === "string" ? saved.lastVault : null
-          }),
-          Effect.catchCause(() => Effect.succeed(null)),
-        ),
-        rememberVault: (path: string) =>
-          fs
-            .writeAtomic(file, `${JSON.stringify({ lastVault: path }, null, 2)}\n`)
-            .pipe(Effect.catch((error) => Effect.logWarning("Could not remember the vault", error))),
+        lastVault: Effect.map(read, ({ lastVault }) => lastVault),
+        rememberVault: save,
+        me: { id, name, session },
+        isRunning,
       }
     }),
   )
@@ -38,53 +67,119 @@ export const MuseServerLayer = MuseRpcs.toLayer(
   Effect.gen(function* () {
     const machine = yield* MachineState
     const shell = yield* Shell
-    const context = yield* Effect.context<MuseFs | IdentityEngine | VaultWatcher>()
+    const context = yield* Effect.context<MuseFs | IdentityEngine | VaultWatcher | MachineState>()
     const appScope = yield* Effect.scope
     const state = yield* SubscriptionRef.make(NO_VAULT)
     const history = yield* SubscriptionRef.make<readonly HistoryEntry[]>([])
+    const writerStatus = yield* SubscriptionRef.make<WriterStatus | null>(null)
     const oneAtATime = yield* Semaphore.make(1)
+
     let open: {
-      readonly root: string
+      readonly vault: Vault
       readonly scope: Scope.Closeable
-      readonly processing: Effect.Success<ReturnType<typeof openProcessing>>
+      readonly writer: Writer
+      rooms: Rooms
     } | null = null
 
-    const processing = (path: string) =>
-      Effect.suspend(() =>
-        open ? Effect.succeed(open.processing) : Effect.fail(new NotReady({ path, reason: "No vault is open." })),
+    /** What one role sees of a vault. Opened afresh when the role changes. */
+    const openRooms = Effect.fnUntraced(function* (vault: Vault, vaultScope: Scope.Scope, writer: Writer, role: Role) {
+      const scope = yield* Scope.fork(vaultScope)
+      return yield* Effect.gen(function* () {
+        if (role === "writer") yield* prepareVault(vault)
+        // First, so the Inbox never sees what an interrupted change left behind.
+        const journal = yield* openJournal(vault, role)
+        const inbox = yield* openInbox(vault, role)
+        return { role, scope, inbox, journal, processing: yield* openProcessing(vault, inbox, journal, writer.ensure) }
+      }).pipe(
+        Scope.provide(scope),
+        Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
       )
+    })
+    type Rooms = Effect.Success<ReturnType<typeof openRooms>>
+
+    const show = Effect.fnUntraced(function* (vault: Vault, { inbox, journal, scope }: Rooms) {
+      yield* inbox.changes.pipe(
+        Stream.runForEach((tracks) =>
+          SubscriptionRef.set(state, { vault: vaultInfo(vault), unavailable: null, tracks }),
+        ),
+        Effect.forkIn(scope),
+      )
+      yield* journal.history.pipe(
+        Stream.runForEach((entries) => SubscriptionRef.set(history, entries)),
+        Effect.forkIn(scope),
+      )
+    })
+
+    /** Opens the rooms again if this machine has become, or is no longer, the Writer. */
+    const followRole = oneAtATime.withPermits(1)(
+      Effect.gen(function* () {
+        const now = open
+        if (!now) return
+        const role = yield* now.writer.role
+        if (role === now.rooms.role) return
+        const before = now.rooms
+        const next = yield* openRooms(now.vault, now.scope, now.writer, role)
+        now.rooms = next
+        yield* Scope.close(before.scope, Exit.void)
+        yield* show(now.vault, next)
+      }).pipe(Effect.provideContext(context)),
+    )
+
+    const noVault = (path: string) => new NotReady({ path, reason: "No vault is open." })
+
+    /** Every command that changes the vault goes through here. */
+    const asWriter = (path: string) =>
+      Effect.gen(function* () {
+        if (!open) return yield* noVault(path)
+        if (open.rooms.role !== "writer") return yield* new NotWriter()
+        return open.rooms.processing
+      })
 
     const openVault = (path: string) =>
       oneAtATime.withPermits(1)(
         Effect.gen(function* () {
           const vault = vaultAt(path)
           const info = vaultInfo(vault)
-          yield* prepareVault(vault)
-          if (open?.root === vault.root) return info
+          yield* checkVault(vault)
+          if (open?.vault.root === vault.root) {
+            if (open.rooms.role === "writer") yield* prepareVault(vault)
+            return info
+          }
 
           const previous = open
-          // First, so the Inbox never sees what an interrupted change left behind.
-          const journal = yield* openJournal(vault)
           const scope = yield* Scope.fork(appScope)
-          const inbox = yield* openInbox(vault).pipe(
+          const [writer, rooms] = yield* Effect.gen(function* () {
+            yield* ignoreCache(vault)
+            const writer = yield* openWriter(vault)
+            return [writer, yield* openRooms(vault, scope, writer, yield* writer.role)] as const
+          }).pipe(
             Scope.provide(scope),
             Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
           )
-          open = { root: vault.root, scope, processing: yield* openProcessing(vault, inbox, journal) }
+          open = { vault, scope, writer, rooms }
           if (previous) yield* Scope.close(previous.scope, Exit.void)
           yield* SubscriptionRef.set(state, { vault: info, unavailable: null, tracks: [] })
-          yield* inbox.changes.pipe(
-            Stream.runForEach((tracks) => SubscriptionRef.set(state, { vault: info, unavailable: null, tracks })),
+          yield* show(vault, rooms)
+          yield* writer.changes.pipe(
+            Stream.runForEach((status) => SubscriptionRef.set(writerStatus, status)),
             Effect.forkIn(scope),
           )
-          yield* journal.history.pipe(
-            Stream.runForEach((entries) => SubscriptionRef.set(history, entries)),
+          yield* writer.changes.pipe(
+            Stream.runForEach(() =>
+              followRole.pipe(Effect.catch((error) => Effect.logWarning("Following the Writer lock", error))),
+            ),
             Effect.forkIn(scope),
           )
           yield* machine.rememberVault(vault.root)
           return info
         }).pipe(Effect.provideContext(context)),
       )
+
+    const takeOver = Effect.gen(function* () {
+      if (!open) return yield* noVault("")
+      yield* open.writer.takeOver
+      yield* followRole
+    })
 
     const last = yield* machine.lastVault
     if (last) {
@@ -96,13 +191,16 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     }
 
     return {
-      Approve: ({ path }) => Effect.flatMap(processing(path), (open) => open.approve(path)),
-      Unprocess: ({ path }) => Effect.flatMap(processing(path), (open) => open.unprocess(path)),
-      SetCover: ({ path, image }) => Effect.flatMap(processing(path), (open) => open.setCover(path, image)),
-      Undo: ({ entry }) => Effect.flatMap(processing(""), (open) => open.undo(entry)),
+      Approve: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.approve(path)),
+      Unprocess: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.unprocess(path)),
+      SetCover: ({ path, image }) => Effect.flatMap(asWriter(path), (open) => open.setCover(path, image)),
+      Undo: ({ entry }) => Effect.flatMap(asWriter(""), (open) => open.undo(entry)),
       WatchHistory: () => SubscriptionRef.changes(history).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
+      WatchWriter: () =>
+        SubscriptionRef.changes(writerStatus).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
+      TakeOver: () => takeOver,
       GetCover: ({ path, size }) =>
-        Effect.suspend(() => (open ? open.processing.getCover(path, size) : Effect.succeed(null))),
+        Effect.suspend(() => (open ? open.rooms.processing.getCover(path, size) : Effect.succeed(null))),
       ChooseVaultFolder: () => shell.chooseFolder,
       OpenVault: ({ path }) => openVault(path),
       // A slow reader only ever needs the newest state.

@@ -15,3 +15,6 @@ Two machines processing the same Inbox file would create duplicates or Syncthing
 - Each Mac writes its own rekordbox status file into `.muse/`; the Writer treats a track as in rekordbox if any machine reports it.
 - Syncthing `*.sync-conflict-*` files are never ingested; they surface as Sync conflict cards.
 - v1 ships for macOS only (ADR-0013 stands); the Linux laptop holds a replica.
+- The lock is `.muse/writer.yaml`. The Writer checks in every minute, a lock five minutes old may be taken over, and quitting lets go of it. A Writer that couldn't check in for four minutes (sleep, a full disk) stops, and carries on only after a minute in which no takeover arrived.
+- Syncing takes time, so two machines that can't reach each other can both be the Writer until they can. The lock's `term` goes up with each change of Writer; the higher term wins, then the earlier claim.
+- `.stignore` never syncs, so every machine writes its own. It only works when the vault is the Syncthing folder itself.
