@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs"
+import { copyFileSync, linkSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { convertWavToAiff } from "@muse/identity"
 import type { InboxState } from "@muse/contract"
@@ -195,6 +195,35 @@ describe("a Duplicate in the same format", () => {
         yield* muse.open
         yield* filesBecome(muse, ["Inbox/WIP/b older.mp3", "Cold storage/Duplicates/a newer.mp3"])
         yield* staysSo(muse, ["Inbox/WIP/b older.mp3", "Cold storage/Duplicates/a newer.mp3"])
+      }),
+    ),
+  )
+
+  it.effect("of another Inbox file goes there, whatever other format waits beside them", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        for (const [n, name] of ["oldest.aiff", "older.mp3", "newer.mp3"].entries()) {
+          yield* put(muse, `Inbox/WIP/${name}`)
+          utimesSync(muse.abs(`Inbox/WIP/${name}`), 1_000 + n, 1_000 + n)
+        }
+        yield* muse.open
+        const left = ["Inbox/WIP/oldest.aiff", "Inbox/WIP/older.mp3", "Cold storage/Duplicates/newer.mp3"]
+        yield* filesBecome(muse, left)
+        yield* staysSo(muse, left)
+      }),
+    ),
+  )
+
+  it.effect("of a file the user put back in the Inbox goes there, even if it is older", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        yield* withKeeper(muse)
+        utimesSync(muse.abs(KEEPER), 2_000, 2_000)
+        const { path } = yield* muse.client.Unprocess({ path: KEEPER })
+        muse.place("Inbox/WIP/older.mp3", { freq: 440 })
+        utimesSync(muse.abs("Inbox/WIP/older.mp3"), 1_000, 1_000)
+        muse.emit("Inbox/WIP/older.mp3")
+        yield* filesBecome(muse, [path, "Cold storage/Duplicates/older.mp3"])
       }),
     ),
   )
@@ -557,14 +586,40 @@ describe("approving", () => {
     ),
   )
 
-  it.effect("doesn’t wait for an empty or a broken file", () =>
+  it.effect.each([
+    ["an empty", ""],
+    ["a broken", "not audio"],
+  ])("doesn’t wait for %s file", ([, contents]) =>
     withHarness((muse) =>
       Effect.gen(function* () {
-        muse.place("Library/empty.mp3", "")
-        muse.place("Library/broken.mp3", "not audio")
+        muse.place("Library/a.mp3", contents)
         yield* muse.open
         yield* put(muse, "Inbox/WIP/x.mp3")
         yield* seen(muse, "Inbox/WIP/x.mp3")
+        yield* muse.client.Approve({ path: "Inbox/WIP/x.mp3" })
+      }),
+    ),
+  )
+
+  it.effect("counts down to nothing when the last file turns out to be empty", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        muse.place("Library/empty.mp3", "")
+        yield* muse.open
+        yield* libraryRead(muse)
+      }),
+    ),
+  )
+
+  it.effect("doesn’t wait for a Library file that is read again after a change", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        yield* withKeeper(muse)
+        yield* put(muse, "Inbox/WIP/x.mp3", { freq: 900, title: "Other" })
+        yield* seen(muse, "Inbox/WIP/x.mp3")
+        muse.place(KEEPER, { freq: 500 })
+        muse.emit(KEEPER)
+        yield* muse.breathe(50)
         yield* muse.client.Approve({ path: "Inbox/WIP/x.mp3" })
       }),
     ),
@@ -581,6 +636,10 @@ describe("approving", () => {
           muse.emit(path)
         }
         expect(muse.list("Library")).toHaveLength(5)
+        const probes = muse.identity.probeCalls()
+        yield* muse.pass(3_000)
+        yield* muse.pass(3_000)
+        expect(muse.identity.probeCalls()).toBe(probes)
       }),
     ),
   )
@@ -883,6 +942,7 @@ describe("on a reader", () => {
 
 describe("after a crash", () => {
   const SAME = "Inbox/WIP/x.mp3"
+  const REPLACED = "Cold storage/Replaced/Noor Hask - Oxbow.mp3"
 
   const start = (muse: Harness, keeper: string, arrival: string) =>
     Effect.gen(function* () {
@@ -908,7 +968,6 @@ describe("after a crash", () => {
     readonly after: readonly string[]
   }
 
-  const REPLACED = "Cold storage/Replaced/Noor Hask - Oxbow.mp3"
   const cases: readonly Case[] = [
     {
       name: "a Duplicate",
@@ -959,6 +1018,27 @@ describe("after a crash", () => {
       after: [SAME, KEEPER],
     },
   ]
+
+  it.effect("with the old Keeper halfway out of a name its copy is to get, both are back where they were", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        yield* start(muse, KEEPER, SAME)
+        yield* left(muse, SAME)
+        // With a cover that needs no rewriting, the two files stay equal byte for byte.
+        yield* put(muse, SAME)
+        yield* muse.pass(3_000)
+        muse.crashAfterWrites(1)
+        yield* Effect.forkDetach(muse.client.Approve({ path: SAME }))
+        while (!muse.hasCrashed()) yield* muse.breathe()
+        yield* muse.breathe(50)
+        mkdirSync(dirname(muse.abs(REPLACED)), { recursive: true })
+        linkSync(muse.abs(KEEPER), muse.abs(REPLACED))
+        yield* muse.recover
+        yield* staysSo(muse, [SAME, KEEPER])
+        expect((yield* muse.history)[0]).toMatchObject({ action: "approve", state: "failed" })
+      }),
+    ),
+  )
 
   it.effect.each(cases)(
     "at any point during $name, both files are whole and it ends one way or the other",

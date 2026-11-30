@@ -57,8 +57,10 @@ fn silence_added_at_either_end_is_the_same() {
 
 #[test]
 fn a_shorter_edit_is_different() {
-    assert!(!same(&probe_samples(&song()), &probe_samples(&song()[..at(9.0)])));
-    assert!(!same(&probe_samples(&song()), &probe_samples(&song()[at(3.0)..])));
+    // Long enough that what they share would do on its own.
+    let long = [song(), song()].concat();
+    assert!(!same(&probe_samples(&long), &probe_samples(&long[..at(21.0)])));
+    assert!(!same(&probe_samples(&long), &probe_samples(&long[at(3.0)..])));
 }
 
 #[test]
@@ -66,6 +68,16 @@ fn a_clean_edit_with_two_words_muted_is_different() {
     let mut clean = song();
     clean[at(6.0)..at(6.8)].fill(0);
     assert!(!same(&probe_samples(&song()), &probe_samples(&clean)));
+}
+
+#[test]
+fn a_new_mixdown_with_one_soft_note_added_is_different() {
+    let mut mixdown = song();
+    for (i, sample) in mixdown.iter_mut().enumerate().skip(at(5.0)).take(at(1.5)) {
+        let note = (2.0 * std::f64::consts::PI * 660.0 * i as f64 / f64::from(RATE)).sin();
+        *sample = sample.saturating_add((note * 2_200.0) as i16);
+    }
+    assert!(!same(&probe_samples(&song()), &probe_samples(&mixdown)));
 }
 
 #[test]
@@ -94,7 +106,8 @@ fn steady_tones_and_silence_are_only_the_same_sample_for_sample() {
 
 #[test]
 fn too_little_audio_is_only_the_same_sample_for_sample() {
-    let quieter: Vec<i16> = song()[..at(5.0)].iter().map(|s| s / 2).collect();
-    assert!(same(&probe_samples(&song()[..at(5.0)]), &probe_samples(&song()[..at(5.0)])));
-    assert!(!same(&probe_samples(&song()[..at(5.0)]), &probe_samples(&quieter)));
+    let short = &song()[..at(8.5)];
+    let quieter: Vec<i16> = short.iter().map(|s| s / 2).collect();
+    assert!(same(&probe_samples(short), &probe_samples(short)));
+    assert!(!same(&probe_samples(short), &probe_samples(&quieter)));
 }
