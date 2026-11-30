@@ -4,13 +4,16 @@ import { ToggleGroup } from "@base-ui/react/toggle-group"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react"
 import { type InboxState, type InboxTrack, type Source, SOURCES, type VaultInfo } from "@muse/contract"
 
+import { onUndo } from "./channel-electrobun.ts"
 import { chooseVaultAtom, inboxAtom, openVaultAtom } from "./client.ts"
+import { History } from "./history.tsx"
 import { Triage } from "./triage.tsx"
 import { Toasts } from "./toasts.tsx"
 import { Button } from "./ui.tsx"
+import { useUndo } from "./undo.ts"
 
 export const App = () => {
   const inbox = useAtomValue(inboxAtom)
@@ -19,7 +22,12 @@ export const App = () => {
   }
   if (!AsyncResult.isSuccess(inbox)) return <div className="electrobun-webkit-app-region-drag h-full" />
   const state = inbox.value
-  return state.vault ? <Inbox vault={state.vault} tracks={state.tracks} /> : <Welcome unavailable={state.unavailable} />
+  if (!state.vault) return <Welcome unavailable={state.unavailable} />
+  return (
+    <Toast.Provider timeout={8000} limit={3}>
+      <Rooms vault={state.vault} tracks={state.tracks} />
+    </Toast.Provider>
+  )
 }
 
 /** Why the last attempt to choose or open a vault failed, if it did. */
@@ -74,33 +82,50 @@ const Welcome = ({ unavailable }: { unavailable: InboxState["unavailable"] }) =>
   )
 }
 
-const Inbox = ({ vault, tracks }: { vault: VaultInfo; tracks: readonly InboxTrack[] }) => {
-  const [filter, setFilter] = useState<Source | "All">("All")
+type Place = Source | "All" | "History"
+
+const Rooms = ({ vault, tracks }: { vault: VaultInfo; tracks: readonly InboxTrack[] }) => {
+  const [place, setPlace] = useState<Place>("All")
+  const undo = useUndo()
+
+  const onUndoKey = useEffectEvent(() => {
+    const focused = document.activeElement
+    // While typing, undo is about the text.
+    if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) document.execCommand("undo")
+    else void undo(null)
+  })
+  useEffect(() => onUndo(() => onUndoKey()), [])
+
   return (
-    <Toast.Provider timeout={8000} limit={3}>
+    <>
       <div className="flex h-full">
-        <Sidebar vault={vault} tracks={tracks} filter={filter} onFilter={setFilter} />
-        <Triage
-          key={filter}
-          source={filter === "All" ? null : filter}
-          tracks={filter === "All" ? tracks : tracks.filter((track) => track.source === filter)}
-        />
+        <Sidebar vault={vault} tracks={tracks} place={place} onPlace={setPlace} />
+        {place === "History" ? (
+          <History onUndo={undo} />
+        ) : (
+          <Triage
+            key={place}
+            source={place === "All" ? null : place}
+            tracks={place === "All" ? tracks : tracks.filter((track) => track.source === place)}
+            onUndo={undo}
+          />
+        )}
       </div>
       <Toasts />
-    </Toast.Provider>
+    </>
   )
 }
 
 const Sidebar = ({
   vault,
   tracks,
-  filter,
-  onFilter,
+  place,
+  onPlace,
 }: {
   vault: VaultInfo
   tracks: readonly InboxTrack[]
-  filter: Source | "All"
-  onFilter: (filter: Source | "All") => void
+  place: Place
+  onPlace: (place: Place) => void
 }) => {
   const { choose, busy, problem } = useVaultActions()
   return (
@@ -111,15 +136,15 @@ const Sidebar = ({
       {/* Room for the traffic lights. */}
       <div className="electrobun-webkit-app-region-drag -mx-3 px-5 pt-11 font-serif text-[26px] leading-8">Muse</div>
       <ToggleGroup
-        aria-label="Source"
+        aria-label="Room"
         orientation="vertical"
-        value={[filter]}
-        onValueChange={([next]) => next && onFilter(next)}
+        value={[place]}
+        onValueChange={([next]) => next && onPlace(next)}
         className="flex flex-col gap-0.5"
       >
-        <SourceToggle value="All" label="Inbox" count={tracks.length} />
+        <PlaceToggle value="All" label="Inbox" count={tracks.length} />
         {SOURCES.map((source) => (
-          <SourceToggle
+          <PlaceToggle
             key={source}
             value={source}
             label={source}
@@ -127,6 +152,8 @@ const Sidebar = ({
             nested
           />
         ))}
+        <div className="h-4" />
+        <PlaceToggle value="History" label="History" />
       </ToggleGroup>
       <div className="mt-auto flex flex-col gap-1 border-t border-border-default px-2 pt-3">
         {problem && (
@@ -147,15 +174,15 @@ const Sidebar = ({
   )
 }
 
-const SourceToggle = ({
+const PlaceToggle = ({
   value,
   label,
   count,
   nested = false,
 }: {
-  value: Source | "All"
+  value: Place
   label: string
-  count: number
+  count?: number
   nested?: boolean
 }) => (
   <Toggle
@@ -165,6 +192,6 @@ const SourceToggle = ({
     }`}
   >
     <span>{label}</span>
-    <span className="font-mono text-caption text-fg-secondary tabular-nums">{count}</span>
+    {count !== undefined && <span className="font-mono text-caption text-fg-secondary tabular-nums">{count}</span>}
   </Toggle>
 )

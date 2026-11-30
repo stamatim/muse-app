@@ -80,6 +80,12 @@ const makeFakeIdentity = () => {
         const current = tags.get(hash) ?? { hasCover: true }
         tags.set(hash, { ...current, hasCover: true })
       }),
+    removeCover: (path) =>
+      Effect.sync(() => {
+        const hash = pcmHash(path)
+        covers.delete(hash)
+        tags.set(hash, { ...tags.get(hash), hasCover: false })
+      }),
   })
 
   return {

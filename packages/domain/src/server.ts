@@ -1,9 +1,10 @@
 import { Effect, Exit, Layer, Scope, Semaphore, Stream, SubscriptionRef } from "effect"
-import { type InboxState, MuseRpcs, NotReady } from "@muse/contract"
+import { type HistoryEntry, type InboxState, MuseRpcs, NotReady } from "@muse/contract"
 
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
 import { openInbox } from "./inbox.ts"
+import { openJournal } from "./journal.ts"
 import { MachineState, Shell, VaultWatcher } from "./ports.ts"
 import { openProcessing } from "./processing.ts"
 import { prepareVault, vaultAt, vaultInfo } from "./vault.ts"
@@ -40,6 +41,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     const context = yield* Effect.context<MuseFs | IdentityEngine | VaultWatcher>()
     const appScope = yield* Effect.scope
     const state = yield* SubscriptionRef.make(NO_VAULT)
+    const history = yield* SubscriptionRef.make<readonly HistoryEntry[]>([])
     const oneAtATime = yield* Semaphore.make(1)
     let open: {
       readonly root: string
@@ -61,16 +63,22 @@ export const MuseServerLayer = MuseRpcs.toLayer(
           if (open?.root === vault.root) return info
 
           const previous = open
+          // First, so the Inbox never sees what an interrupted change left behind.
+          const journal = yield* openJournal(vault)
           const scope = yield* Scope.fork(appScope)
           const inbox = yield* openInbox(vault).pipe(
             Scope.provide(scope),
             Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
           )
-          open = { root: vault.root, scope, processing: yield* openProcessing(vault, inbox) }
+          open = { root: vault.root, scope, processing: yield* openProcessing(vault, inbox, journal) }
           if (previous) yield* Scope.close(previous.scope, Exit.void)
           yield* SubscriptionRef.set(state, { vault: info, unavailable: null, tracks: [] })
           yield* inbox.changes.pipe(
             Stream.runForEach((tracks) => SubscriptionRef.set(state, { vault: info, unavailable: null, tracks })),
+            Effect.forkIn(scope),
+          )
+          yield* journal.history.pipe(
+            Stream.runForEach((entries) => SubscriptionRef.set(history, entries)),
             Effect.forkIn(scope),
           )
           yield* machine.rememberVault(vault.root)
@@ -91,6 +99,8 @@ export const MuseServerLayer = MuseRpcs.toLayer(
       Approve: ({ path }) => Effect.flatMap(processing(path), (open) => open.approve(path)),
       Unprocess: ({ path }) => Effect.flatMap(processing(path), (open) => open.unprocess(path)),
       SetCover: ({ path, image }) => Effect.flatMap(processing(path), (open) => open.setCover(path, image)),
+      Undo: ({ entry }) => Effect.flatMap(processing(""), (open) => open.undo(entry)),
+      WatchHistory: () => SubscriptionRef.changes(history).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
       GetCover: ({ path, size }) =>
         Effect.suspend(() => (open ? open.processing.getCover(path, size) : Effect.succeed(null))),
       ChooseVaultFolder: () => shell.chooseFolder,

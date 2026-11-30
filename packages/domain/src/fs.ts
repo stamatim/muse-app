@@ -16,7 +16,7 @@ import { dirname, join } from "node:path"
 
 import { isAudioFile } from "./audio.ts"
 import { FileIoFailed, FileMoveFailed, TrashFailed } from "./errors.ts"
-import { relocateFile } from "./relocate.ts"
+import { finishMove, relocateFile, syncFile } from "./relocate.ts"
 import { trashFile, type TrashChoice } from "./trash.ts"
 
 const ioFail = (op: string, path: string, cause: unknown): FileIoFailed =>
@@ -25,6 +25,9 @@ const ioFail = (op: string, path: string, cause: unknown): FileIoFailed =>
     path,
     cause: cause instanceof Error ? cause.message : String(cause),
   })
+
+const moveFail = (from: string, to: string, cause: unknown): FileMoveFailed =>
+  new FileMoveFailed({ from, to, cause: cause instanceof Error ? cause.message : String(cause) })
 
 export type FileInfo = {
   mtimeMs: number
@@ -47,7 +50,12 @@ export class MuseFs extends Context.Service<
     writeBytes(path: string, bytes: Uint8Array): Effect.Effect<void, FileIoFailed>
     /** Refuses to overwrite. Instant on APFS. */
     copyFile(from: string, to: string): Effect.Effect<void, FileIoFailed>
+    /** Refuses to overwrite. */
     move(from: string, to: string): Effect.Effect<void, FileMoveFailed>
+    /** Cleans up after a `move` that may have been cut off. Returns whether the file is at `to`. */
+    finishMove(from: string, to: string): Effect.Effect<boolean, FileMoveFailed>
+    /** Swaps a finished copy in over the original. A crash leaves one or the other, whole. */
+    replace(copy: string, original: string): Effect.Effect<void, FileMoveFailed>
     remove(path: string): Effect.Effect<void, FileIoFailed>
     trash(path: string): Effect.Effect<string, TrashFailed>
     walkAudio(roots: readonly string[]): Effect.Effect<string[], FileIoFailed>
@@ -147,7 +155,17 @@ export const makeNodeFs = (options: NodeFsOptions = {}): MuseFs["Service"] => ({
   move: (from: string, to: string) =>
     Effect.tryPromise({
       try: () => relocateFile(from, to),
-      catch: (cause) => new FileMoveFailed({ from, to, cause: cause instanceof Error ? cause.message : String(cause) }),
+      catch: (cause) => moveFail(from, to, cause),
+    }),
+  finishMove: (from: string, to: string) =>
+    Effect.tryPromise({ try: () => finishMove(from, to), catch: (cause) => moveFail(from, to, cause) }),
+  replace: (copy: string, original: string) =>
+    Effect.tryPromise({
+      try: async () => {
+        await syncFile(copy)
+        await rename(copy, original)
+      },
+      catch: (cause) => moveFail(copy, original, cause),
     }),
   remove: (path: string) =>
     Effect.tryPromise({

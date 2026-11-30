@@ -1,5 +1,5 @@
 import { Button as BaseButton } from "@base-ui/react/button"
-import type { ComponentProps } from "react"
+import type { ComponentProps, ReactNode } from "react"
 
 const variants = {
   primary: "bg-inverted-solid text-on-inverted hover:bg-inverted-solid-hover",
@@ -28,6 +28,12 @@ export const Kbd = ({ children }: { children: string }) => (
   <kbd className="rounded-sm px-1 font-mono text-[11px] leading-4 opacity-72 shadow-[inset_0_0_0_1px_currentColor]">
     {children}
   </kbd>
+)
+
+export const SectionTitle = ({ children }: { children: ReactNode }) => (
+  <h2 className="font-mono text-[11px] leading-4 font-medium tracking-[0.04em] text-fg-tertiary uppercase">
+    {children}
+  </h2>
 )
 
 const tones = {

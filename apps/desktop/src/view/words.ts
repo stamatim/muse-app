@@ -1,4 +1,4 @@
-import { type InboxTrack, type MissingField, SOURCES } from "@muse/contract"
+import { type HistoryEntry, type InboxTrack, type MissingField, SOURCES } from "@muse/contract"
 
 const ROOM = new RegExp(`^Inbox/(?:${SOURCES.join("|")})?/?`, "i")
 
@@ -44,3 +44,30 @@ export const errorText = (error: unknown): string => {
   if (_tag === "NotReady") return String(reason)
   return "That didn’t work. Try again."
 }
+
+export const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1)
+
+const ATTEMPTS = { approve: "Approve", unprocess: "Move back to the Inbox", "set cover": "Change cover" }
+const ACTIONS = { approve: "Approved", unprocess: "Moved back to the Inbox", "set cover": "Cover changed" }
+
+export const actionText = ({ action, state }: HistoryEntry): string => (state === "failed" ? ATTEMPTS : ACTIONS)[action]
+
+export const undoneText = ({ action, from }: HistoryEntry): string =>
+  ({
+    approve: `${fileName(from)} is back in the Inbox`,
+    unprocess: `${fileName(from)} is back in the Library`,
+    "set cover": `${fileName(from)} has its old cover again`,
+  })[action]
+
+const DAY = new Intl.DateTimeFormat("en", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+const TIME = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+
+export const dayOf = (at: string): string => {
+  const date = new Date(at)
+  const today = new Date()
+  if (date.toDateString() === today.toDateString()) return "Today"
+  today.setDate(today.getDate() - 1)
+  return date.toDateString() === today.toDateString() ? "Yesterday" : DAY.format(date)
+}
+
+export const timeOf = (at: string): string => TIME.format(new Date(at))

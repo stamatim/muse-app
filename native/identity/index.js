@@ -705,6 +705,7 @@ module.exports.probe = nativeBinding.probe
 module.exports.probeAsync = nativeBinding.probeAsync
 module.exports.readCover = nativeBinding.readCover
 module.exports.readTags = nativeBinding.readTags
+module.exports.removeCover = nativeBinding.removeCover
 module.exports.sameWork = nativeBinding.sameWork
 module.exports.writeCover = nativeBinding.writeCover
 module.exports.writeTags = nativeBinding.writeTags
