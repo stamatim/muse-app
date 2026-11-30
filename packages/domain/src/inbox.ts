@@ -13,7 +13,8 @@ import { VaultWatcher } from "./ports.ts"
 import { type CoverState, missingFields } from "./required-fields.ts"
 import { type CachedRead, openTrackCache } from "./track-cache.ts"
 import type { AudioTags } from "./types.ts"
-import { fromVaultPath, toVaultPath, type Vault } from "./vault.ts"
+import type { Role } from "./role.ts"
+import { fromVaultPath, toVaultPath, type Vault, withoutRoot } from "./vault.ts"
 
 /** A file is picked up once its size and modified time hold still for this long. */
 export const SETTLE_MILLIS = 2_000
@@ -51,8 +52,8 @@ const trackTags = (tags: AudioTags): TrackTags => ({
   catalogNumber: tags.catalogNumber ?? null,
 })
 
-/** Watches one vault's Inbox for as long as its scope is open. */
-export const openInbox = (vault: Vault) =>
+/** Watches one vault's Inbox for as long as its scope is open. A reader writes nothing but its own cache. */
+export const openInbox = (vault: Vault, role: Role) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
     const identity = yield* IdentityEngine
@@ -154,7 +155,7 @@ export const openInbox = (vault: Vault) =>
               ...base,
               identity: "",
               playable: false,
-              unplayableReason: probe.failed,
+              unplayableReason: withoutRoot(vault, probe.failed),
               format: formatFromPath(path),
               tags: NO_TAGS,
               cover: "none",
@@ -164,7 +165,7 @@ export const openInbox = (vault: Vault) =>
               ...base,
               identity: probe.identityHint,
               playable: probe.playable,
-              unplayableReason: probe.unplayableReason ?? null,
+              unplayableReason: probe.unplayableReason ? withoutRoot(vault, probe.unplayableReason) : null,
               format: probe.format,
               tags: trackTags(probe.tags),
               cover: yield* coverOf(path, probe.tags),
@@ -193,7 +194,7 @@ export const openInbox = (vault: Vault) =>
           if (!result.identity) return folder ?? "Other"
           const recorded = (yield* readSources(vault.settings, result.identity))[result.format] ?? null
           const source = folder ?? recorded ?? "Other"
-          if (source !== recorded && !(recorded && (yield* hasTwin(result)))) {
+          if (role === "writer" && source !== recorded && !(recorded && (yield* hasTwin(result)))) {
             yield* rememberSource(vault.settings, result.identity, result.format, source)
           }
           return source

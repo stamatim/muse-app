@@ -90,7 +90,7 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
           : Effect.succeed(rekordboxPaths),
       ),
     }),
-    machineStateLayer(join(root, "machine.json")).pipe(Layer.provideMerge(TestLayer)),
+    TestLayer,
   )
   // Built once, so the native fake keeps its tags and counts across app restarts.
   const faked = yield* Layer.build(fakes)
@@ -130,7 +130,11 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
       }),
       Context.add(MuseFs, {
         ...disk,
-        writeAtomic: (path, contents) => write(disk.writeAtomic(path, contents)),
+        // A heartbeat isn't one of the writes a test counts.
+        writeAtomic: (path, contents) =>
+          path.endsWith("/writer.yaml")
+            ? Effect.suspend(() => (self.crashed ? Effect.never : disk.writeAtomic(path, contents)))
+            : write(disk.writeAtomic(path, contents)),
         copyFile: (from, to) => write(disk.copyFile(from, to)),
         remove: (path) => write(disk.remove(path)),
         move: (from, to) => Effect.andThen(beforeMove(from, to), write(disk.move(from, to))),
@@ -141,11 +145,29 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
 
   let app: Scope.Closeable | null = null
   const stop = Effect.suspend(() => (app ? Scope.close(app, Exit.void) : Effect.void))
+  let sessions = 0
+  const running = new Set<string>()
+  const serve = Effect.fnUntraced(function* (scope: Scope.Closeable, stateFile: string, name: string) {
+    const session = `run-${++sessions}`
+    running.add(session)
+    const edges = edgesOfOneRun()
+    const machine = yield* Layer.buildWithScope(
+      machineStateLayer(join(root, stateFile), { name, session, isRunning: (other) => running.has(other) }),
+      scope,
+    ).pipe(Effect.provideContext(faked))
+    const server = yield* Layer.buildWithScope(MuseServerLayer, scope).pipe(
+      Effect.provideContext(Context.merge(edges, machine)),
+    )
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => void running.delete(session)),
+    )
+    return yield* RpcTest.makeClient(MuseRpcs).pipe(Effect.provideContext(server), Scope.provide(scope))
+  })
   const start = Effect.gen(function* () {
     const scope = yield* Scope.make()
     app = scope
-    const server = yield* Layer.buildWithScope(MuseServerLayer, scope).pipe(Effect.provideContext(edgesOfOneRun()))
-    return yield* RpcTest.makeClient(MuseRpcs).pipe(Effect.provideContext(server), Scope.provide(scope))
+    return yield* serve(scope, "machine.json", "Studio")
   })
   yield* Effect.addFinalizer(() => stop)
   let client = yield* start
@@ -156,6 +178,9 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
       return first
     }),
   )
+
+  const writerOf = (client: Effect.Success<typeof start>) =>
+    Effect.map(client.WatchWriter().pipe(Stream.take(1), Stream.runCollect), ([first]) => first ?? null)
 
   const emit = (path: string) => {
     for (const queue of events) Queue.offerUnsafe(queue, path)
@@ -200,9 +225,21 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
     /** Starts the app again after a crash, which ran no shutdown code. */
     recover: Effect.gen(function* () {
       run.crashed = true
+      running.clear()
       writesLeft = Infinity
       client = yield* start
     }),
+    /** Another run of Muse on the same folder, as if Syncthing were instant. */
+    also: Effect.fnUntraced(function* (name: string, stateFile = `${name}.json`) {
+      const scope = yield* Scope.make()
+      const before = run
+      const client = yield* serve(scope, stateFile, name)
+      run = before
+      const stop = Scope.close(scope, Exit.void)
+      yield* Effect.addFinalizer(() => stop)
+      return { client, writer: writerOf(client), stop }
+    }),
+    writer: Effect.suspend(() => writerOf(client)),
     currentInbox,
     history: Effect.suspend(() => client.WatchHistory().pipe(Stream.take(1), Stream.runCollect)).pipe(
       Effect.map(([first]) => first ?? []),

@@ -1,4 +1,4 @@
-import { type HistoryEntry, type InboxTrack, type MissingField, SOURCES } from "@muse/contract"
+import { type HistoryEntry, type InboxTrack, type MissingField, SOURCES, type WriterStatus } from "@muse/contract"
 
 const ROOM = new RegExp(`^Inbox/(?:${SOURCES.join("|")})?/?`, "i")
 
@@ -37,10 +37,18 @@ const COVER_REJECTED = {
 
 /** What to tell the user about an error from the domain. */
 export const errorText = (error: unknown): string => {
-  const { _tag, reason, taken } = (error ?? {}) as { _tag?: string; reason?: unknown; taken?: string }
+  const { _tag, reason, taken, holder } = (error ?? {}) as {
+    _tag?: string
+    reason?: unknown
+    taken?: string
+    holder?: string | null
+  }
   if (_tag === "CoverRejected") return COVER_REJECTED[reason as keyof typeof COVER_REJECTED]
   if (_tag === "NameTaken") return `${taken?.replace(/^Library\//, "")} is already in the Library.`
   if (_tag === "ChangeFailed") return `Nothing moved. ${String(reason)}`
+  if (_tag === "NotWriter") return "Muse is read-only on this Mac."
+  if (_tag === "WriterBusy") return `${holder ?? "Another Mac"} has checked in again. Quit Muse there first.`
+  if (_tag === "VaultUnavailable") return String(reason)
   if (_tag === "NotReady") return String(reason)
   return "That didn’t work. Try again."
 }
@@ -71,3 +79,28 @@ export const dayOf = (at: string): string => {
 }
 
 export const timeOf = (at: string): string => TIME.format(new Date(at))
+
+const AGO = new Intl.RelativeTimeFormat("en", { numeric: "auto" })
+
+const ago = (at: string, now: number): string => {
+  const minutes = Math.max(0, Math.floor((now - Date.parse(at)) / 60_000))
+  if (minutes === 0) return "just now"
+  if (minutes < 60) return AGO.format(-minutes, "minute")
+  if (minutes < 60 * 24) return AGO.format(-Math.floor(minutes / 60), "hour")
+  return AGO.format(-Math.floor(minutes / 60 / 24), "day")
+}
+
+export const readOnlyTitle = ({ resuming, holder, lastCheckIn, canTakeOver }: WriterStatus): string => {
+  if (resuming) return "Checking whether another Mac took over"
+  if (holder?.thisMachine) return "Read-only. Muse is already open on this Mac"
+  if (holder && canTakeOver) return `Read-only. ${holder.name} has stopped checking in`
+  if (holder) return `Read-only. ${holder.name} is making changes`
+  return lastCheckIn ? "Read-only. Muse can’t tell who is making changes" : "Read-only. No Mac is making changes"
+}
+
+export const readOnlyDetail = ({ resuming, lastCheckIn, canTakeOver }: WriterStatus, now: number): string => {
+  if (resuming) return "This Mac was away for a while. Muse carries on in about a minute if nobody did."
+  if (!lastCheckIn) return "Make sure Syncthing is up to date first."
+  const last = `Last checked in ${ago(lastCheckIn, now)}.`
+  return canTakeOver ? `${last} Make sure Syncthing is up to date before you take over.` : last
+}

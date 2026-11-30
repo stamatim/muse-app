@@ -44,13 +44,27 @@ export const toVaultPath = (vault: Vault, path: string): string => relative(vaul
 
 export const fromVaultPath = (vault: Vault, path: string): string => join(vault.root, ...path.split("/"))
 
-/** Creates the rooms that are missing. Never creates the vault folder itself: a missing one is an unplugged drive. */
-export const prepareVault = (vault: Vault) =>
+/** Error messages name whole paths, which mean nothing on another machine (ADR-0020). */
+export const withoutRoot = (vault: Vault, text: string): string => text.replaceAll(vault.root + sep, "")
+
+export const checkVault = (vault: Vault) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
     const refuse = (reason: string) => new VaultUnavailable({ path: vault.root, reason })
     const info = yield* fs.stat(vault.root).pipe(Effect.mapError(() => refuse("That folder is missing.")))
     if (!info.isDirectory) return yield* refuse("That is a file, not a folder.")
+    // Only for the cache, which a reader builds too.
+    yield* fs
+      .mkdirp(vault.museDir)
+      .pipe(Effect.mapError((error) => refuse(`Muse could not create .muse: ${withoutRoot(vault, error.cause)}`)))
+  })
+
+/** Creates the rooms that are missing. Never creates the vault folder itself: a missing one is an unplugged drive. */
+export const prepareVault = (vault: Vault) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    const refuse = (reason: string) => new VaultUnavailable({ path: vault.root, reason })
+    yield* checkVault(vault)
     yield* Effect.forEach(
       [
         ...SOURCES.map((source) => join(vault.inbox, source)),

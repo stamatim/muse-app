@@ -7,7 +7,11 @@ import { parse, stringify } from "yaml"
 import { FileIoFailed } from "./errors.ts"
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
-import { fromVaultPath, type Vault } from "./vault.ts"
+import type { Role } from "./role.ts"
+import { fromVaultPath, type Vault, withoutRoot } from "./vault.ts"
+
+/** How often a reader looks for what the Writer has done. */
+const FOLLOW_MILLIS = 15_000
 
 /** Older entries stay on disk but out of History. */
 const KEPT_IN_HISTORY = 500
@@ -72,9 +76,10 @@ export const partialCopy = (id: string, path: string): string =>
 
 /**
  * One file per action in `.muse/journal`, written before anything else is touched. Opening it
- * settles every action that was cut off, so do that before anything reads the rooms.
+ * settles every action that was cut off, so do that before anything reads the rooms. A reader
+ * settles nothing, and follows what the Writer does.
  */
-export const openJournal = (vault: Vault) =>
+export const openJournal = (vault: Vault, role: Role) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
     const identity = yield* IdentityEngine
@@ -82,6 +87,7 @@ export const openJournal = (vault: Vault) =>
     /** Oldest first. */
     const entries = yield* SubscriptionRef.make<readonly JournalEntry[]>([])
     let lastTime = 0
+    let loaded = ""
 
     const coverPath = (id: string) => join(dir, `${id}.cover`)
 
@@ -110,7 +116,8 @@ export const openJournal = (vault: Vault) =>
       )
 
     /** Works out from the disk which changes of an action that didn't finish did happen. */
-    const settle = Effect.fnUntraced(function* (entry: JournalEntry, reason: string) {
+    const settle = Effect.fnUntraced(function* (entry: JournalEntry, why: string) {
+      const reason = withoutRoot(vault, why)
       const happened: JournalChange[] = []
       // Changes run in order, so once a later one is found, the ones before it are known to be done.
       for (const change of entry.changes.toReversed()) {
@@ -142,12 +149,17 @@ export const openJournal = (vault: Vault) =>
       }
     })
 
-    const load = Effect.gen(function* () {
-      if (!(yield* fs.exists(dir))) return
-      const ids = (yield* fs.readDir(dir))
+    const listIds = Effect.gen(function* () {
+      if (!(yield* fs.exists(dir))) return []
+      return (yield* fs.readDir(dir))
         .flatMap((name) => ENTRY_FILE.exec(name)?.[1] ?? [])
         .sort()
         .slice(-KEPT_IN_HISTORY)
+    })
+
+    const load = Effect.gen(function* () {
+      const ids = yield* listIds
+      loaded = ids.join()
       const read = yield* Effect.forEach(
         ids,
         (id) =>
@@ -166,20 +178,32 @@ export const openJournal = (vault: Vault) =>
         { concurrency: 16 },
       )
       const known = read.filter((entry) => entry !== null)
+      yield* SubscriptionRef.set(entries, known)
       const newest = /^(.{10}T)(\d\d)-(\d\d)-(.{7})/.exec(ids.at(-1) ?? "")
       if (newest) lastTime = Date.parse(`${newest[1]}${newest[2]}:${newest[3]}:${newest[4]}`)
       for (const entry of known) {
-        if (entry.state !== "started") continue
+        if (role === "reader" || entry.state !== "started") continue
         yield* settle(entry, "Muse quit before this finished.").pipe(
           Effect.flatMap((settled) => save(settled).pipe(Effect.catch(() => remember(settled)))),
         )
       }
-      const settled = new Set((yield* SubscriptionRef.get(entries)).map(({ id }) => id))
-      yield* SubscriptionRef.update(entries, (all) =>
-        [...known.filter(({ id }) => !settled.has(id)), ...all].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    }).pipe(Effect.catch((error) => Effect.logWarning("Journal", error)))
+    yield* load
+
+    if (role === "reader") {
+      yield* Effect.sleep(FOLLOW_MILLIS).pipe(
+        Effect.andThen(
+          Effect.gen(function* () {
+            const ids = yield* listIds.pipe(Effect.catch(() => Effect.succeed([])))
+            const all = yield* SubscriptionRef.get(entries)
+            const isOld = all.some(({ state }) => state === "started") || ids.join() !== loaded
+            if (isOld) yield* load
+          }),
+        ),
+        Effect.forever,
+        Effect.forkScoped,
       )
-    })
-    yield* load.pipe(Effect.catch((error) => Effect.logWarning("Journal", error)))
+    }
 
     const done = (all: readonly JournalEntry[]) => all.filter((entry) => entry.state === "done")
 

@@ -67,5 +67,9 @@ export class MachineState extends Context.Service<
   {
     readonly lastVault: Effect.Effect<string | null>
     rememberVault(path: string): Effect.Effect<void>
+    /** This run of Muse, as the Writer lock names it. */
+    readonly me: { readonly id: string; readonly name: string; readonly session: string }
+    /** Whether a run on this machine is still going. */
+    isRunning(session: string): boolean
   }
 >()("muse/MachineState") {}

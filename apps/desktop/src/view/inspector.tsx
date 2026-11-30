@@ -20,11 +20,13 @@ const FIELDS = [
 export const Inspector = ({
   track,
   busy,
+  readOnly,
   dropping,
   onApprove,
 }: {
   track: InboxTrack
   busy: boolean
+  readOnly: boolean
   dropping: boolean
   onApprove: () => void
 }) => (
@@ -85,13 +87,13 @@ export const Inspector = ({
           : track.lane === "ready"
             ? "Has every Required field."
             : "Reading the file."}
-      {track.state === "read" && " Drop or paste an image to change the cover."}
+      {track.state === "read" && !readOnly && " Drop or paste an image to change the cover."}
     </p>
 
     <div className="mt-auto flex flex-col">
       <Button
         variant="primary"
-        disabled={track.lane !== "ready" || busy}
+        disabled={track.lane !== "ready" || busy || readOnly}
         onClick={onApprove}
         aria-label={`Approve ${trackName(track)}`}
       >
