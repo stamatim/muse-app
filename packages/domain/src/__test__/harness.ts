@@ -241,6 +241,9 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
     }),
     writer: Effect.suspend(() => writerOf(client)),
     currentInbox,
+    coldStorage: Effect.suspend(() => client.WatchColdStorage().pipe(Stream.take(1), Stream.runCollect)).pipe(
+      Effect.map(([first]) => first ?? []),
+    ),
     history: Effect.suspend(() => client.WatchHistory().pipe(Stream.take(1), Stream.runCollect)).pipe(
       Effect.map(([first]) => first ?? []),
     ),
@@ -291,7 +294,8 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
         let last: InboxState | null = null
         for (let turn = 0; turn < 150; turn++) {
           last = yield* currentInbox
-          if (check(last)) return last
+          // Nothing can be approved before the Library has been read.
+          if (check(last) && (!last.vault || last.libraryLeft === 0)) return last
           yield* TestClock.adjust(500)
           yield* breathe()
         }

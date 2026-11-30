@@ -17,7 +17,7 @@ describe("opening a vault", () => {
   it.effect("starts with no vault", () =>
     withHarness((muse) =>
       Effect.gen(function* () {
-        expect(yield* muse.currentInbox).toEqual({ vault: null, unavailable: null, tracks: [] })
+        expect(yield* muse.currentInbox).toEqual({ vault: null, unavailable: null, tracks: [], libraryLeft: null })
       }),
     ),
   )
@@ -34,7 +34,7 @@ describe("opening a vault", () => {
     ),
   )
 
-  it.effect("opening twice changes nothing on disk and keeps one watcher", () =>
+  it.effect("opening twice changes nothing on disk and keeps one watcher per room", () =>
     withHarness((muse) =>
       Effect.gen(function* () {
         muse.place("Library/keeper.mp3", "audio bytes")
@@ -50,7 +50,7 @@ describe("opening a vault", () => {
 
         drop(muse, "Inbox/WIP/v2.wav", 310)
         expect(names(yield* muse.inboxWhen((s) => s.tracks.length === 2))).toEqual(["v1.wav", "v2.wav"])
-        expect(muse.watcherStarts()).toBe(1)
+        expect(muse.watcherStarts()).toBe(3)
       }),
     ),
   )

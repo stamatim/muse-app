@@ -1,4 +1,12 @@
-import { type HistoryEntry, type InboxTrack, type MissingField, SOURCES, type WriterStatus } from "@muse/contract"
+import {
+  type ColdReason,
+  type ColdTrack,
+  type HistoryEntry,
+  type InboxTrack,
+  type MissingField,
+  SOURCES,
+  type WriterStatus,
+} from "@muse/contract"
 
 const ROOM = new RegExp(`^Inbox/(?:${SOURCES.join("|")})?/?`, "i")
 
@@ -44,7 +52,10 @@ export const errorText = (error: unknown): string => {
     holder?: string | null
   }
   if (_tag === "CoverRejected") return COVER_REJECTED[reason as keyof typeof COVER_REJECTED]
-  if (_tag === "NameTaken") return `${taken?.replace(/^Library\//, "")} is already in the Library.`
+  if (_tag === "NameTaken") {
+    const [room] = (taken ?? "").split("/")
+    return `${fileName(taken ?? "")} is already in ${room === "Library" ? "the Library" : room}.`
+  }
   if (_tag === "ChangeFailed") return `Nothing moved. ${String(reason)}`
   if (_tag === "NotWriter") return "Muse is read-only on this Mac."
   if (_tag === "WriterBusy") return `${holder ?? "Another Mac"} has checked in again. Quit Muse there first.`
@@ -55,17 +66,57 @@ export const errorText = (error: unknown): string => {
 
 export const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1)
 
-const ATTEMPTS = { approve: "Approve", unprocess: "Move back to the Inbox", "set cover": "Change cover" }
-const ACTIONS = { approve: "Approved", unprocess: "Moved back to the Inbox", "set cover": "Cover changed" }
+const ATTEMPTS = {
+  approve: "Approve",
+  unprocess: "Move back to the Inbox",
+  "set cover": "Change cover",
+  duplicate: "Move Duplicate to Cold storage",
+  replace: "Replace the Keeper",
+  restore: "Restore from Cold storage",
+}
+const ACTIONS = {
+  approve: "Approved",
+  unprocess: "Moved back to the Inbox",
+  "set cover": "Cover changed",
+  duplicate: "Duplicate moved to Cold storage",
+  replace: "Replaced the Keeper",
+  restore: "Restored from Cold storage",
+}
 
 export const actionText = ({ action, state }: HistoryEntry): string => (state === "failed" ? ATTEMPTS : ACTIONS)[action]
 
-export const undoneText = ({ action, from }: HistoryEntry): string =>
-  ({
-    approve: `${fileName(from)} is back in the Inbox`,
-    unprocess: `${fileName(from)} is back in the Library`,
-    "set cover": `${fileName(from)} has its old cover again`,
-  })[action]
+/** What Muse did on its own, as it happens. */
+export const automaticText = ({ action, from, to, replaced }: HistoryEntry): string =>
+  action === "duplicate"
+    ? `${fileName(from)} is a Duplicate and moved to Cold storage`
+    : `${fileName(to)} replaced ${fileName(replaced ?? "")} in the Library`
+
+export const undoneText = ({ action, from, replaced }: HistoryEntry): string => {
+  if (action === "unprocess") return `${fileName(from)} is back in the Library`
+  if (action === "set cover") return `${fileName(from)} has its old cover again`
+  if (action === "restore") return `${fileName(from)} is back in Cold storage`
+  return replaced
+    ? `${fileName(from)} is back in the Inbox, ${fileName(replaced)} in the Library`
+    : `${fileName(from)} is back in the Inbox`
+}
+
+/** The Keeper a track has already, and what becomes of it. */
+export const keeperSentence = ({ keeper }: InboxTrack): string | null =>
+  keeper &&
+  `The same recording is in the Library as ${fileName(keeper.path)}. Once this one is approved, that file goes to Cold storage.`
+
+const REASONS: Record<ColdReason, string> = { duplicate: "Duplicate", replaced: "Replaced" }
+
+export const coldBadge = ({ reason }: ColdTrack): string | null => reason && REASONS[reason]
+
+export const coldSentence = ({ reason, keeper }: ColdTrack): string => {
+  if (keeper) return `${reason === "replaced" ? "Replaced by" : "Same recording as"} ${keeper.path}`
+  if (reason === "duplicate") return "The file it was a Duplicate of isn’t in the Library now"
+  return reason === "replaced" ? "What replaced it isn’t in the Library now" : "Not moved here by Muse"
+}
+
+export const coldName = (track: ColdTrack): string =>
+  track.title ? [track.artist, track.title].filter(Boolean).join(" - ") : track.fileName
 
 const DAY = new Intl.DateTimeFormat("en", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
 const TIME = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })

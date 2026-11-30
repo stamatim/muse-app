@@ -135,6 +135,29 @@ export const rememberSource = (settings: ResolvedSettings, identity: string, for
     yield* fs.writeAtomic(path, document.toString())
   })
 
+const leftAlone = (document: { toJS(): unknown }): readonly string[] => {
+  const paths = (document.toJS() as { leaveAlone?: unknown } | null)?.leaveAlone
+  return Array.isArray(paths) ? paths.filter((path) => typeof path === "string") : []
+}
+
+/** The Inbox paths of a Work that the user put there, so Muse never moves them on its own. */
+export const readLeaveAlone = (settings: ResolvedSettings, identity: string) =>
+  Effect.map(openWork(settings, identity), ({ document }) => leftAlone(document))
+
+/** Keeps everything else in the file, and writes only when something changes. */
+export const setLeaveAlone = (settings: ResolvedSettings, identity: string, path: string, on: boolean) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    const { document, path: file } = yield* openWork(settings, identity)
+    const now = leftAlone(document)
+    if (now.includes(path) === on) return
+    if (document.contents === null) document.contents = document.createNode({ identity }) as never
+    const next = on ? [...now, path] : now.filter((other) => other !== path)
+    if (next.length > 0) document.set("leaveAlone", document.createNode(next))
+    else document.delete("leaveAlone")
+    yield* fs.writeAtomic(file, document.toString())
+  })
+
 const openWork = (settings: ResolvedSettings, identity: string) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs

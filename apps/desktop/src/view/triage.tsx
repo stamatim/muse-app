@@ -37,7 +37,7 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
       const { path, entry } = exit.value
       toasts.add({
         id: entry,
-        description: `${path.replace(/^Library\//, "")} moved to the Library`,
+        description: `${path.replace(/^Library\//, "")} moved to the Library${track.keeper ? ", the old Keeper to Cold storage" : ""}`,
         actionProps: {
           children: "Undo",
           onClick: () => {
@@ -64,10 +64,12 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
 export const Triage = ({
   source,
   tracks,
+  libraryLeft,
   onUndo,
 }: {
   source: Source | null
   tracks: readonly InboxTrack[]
+  libraryLeft: number | null
   onUndo: (entry: string) => Promise<void>
 }) => {
   const needsYou = tracks.filter((track) => track.lane === "attention")
@@ -90,7 +92,7 @@ export const Triage = ({
   }
 
   const approve = async (track: InboxTrack) => {
-    if (!isWriter || actions.busy || track.lane !== "ready") return
+    if (!isWriter || libraryLeft !== 0 || actions.busy || track.lane !== "ready") return
     const at = ready.indexOf(track)
     const next = ready[at + 1] ?? ready[at - 1]
     if ((await actions.approve(track)) && next) select(next.path)
@@ -165,6 +167,9 @@ export const Triage = ({
           <p role="status" className="text-fg-secondary tabular-nums">
             {ready.length} ready · {needsYou.length} {needsYou.length === 1 ? "needs" : "need"} you
             {reading.length > 0 && ` · reading ${reading.length}`}
+            {libraryLeft !== null &&
+              libraryLeft > 0 &&
+              ` · checking the Library for duplicates, ${libraryLeft.toLocaleString("en")} to go`}
           </p>
         </header>
         {order.length === 0 ? (
@@ -235,6 +240,7 @@ export const Triage = ({
           track={selected}
           busy={actions.busy}
           readOnly={!isWriter}
+          libraryRead={libraryLeft === 0}
           dropping={dropOn === selected.path}
           onApprove={() => void approve(selected)}
         />
@@ -281,7 +287,10 @@ const ReadyRow = ({ track }: { track: InboxTrack }) => (
     <div className="truncate text-body-sm text-fg-secondary">
       {[track.tags.label, track.tags.catalogNumber].filter(Boolean).join(" · ")}
     </div>
-    <Badge>{track.source}</Badge>
+    <div className="flex gap-1">
+      {track.keeper && <Badge tone="warning">In the Library</Badge>}
+      <Badge>{track.source}</Badge>
+    </div>
     <span className="text-right font-mono text-caption text-fg-secondary tabular-nums">
       {track.durationSecs === null ? "" : duration(track.durationSecs)}
     </span>

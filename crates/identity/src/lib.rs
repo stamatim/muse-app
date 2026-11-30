@@ -15,7 +15,7 @@ pub use tags::{read_cover, read_tags, remove_cover, write_cover, write_tags, Aud
 use sha2::{Digest, Sha256};
 
 pub use decode::AudioInfo;
-pub use fingerprint::similarity;
+pub use fingerprint::{same_recording, similarity};
 
 #[derive(Debug, thiserror::Error)]
 pub enum IdentityError {
@@ -97,10 +97,8 @@ pub fn same_work(a: &ProbeResult, b: &ProbeResult) -> bool {
             return true;
         }
     }
-    similarity(&a.fingerprint, &b.fingerprint) >= SAME_WORK_THRESHOLD
+    same_recording(&a.fingerprint, &b.fingerprint)
 }
-
-pub const SAME_WORK_THRESHOLD: f64 = 0.85;
 
 pub fn identity_hint(pcm_sha256: &str, fingerprint: &[u32]) -> String {
     if !fingerprint.is_empty() {

@@ -7,8 +7,10 @@ import { AsyncResult } from "effect/reactivity"
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react"
 import { type InboxState, type InboxTrack, type Source, SOURCES, type VaultInfo } from "@muse/contract"
 
+import { useAutomaticToasts } from "./automatic.ts"
 import { onUndo } from "./channel-electrobun.ts"
-import { chooseVaultAtom, inboxAtom, openVaultAtom } from "./client.ts"
+import { chooseVaultAtom, coldStorageAtom, inboxAtom, openVaultAtom } from "./client.ts"
+import { ColdStorage } from "./cold-storage.tsx"
 import { History } from "./history.tsx"
 import { Triage } from "./triage.tsx"
 import { Toasts } from "./toasts.tsx"
@@ -26,7 +28,7 @@ export const App = () => {
   if (!state.vault) return <Welcome unavailable={state.unavailable} />
   return (
     <Toast.Provider timeout={8000} limit={3}>
-      <Rooms vault={state.vault} tracks={state.tracks} />
+      <Rooms vault={state.vault} tracks={state.tracks} libraryLeft={state.libraryLeft} />
     </Toast.Provider>
   )
 }
@@ -83,11 +85,20 @@ const Welcome = ({ unavailable }: { unavailable: InboxState["unavailable"] }) =>
   )
 }
 
-type Place = Source | "All" | "History"
+type Place = Source | "All" | "Cold storage" | "History"
 
-const Rooms = ({ vault, tracks }: { vault: VaultInfo; tracks: readonly InboxTrack[] }) => {
+const Rooms = ({
+  vault,
+  tracks,
+  libraryLeft,
+}: {
+  vault: VaultInfo
+  tracks: readonly InboxTrack[]
+  libraryLeft: number | null
+}) => {
   const [place, setPlace] = useState<Place>("All")
   const undo = useUndo()
+  useAutomaticToasts(undo)
 
   const onUndoKey = useEffectEvent(() => {
     const focused = document.activeElement
@@ -106,11 +117,14 @@ const Rooms = ({ vault, tracks }: { vault: VaultInfo; tracks: readonly InboxTrac
           <div className="flex min-h-0 flex-1">
             {place === "History" ? (
               <History onUndo={undo} />
+            ) : place === "Cold storage" ? (
+              <ColdStorage onUndo={undo} />
             ) : (
               <Triage
                 key={place}
                 source={place === "All" ? null : place}
                 tracks={place === "All" ? tracks : tracks.filter((track) => track.source === place)}
+                libraryLeft={libraryLeft}
                 onUndo={undo}
               />
             )}
@@ -134,6 +148,7 @@ const Sidebar = ({
   onPlace: (place: Place) => void
 }) => {
   const { choose, busy, problem } = useVaultActions()
+  const cold = useAtomValue(coldStorageAtom)
   return (
     <nav
       aria-label="Rooms"
@@ -159,6 +174,11 @@ const Sidebar = ({
           />
         ))}
         <div className="h-4" />
+        <PlaceToggle
+          value="Cold storage"
+          label="Cold storage"
+          count={AsyncResult.isSuccess(cold) ? cold.value.length : 0}
+        />
         <PlaceToggle value="History" label="History" />
       </ToggleGroup>
       <div className="mt-auto flex flex-col gap-1 border-t border-border-default px-2 pt-3">

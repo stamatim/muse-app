@@ -513,7 +513,7 @@ describe("after a crash", () => {
   it.effect.each([
     ["approving", [], approve, 7],
     ["setting a cover", [], setCover, 6],
-    ["undoing an approval", [approve], undo, 7],
+    ["undoing an approval", [approve], undo, 8],
     ["undoing a set cover", [setCover], undo, 6],
   ] as const)(
     "at any point while %s, nothing is lost and it can be done again",

@@ -90,6 +90,12 @@ pub fn fingerprint_similarity(a: Vec<u32>, b: Vec<u32>) -> f64 {
     muse_identity::similarity(&a, &b)
 }
 
+/// Whether two fingerprints are of one recording, whatever it was encoded with.
+#[napi]
+pub fn same_recording(a: Uint32Array, b: Uint32Array) -> bool {
+    muse_identity::same_recording(&a, &b)
+}
+
 #[napi]
 pub fn same_work(a: JsProbeResult, b: JsProbeResult) -> bool {
     muse_identity::same_work(&from_js_probe(a), &from_js_probe(b))

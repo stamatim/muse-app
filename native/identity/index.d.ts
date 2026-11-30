@@ -54,6 +54,9 @@ export declare function readTags(path: string): JsAudioTags
 
 export declare function removeCover(path: string): void
 
+/** Whether two fingerprints are of one recording, whatever it was encoded with. */
+export declare function sameRecording(a: Uint32Array, b: Uint32Array): boolean
+
 export declare function sameWork(a: JsProbeResult, b: JsProbeResult): boolean
 
 export declare function writeCover(path: string, mime: string, bytes: Buffer): void
