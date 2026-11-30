@@ -6,9 +6,9 @@ import { useState } from "react"
 import type { ColdTrack } from "@muse/contract"
 
 import { coldStorageAtom, restoreAtom } from "./client.ts"
-import { Badge, Button, SectionTitle } from "./ui.tsx"
+import { Button, SectionTitle } from "./ui.tsx"
 import { useIsWriter } from "./writer.tsx"
-import { coldBadge, coldName, coldSentence, duration, errorText, fileName } from "./words.ts"
+import { coldName, coldSentence, duration, errorText, fileName } from "./words.ts"
 
 const GROUPS = [
   ["Duplicates", "duplicate"],
@@ -71,7 +71,7 @@ export const ColdStorage = ({ onUndo }: { onUndo: (entry: string) => Promise<voi
                   {group.map((track) => (
                     <li
                       key={track.path}
-                      className="grid min-h-14 grid-cols-[minmax(0,1fr)_auto_48px_44px_auto] items-center gap-3 border-b border-border-subtle px-4 py-2 [contain-intrinsic-size:auto_57px] [content-visibility:auto] last:border-b-0"
+                      className="grid min-h-14 grid-cols-[minmax(0,1fr)_48px_44px_auto] items-center gap-3 border-b border-border-subtle px-4 py-2 [contain-intrinsic-size:auto_57px] [content-visibility:auto] last:border-b-0"
                     >
                       <div className="min-w-0 select-text">
                         <div className="truncate text-heading-sm">{coldName(track)}</div>
@@ -82,7 +82,7 @@ export const ColdStorage = ({ onUndo }: { onUndo: (entry: string) => Promise<voi
                           {track.path}
                         </div>
                       </div>
-                      {coldBadge(track) ? <Badge>{coldBadge(track)!}</Badge> : <span />}
+
                       <span className="font-mono text-caption text-fg-secondary uppercase">{track.format}</span>
                       <span className="text-right font-mono text-caption text-fg-secondary tabular-nums">
                         {track.durationSecs === null ? "" : duration(track.durationSecs)}

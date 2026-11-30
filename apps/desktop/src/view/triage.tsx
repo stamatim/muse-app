@@ -285,12 +285,13 @@ const ReadyRow = ({ track }: { track: InboxTrack }) => (
       <div className="truncate font-mono text-caption leading-[18px] text-fg-tertiary">{track.targetName}</div>
     </div>
     <div className="truncate text-body-sm text-fg-secondary">
-      {[track.tags.label, track.tags.catalogNumber].filter(Boolean).join(" · ")}
+      {track.keeper ? (
+        <Badge tone="warning">In the Library</Badge>
+      ) : (
+        [track.tags.label, track.tags.catalogNumber].filter(Boolean).join(" · ")
+      )}
     </div>
-    <div className="flex gap-1">
-      {track.keeper && <Badge tone="warning">In the Library</Badge>}
-      <Badge>{track.source}</Badge>
-    </div>
+    <Badge>{track.source}</Badge>
     <span className="text-right font-mono text-caption text-fg-secondary tabular-nums">
       {track.durationSecs === null ? "" : duration(track.durationSecs)}
     </span>

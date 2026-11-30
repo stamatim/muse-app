@@ -300,7 +300,7 @@ export const openProcessing = (
             path,
             yield* journal.newId,
             { action: "duplicate", changes: [{ move: { from: path, to, identity: read.identity } }] },
-            Effect.andThen(moveTrack(read, to), noLongerLeftAlone(read)),
+            moveTrack(read, to),
           )
         }),
       )

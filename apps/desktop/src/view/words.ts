@@ -1,5 +1,4 @@
 import {
-  type ColdReason,
   type ColdTrack,
   type HistoryEntry,
   type InboxTrack,
@@ -104,10 +103,6 @@ export const undoneText = ({ action, from, replaced }: HistoryEntry): string => 
 export const keeperSentence = ({ keeper }: InboxTrack): string | null =>
   keeper &&
   `The same recording is in the Library as ${fileName(keeper.path)}. Once this one is approved, that file goes to Cold storage.`
-
-const REASONS: Record<ColdReason, string> = { duplicate: "Duplicate", replaced: "Replaced" }
-
-export const coldBadge = ({ reason }: ColdTrack): string | null => reason && REASONS[reason]
 
 export const coldSentence = ({ reason, keeper }: ColdTrack): string => {
   if (keeper) return `${reason === "replaced" ? "Replaced by" : "Same recording as"} ${keeper.path}`

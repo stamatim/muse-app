@@ -1,6 +1,6 @@
 # ADR-0011: One keeper; losers to cold storage; unplayable to the Trash
 
-Status: **Accepted**
+Status: **Accepted** (amended 2026-11-29: what v1 does on its own)
 
 ## Decision
 
@@ -17,3 +17,10 @@ The user wants one honest copy per work without losing a file they might want la
 - No file reaches the Trash without an explicit confirmation (FR-309).
 - A mistaken call can be undone from the Trash; emptying it is the user's choice, outside Muse.
 - Lighter USB encodes are derivatives Muse creates from the keeper, not second downloads (FR-803–FR-805).
+- Better means the format: AIFF, then other lossless, then everything else. An arrival in a better format replaces the Keeper once it is Ready; any other arrival of that Work goes to Cold storage. Metadata and art only decide between two Inbox files of one format.
+- Files are one Work when their samples are equal, or when their fingerprints agree closely from start to end (`same_recording` in `crates/identity`). The limits are strict: a missed match leaves two files alone, a wrong one moves a file. For a WIP only equal samples count, because a new mixdown can be closer than two encodes are.
+- Only arrivals set off a move. Two Library files of one Work, put there by hand, stay until something replaces them.
+- Cold storage has a folder for each reason (`Duplicates`, `Replaced`), so the reason shows in Finder and survives a lost Journal (ADR-0005).
+- What the user puts in the Inbox (undo, un-process, restore) is listed under `leaveAlone` in the Work's file, and Muse never moves it on its own. Approving it makes it the Keeper.
+- Nothing is approved until the whole Library has been read once on that machine.
+- Whether rekordbox uses a Keeper is not checked yet (#67).
