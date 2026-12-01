@@ -13,6 +13,9 @@ Two machines processing the same Inbox file would create duplicates or Syncthing
 ## Consequences
 
 - Each Mac writes its own rekordbox status file into `.muse/`; the Writer treats a track as in rekordbox if any machine reports it.
+- The file is `.muse/rekordbox/<name>-<id>.yaml`: the machine's name, its vault paths, `read` or `unreadable`, and when it last read the database. It checks in every ten minutes, or at once when something changed. An `unreadable` one keeps the paths that were last read. Readers write theirs too; that, the cache and `.stignore` are all they write. A Mac without rekordbox writes none.
+- A Mac that hasn't checked in since a Keeper came to the Library (since this machine's cache first saw its path there) makes that Keeper's status unknown. An older Keeper that such a Mac imported since, and a Mac that never ran Muse, are gaps we accept.
+- A Mac that is gone for good, or was renamed, leaves its old file. The Writer can forget it on the Library page.
 - Syncthing `*.sync-conflict-*` files are never ingested; they surface as Sync conflict cards.
 - v1 ships for macOS only (ADR-0013 stands); the Linux laptop holds a replica.
 - The lock is `.muse/writer.yaml`. The Writer checks in every minute, a lock five minutes old may be taken over, and quitting lets go of it. A Writer that couldn't check in for four minutes (sleep, a full disk) stops, and carries on only after a minute in which no takeover arrived.

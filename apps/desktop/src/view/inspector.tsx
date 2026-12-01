@@ -1,8 +1,8 @@
-import type { InboxTrack } from "@muse/contract"
+import type { InboxTrack, SwapChoice } from "@muse/contract"
 
 import { Cover } from "./cover.tsx"
 import { Button, Kbd } from "./ui.tsx"
-import { keeperSentence, missingSentence, trackName } from "./words.ts"
+import { keeperSentence, missingSentence, swapSentence, trackName } from "./words.ts"
 
 const FIELDS = [
   ["Title", "title"],
@@ -24,6 +24,7 @@ export const Inspector = ({
   libraryRead,
   dropping,
   onApprove,
+  onResolve,
 }: {
   track: InboxTrack
   busy: boolean
@@ -31,6 +32,7 @@ export const Inspector = ({
   libraryRead: boolean
   dropping: boolean
   onApprove: () => void
+  onResolve: (choice: SwapChoice) => void
 }) => (
   <aside
     aria-label="Inspector"
@@ -86,23 +88,45 @@ export const Inspector = ({
         ? "Muse can’t decode this file."
         : track.missing.length > 0
           ? `Still needs ${missingSentence(track.missing)}.`
-          : track.lane === "ready"
+          : track.swap || track.lane === "ready"
             ? "Has every Required field."
             : "Reading the file."}
       {track.state === "read" && !readOnly && " Drop or paste an image to change the cover."}
     </p>
 
-    {track.keeper && <p className="text-body-sm text-warning-fg">{keeperSentence(track)}</p>}
+    {track.keeper && (
+      <p className="text-body-sm text-warning-fg">{track.swap ? swapSentence(track) : keeperSentence(track)}</p>
+    )}
 
-    <div className="mt-auto flex flex-col">
-      <Button
-        variant="primary"
-        disabled={track.lane !== "ready" || busy || readOnly || !libraryRead}
-        onClick={onApprove}
-        aria-label={`Approve ${trackName(track)}`}
-      >
-        Approve <Kbd>↵</Kbd>
-      </Button>
+    <div className="mt-auto flex flex-col gap-2">
+      {track.swap ? (
+        <>
+          <Button
+            variant="primary"
+            disabled={busy || readOnly || !libraryRead}
+            onClick={() => onResolve("swap")}
+            aria-label={`Swap the Keeper for ${trackName(track)}`}
+          >
+            Swap the Keeper
+          </Button>
+          <Button
+            disabled={busy || readOnly || !libraryRead}
+            onClick={() => onResolve("keep")}
+            aria-label={`Keep the current file of ${trackName(track)}`}
+          >
+            Keep the current file
+          </Button>
+        </>
+      ) : (
+        <Button
+          variant="primary"
+          disabled={track.lane !== "ready" || busy || readOnly || !libraryRead}
+          onClick={onApprove}
+          aria-label={`Approve ${trackName(track)}`}
+        >
+          Approve <Kbd>↵</Kbd>
+        </Button>
+      )}
     </div>
   </aside>
 )

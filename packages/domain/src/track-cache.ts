@@ -1,5 +1,5 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun"
-import { Effect, Exit, Scope } from "effect"
+import { Clock, Effect, Exit, Scope } from "effect"
 import { Reactivity } from "effect/reactivity"
 import type { TrackTags } from "@muse/contract"
 
@@ -62,6 +62,8 @@ const openAt = (filename: string) =>
       yield* sql.unsafe("CREATE TABLE fingerprints (identity TEXT PRIMARY KEY, items BLOB NOT NULL)")
       yield* sql.unsafe(`PRAGMA user_version = ${SCHEMA}`)
     }
+    // Not part of `reads`, so a change there doesn't make every file look new.
+    yield* sql.unsafe("CREATE TABLE IF NOT EXISTS since (path TEXT PRIMARY KEY, at REAL NOT NULL)")
     return sql
   })
 
@@ -102,7 +104,21 @@ export const openTrackCache = (path: string) =>
       undefined,
     )
 
+    yield* forgiving(Effect.asVoid(sql`DELETE FROM since WHERE path NOT IN (SELECT path FROM reads)`), undefined)
+    const now = yield* Clock.currentTimeMillis
+    yield* forgiving(Effect.asVoid(sql`INSERT OR IGNORE INTO since SELECT path, ${now} FROM reads`), undefined)
+
     return {
+      /** When each path was first seen. */
+      since: forgiving(
+        Effect.map(
+          sql<{ path: string; at: number }>`SELECT * FROM since`,
+          (rows) => new Map(rows.map(({ path, at }) => [path, at])),
+        ),
+        new Map<string, number>(),
+      ),
+      keepSince: (path: string, at: number) =>
+        forgiving(Effect.asVoid(sql`INSERT OR REPLACE INTO since ${sql.insert({ path, at })}`), undefined),
       /** Kept out of `all`: ten thousand tracks' worth would fill a hundred megabytes of memory. */
       fingerprint: (identity: string) =>
         forgiving(
@@ -125,7 +141,14 @@ export const openTrackCache = (path: string) =>
       ),
       put: (read: CachedRead) =>
         forgiving(Effect.asVoid(sql`INSERT OR REPLACE INTO reads ${sql.insert(toRow(read))}`), undefined),
-      remove: (path: string) => forgiving(Effect.asVoid(sql`DELETE FROM reads WHERE path = ${path}`), undefined),
+      remove: (path: string) =>
+        forgiving(
+          Effect.andThen(
+            sql`DELETE FROM reads WHERE path = ${path}`,
+            Effect.asVoid(sql`DELETE FROM since WHERE path = ${path}`),
+          ),
+          undefined,
+        ),
     }
   }).pipe(Effect.provide(Reactivity.layer))
 

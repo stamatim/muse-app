@@ -10,14 +10,15 @@ v1 is the processing pipeline only ([ADR-0016](./docs/decisions/0016-v1-is-the-p
 
 ## Where things are
 
-So far the app opens a vault, shows the Inbox filling live, checks each track and approves it into the Library. Every change is journaled, so it can be undone and survives a crash. The earlier app (gpuix, gpui-kit and the Rust domain port) is at the `pre-pivot` git tag.
+So far the app opens a vault, shows the Inbox filling live, checks each track and approves it into the Library. It never swaps a file that rekordbox uses without asking. Every change is journaled, so it can be undone and survives a crash. The earlier app (gpuix, gpui-kit and the Rust domain port) is at the `pre-pivot` git tag.
 
 ```
 apps/desktop          Electrobun shell and React view
 packages/contract     RPC schemas shared by the view and the domain
 packages/domain       Effect library workflows
 crates/identity       decode, acoustic identity, tags (Rust)
-native/identity       napi bindings for crates/identity
+crates/rekordbox      which files rekordbox has, read-only (Rust)
+native/identity       napi bindings for both
 crates/player         set aside, not built (see its README)
 native/player         set aside, not built
 ```

@@ -44,8 +44,7 @@ const awake = (muse: Harness, millis: number) =>
     for (let passed = 0; passed < millis; passed += TICK_MILLIS) yield* muse.pass(TICK_MILLIS)
   })
 
-/** All of it at once, as when the machine sleeps. */
-const asleep = (muse: Harness, millis: number) => muse.pass(millis)
+const asleep = (muse: Harness, millis: number) => muse.sleep(millis)
 
 const snapshot = (muse: Harness): Record<string, string> =>
   Object.fromEntries(

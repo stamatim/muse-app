@@ -55,10 +55,20 @@ export class Catalog extends Context.Service<
 
 export class RekordboxUnreadable extends Data.TaggedError("RekordboxUnreadable")<{ readonly cause: string }> {}
 
-/** This Mac's rekordbox database, read-only (#67). No live layer yet. */
+export type RekordboxReading =
+  /** rekordbox was never set up on this machine. */
+  | { readonly state: "absent" }
+  | { readonly state: "unchanged" }
+  /** Absolute paths, as rekordbox spells them. */
+  | { readonly state: "read"; readonly stamp: string; readonly paths: readonly string[] }
+
+/** This Mac's rekordbox database, read-only. */
 export class RekordboxReader extends Context.Service<
   RekordboxReader,
-  { readonly importedPaths: Effect.Effect<readonly string[], RekordboxUnreadable> }
+  {
+    /** `unchanged` when nothing has changed since the reading with that stamp. */
+    read(since: string | null): Effect.Effect<RekordboxReading, RekordboxUnreadable>
+  }
 >()("muse/RekordboxReader") {}
 
 /** What this machine remembers outside any vault, because it holds absolute paths. */

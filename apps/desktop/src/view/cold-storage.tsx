@@ -8,7 +8,7 @@ import type { ColdTrack } from "@muse/contract"
 import { coldStorageAtom, restoreAtom } from "./client.ts"
 import { Button, SectionTitle } from "./ui.tsx"
 import { useIsWriter } from "./writer.tsx"
-import { coldName, coldSentence, duration, errorText, fileName } from "./words.ts"
+import { storedName, coldSentence, duration, errorText, fileName } from "./words.ts"
 
 const GROUPS = [
   ["Duplicates", "duplicate"],
@@ -74,7 +74,7 @@ export const ColdStorage = ({ onUndo }: { onUndo: (entry: string) => Promise<voi
                       className="grid min-h-14 grid-cols-[minmax(0,1fr)_48px_44px_auto] items-center gap-3 border-b border-border-subtle px-4 py-2 [contain-intrinsic-size:auto_57px] [content-visibility:auto] last:border-b-0"
                     >
                       <div className="min-w-0 select-text">
-                        <div className="truncate text-heading-sm">{coldName(track)}</div>
+                        <div className="truncate text-heading-sm">{storedName(track)}</div>
                         <div className="truncate text-caption leading-[18px] text-fg-secondary">
                           {coldSentence(track)}
                         </div>
@@ -91,7 +91,7 @@ export const ColdStorage = ({ onUndo }: { onUndo: (entry: string) => Promise<voi
                         size="sm"
                         disabled={!isWriter || restoring !== null}
                         onClick={() => void restore(track)}
-                        aria-label={`Restore ${coldName(track)}`}
+                        aria-label={`Restore ${storedName(track)}`}
                       >
                         Restore
                       </Button>

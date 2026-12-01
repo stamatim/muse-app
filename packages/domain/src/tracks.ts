@@ -1,4 +1,4 @@
-import { Effect, Semaphore, SubscriptionRef } from "effect"
+import { Clock, Effect, Semaphore, SubscriptionRef } from "effect"
 import type { TrackTags } from "@muse/contract"
 
 import { formatFromPath } from "./audio.ts"
@@ -53,6 +53,14 @@ export const openTracks = (vault: Vault) =>
     const identity = yield* IdentityEngine
     const cache = yield* openTrackCache(vault.cachePath)
     const reads = new Map<string, CachedRead>((yield* cache.all).map((read) => [read.path, read]))
+    const since = yield* cache.since
+    /** Forgotten with the path, so a file that comes back there is new again. */
+    const noteSince = Effect.fnUntraced(function* (path: string) {
+      if (since.has(path)) return
+      const now = yield* Clock.currentTimeMillis
+      since.set(path, now)
+      yield* cache.keepSince(path, now)
+    })
     const version = yield* SubscriptionRef.make(0)
     // Apart, so an arrival never waits for a Library that is being read for the first time.
     const limits = { arrival: yield* Semaphore.make(READS_AT_ONCE), stored: yield* Semaphore.make(READS_AT_ONCE) }
@@ -123,6 +131,8 @@ export const openTracks = (vault: Vault) =>
     return {
       /** By vault path. A file being read for the first time isn't here yet. */
       reads: reads as ReadonlyMap<string, CachedRead>,
+      /** A path, and when this machine first saw a file there. */
+      placeOf: ({ path }: CachedRead) => ({ path, since: since.get(path) ?? Infinity }),
       /** Goes up whenever `reads`, or what is waiting to be read, may have changed. */
       version,
       changed,
@@ -140,11 +150,14 @@ export const openTracks = (vault: Vault) =>
       remember: (read: CachedRead) =>
         Effect.suspend(() => {
           reads.set(read.path, read)
-          return Effect.andThen(cache.put(read), changed)
+          return noteSince(read.path).pipe(Effect.andThen(cache.put(read)), Effect.andThen(changed))
         }),
       forget: Effect.fnUntraced(function* (paths: readonly string[]) {
         const known = paths.filter((path) => reads.delete(path))
-        for (const path of known) yield* cache.remove(path)
+        for (const path of known) {
+          since.delete(path)
+          yield* cache.remove(path)
+        }
         if (known.length > 0) yield* changed
       }),
       fingerprint: cache.fingerprint,

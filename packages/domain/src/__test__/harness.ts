@@ -28,6 +28,7 @@ import {
   type CatalogCandidate,
   CatalogUnreachable,
   RekordboxReader,
+  type RekordboxReading,
   RekordboxUnreadable,
   Shell,
   VaultWatcher,
@@ -59,7 +60,7 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
   let watchers = 0
   const events = new Set<Queue.Queue<string, WatchFailed>>()
   let candidates: readonly CatalogCandidate[] | "unreachable" = []
-  let rekordboxPaths: readonly string[] | "unreadable" = []
+  let rekordbox: readonly string[] | "absent" | "unreadable" | "stuck" = "absent"
 
   const fakes = Layer.mergeAll(
     Layer.succeed(Shell, { chooseFolder: Effect.sync(() => chosenFolder) }),
@@ -84,11 +85,14 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
         ),
     }),
     Layer.succeed(RekordboxReader, {
-      importedPaths: Effect.suspend(() =>
-        rekordboxPaths === "unreadable"
-          ? Effect.fail(new RekordboxUnreadable({ cause: "test" }))
-          : Effect.succeed(rekordboxPaths),
-      ),
+      read: (since) =>
+        Effect.suspend((): Effect.Effect<RekordboxReading, RekordboxUnreadable> => {
+          if (rekordbox === "stuck") return Effect.never
+          if (rekordbox === "unreadable") return Effect.fail(new RekordboxUnreadable({ cause: "test" }))
+          if (rekordbox === "absent") return Effect.succeed({ state: "absent" })
+          const stamp = rekordbox.join("\n")
+          return Effect.succeed(since === stamp ? { state: "unchanged" } : { state: "read", stamp, paths: rekordbox })
+        }),
     }),
     TestLayer,
   )
@@ -103,6 +107,7 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
   let afterCoverWrite = () => {}
   let beforeMove: (from: string, to: string) => Effect.Effect<void, FileMoveFailed> = () => Effect.void
   let writesLeft = Infinity
+  let awake: Promise<void> = Promise.resolve()
   let run: { crashed: boolean } = { crashed: false }
 
   /** What one run of the app sees. Once it has crashed, nothing it does reaches the disk. */
@@ -130,6 +135,11 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
       }),
       Context.add(MuseFs, {
         ...disk,
+        exists: (path) =>
+          Effect.andThen(
+            Effect.promise(() => awake),
+            disk.exists(path),
+          ),
         // A heartbeat isn't one of the writes a test counts.
         writeAtomic: (path, contents) =>
           path.endsWith("/writer.yaml")
@@ -244,6 +254,9 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
     coldStorage: Effect.suspend(() => client.WatchColdStorage().pipe(Stream.take(1), Stream.runCollect)).pipe(
       Effect.map(([first]) => first ?? []),
     ),
+    library: Effect.suspend(() => client.WatchLibrary().pipe(Stream.take(1), Stream.runCollect)).pipe(
+      Effect.map(([first]) => first ?? []),
+    ),
     history: Effect.suspend(() => client.WatchHistory().pipe(Stream.take(1), Stream.runCollect)).pipe(
       Effect.map(([first]) => first ?? []),
     ),
@@ -254,8 +267,9 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
     setCatalog: (next: typeof candidates) => {
       candidates = next
     },
-    setRekordbox: (next: typeof rekordboxPaths) => {
-      rekordboxPaths = next
+    /** Vault paths, or whole ones, that rekordbox on this Mac has. */
+    setRekordbox: (next: typeof rekordbox) => {
+      rekordbox = typeof next === "string" ? next : next.map((path) => (path.startsWith("/") ? path : abs(path)))
     },
     watcherStarts: () => watchers,
 
@@ -286,6 +300,16 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
       emit(abs(path))
     },
     breathe,
+    /** All of it at once. A machine that sleeps gets nothing done meanwhile, whatever timers are due. */
+    sleep: (millis: number) =>
+      Effect.gen(function* () {
+        yield* breathe()
+        let wake = () => {}
+        awake = new Promise((done) => (wake = done))
+        yield* TestClock.adjust(millis)
+        wake()
+        yield* breathe()
+      }),
     /** Passes time on the test clock, giving real file I/O a moment either side. */
     pass: (millis: number) => breathe().pipe(Effect.andThen(TestClock.adjust(millis)), Effect.andThen(breathe())),
     /** Lets time pass until the Inbox looks right, and returns it. */

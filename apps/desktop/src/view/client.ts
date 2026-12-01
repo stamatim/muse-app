@@ -25,6 +25,16 @@ export const coldStorageAtom = MuseClient.runtime.atom(
   Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchColdStorage", undefined))),
 )
 
+/** Everything in the Library. */
+export const libraryAtom = MuseClient.runtime.atom(
+  Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchLibrary", undefined))),
+)
+
+/** The Macs that share what their rekordbox has. */
+export const rekordboxMacsAtom = MuseClient.runtime.atom(
+  Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchRekordboxMacs", undefined))),
+)
+
 /** Whether this machine may change the vault. */
 export const writerAtom = MuseClient.runtime.atom(
   Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchWriter", undefined))),
@@ -44,6 +54,8 @@ export const chooseVaultAtom = MuseClient.runtime.fn(
 )
 
 export const approveAtom = MuseClient.mutation("Approve")
+export const forgetMacAtom = MuseClient.mutation("ForgetMac")
+export const resolveCardAtom = MuseClient.mutation("ResolveCard")
 export const restoreAtom = MuseClient.mutation("Restore")
 export const undoAtom = MuseClient.mutation("Undo")
 export const setCoverAtom = MuseClient.mutation("SetCover")
