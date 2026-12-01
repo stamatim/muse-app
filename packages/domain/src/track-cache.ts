@@ -43,7 +43,7 @@ const fromRow = (row: Row): CachedRead => ({
 })
 
 /** The old app's caches are 0. Any other number than this is thrown away and rebuilt (ADR-0006). */
-const SCHEMA = 102
+const SCHEMA = 103
 
 const openAt = (filename: string) =>
   Effect.gen(function* () {

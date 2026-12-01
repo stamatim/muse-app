@@ -23,6 +23,8 @@
   --color-inverted-solid: var(--inverted-solid);
   --color-inverted-solid-hover: var(--inverted-solid-hover);
   --color-on-inverted: var(--on-inverted);
+  --color-brand-subtle: var(--brand-subtle);
+  --color-brand-fg: var(--brand-fg);
   --color-focus-ring: var(--focus-ring);
   --color-modal: var(--modal);
   --color-warning-subtle: var(--warning-subtle);

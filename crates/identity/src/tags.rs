@@ -2,9 +2,32 @@ use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe;
-use lofty::tag::{Accessor, ItemKey, ItemValue, Tag};
+use lofty::tag::{Accessor, ItemKey, Tag, TagType};
 
 use crate::IdentityError;
+
+/// Where each field is read from, best first. It is written to the first.
+const TITLE: &[ItemKey] = &[ItemKey::TrackTitle];
+const ARTIST: &[ItemKey] = &[ItemKey::TrackArtist];
+const ALBUM_ARTIST: &[ItemKey] = &[ItemKey::AlbumArtist];
+const ALBUM: &[ItemKey] = &[ItemKey::AlbumTitle];
+const DATE: &[ItemKey] = &[ItemKey::RecordingDate, ItemKey::Year, ItemKey::ReleaseDate];
+const GENRES: &[ItemKey] = &[ItemKey::Genre];
+const REMIXER: &[ItemKey] = &[ItemKey::Remixer];
+const LABEL: &[ItemKey] = &[ItemKey::Label, ItemKey::Publisher];
+const ISRC: &[ItemKey] = &[ItemKey::Isrc];
+const CATALOG_NUMBER: &[ItemKey] = &[ItemKey::CatalogNumber];
+
+/// Fields that are often several values in an ID3v2 tag.
+const JOINED: &[ItemKey] = &[
+    ItemKey::TrackArtist,
+    ItemKey::AlbumArtist,
+    ItemKey::Genre,
+    ItemKey::Remixer,
+    ItemKey::Label,
+    ItemKey::Composer,
+    ItemKey::Lyricist,
+];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AudioTags {
@@ -43,27 +66,25 @@ pub fn read_tags(path: &str) -> Result<AudioTags, IdentityError> {
     };
 
     Ok(AudioTags {
-        title: nonempty(tag.title().map(|s| s.to_string())),
-        artist: nonempty(tag.artist().map(|s| s.to_string())),
-        album_artist: text(tag, ItemKey::AlbumArtist),
-        album: nonempty(tag.album().map(|s| s.to_string())),
-        date: text(tag, ItemKey::RecordingDate)
-            .or_else(|| text(tag, ItemKey::Year))
-            .or_else(|| text(tag, ItemKey::ReleaseDate)),
-        track_number: tag.track().map(|n| n.to_string()).or_else(|| text(tag, ItemKey::TrackNumber)),
-        genres: nonempty(tag.genre().map(|s| s.to_string())),
-        remixer: text(tag, ItemKey::Remixer),
-        label: text(tag, ItemKey::Label).or_else(|| text(tag, ItemKey::Publisher)),
-        isrc: text(tag, ItemKey::Isrc),
-        catalog_number: text(tag, ItemKey::CatalogNumber),
+        title: first_text(tag, TITLE),
+        artist: first_text(tag, ARTIST),
+        album_artist: first_text(tag, ALBUM_ARTIST),
+        album: first_text(tag, ALBUM),
+        date: first_text(tag, DATE),
+        track_number: tag.track().map(|n| n.to_string()).or_else(|| text(tag, &ItemKey::TrackNumber)),
+        genres: first_text(tag, GENRES),
+        remixer: first_text(tag, REMIXER),
+        label: first_text(tag, LABEL),
+        isrc: first_text(tag, ISRC),
+        catalog_number: first_text(tag, CATALOG_NUMBER),
         bpm: first_text(tag, &[ItemKey::Bpm, ItemKey::IntegerBpm]),
         key: first_text(tag, &[ItemKey::InitialKey]),
         has_cover: tagged.tags().iter().any(|entry| !entry.pictures().is_empty()),
     })
 }
 
-/// Writes the whole ADR-0008 set: an absent field is removed from the file.
-/// The cover and anything outside the set are left alone.
+/// Writes the whole ADR-0008 set: an absent field is removed from the file, and one that already reads
+/// as it should is not touched. The cover and anything outside the set are left alone.
 pub fn write_tags(path: &str, tags: &AudioTags) -> Result<(), IdentityError> {
     let mut tagged = Probe::open(path)
         .map_err(|err| IdentityError::Tags(err.to_string()))?
@@ -71,21 +92,18 @@ pub fn write_tags(path: &str, tags: &AudioTags) -> Result<(), IdentityError> {
         .map_err(|err| IdentityError::Tags(err.to_string()))?;
 
     let tag = ensure_primary_tag(&mut tagged)?;
-    set_text(tag, ItemKey::TrackTitle, tags.title.as_deref());
-    set_text(tag, ItemKey::TrackArtist, tags.artist.as_deref());
-    set_text(tag, ItemKey::AlbumArtist, tags.album_artist.as_deref());
-    set_text(tag, ItemKey::AlbumTitle, tags.album.as_deref());
-    set_text(tag, ItemKey::RecordingDate, tags.date.as_deref());
-    set_text(tag, ItemKey::Genre, tags.genres.as_deref());
-    set_text(tag, ItemKey::Remixer, tags.remixer.as_deref());
-    set_text(tag, ItemKey::Label, tags.label.as_deref());
-    set_text(tag, ItemKey::Isrc, tags.isrc.as_deref());
-    set_text(tag, ItemKey::CatalogNumber, tags.catalog_number.as_deref());
+    set_text(tag, TITLE, tags.title.as_deref());
+    set_text(tag, ARTIST, tags.artist.as_deref());
+    set_text(tag, ALBUM_ARTIST, tags.album_artist.as_deref());
+    set_text(tag, ALBUM, tags.album.as_deref());
+    set_text(tag, DATE, tags.date.as_deref());
+    set_text(tag, GENRES, tags.genres.as_deref());
+    set_text(tag, REMIXER, tags.remixer.as_deref());
+    set_text(tag, LABEL, tags.label.as_deref());
+    set_text(tag, ISRC, tags.isrc.as_deref());
+    set_text(tag, CATALOG_NUMBER, tags.catalog_number.as_deref());
 
-    tagged
-        .save_to_path(path, WriteOptions::default())
-        .map_err(|err| IdentityError::Tags(err.to_string()))?;
-    Ok(())
+    save(&mut tagged, path)
 }
 
 pub fn read_cover(path: &str) -> Result<Option<CoverArt>, IdentityError> {
@@ -128,10 +146,7 @@ pub fn write_cover(path: &str, mime: &str, bytes: &[u8]) -> Result<(), IdentityE
     for other in others {
         tag.push_picture(other);
     }
-    tagged
-        .save_to_path(path, WriteOptions::default())
-        .map_err(|err| IdentityError::Tags(err.to_string()))?;
-    Ok(())
+    save(&mut tagged, path)
 }
 
 /// Removes the front cover. Pictures of any other kind are left alone.
@@ -141,10 +156,7 @@ pub fn remove_cover(path: &str) -> Result<(), IdentityError> {
         .read()
         .map_err(|err| IdentityError::Tags(err.to_string()))?;
     ensure_primary_tag(&mut tagged)?.remove_picture_type(PictureType::CoverFront);
-    tagged
-        .save_to_path(path, WriteOptions::default())
-        .map_err(|err| IdentityError::Tags(err.to_string()))?;
-    Ok(())
+    save(&mut tagged, path)
 }
 
 fn ensure_primary_tag(
@@ -160,20 +172,39 @@ fn ensure_primary_tag(
         .ok_or_else(|| IdentityError::Tags("could not create a tag".into()))
 }
 
-fn text(tag: &Tag, key: ItemKey) -> Option<String> {
-    nonempty(tag.get_string(&key).map(|s| s.to_string())).or_else(|| item_text(tag, &key))
+/// Every value of a field. Several artists or genres can each have their own.
+fn text(tag: &Tag, key: &ItemKey) -> Option<String> {
+    let values: Vec<&str> =
+        tag.get_strings(key).map(str::trim).filter(|value| !value.is_empty()).collect();
+    nonempty(Some(values.join(", ")))
 }
 
 fn first_text(tag: &Tag, keys: &[ItemKey]) -> Option<String> {
-    keys.iter().find_map(|key| text(tag, key.clone()))
+    keys.iter().find_map(|key| text(tag, key))
 }
 
-fn item_text(tag: &Tag, key: &ItemKey) -> Option<String> {
-    let item = tag.get(key)?;
-    match item.value() {
-        ItemValue::Text(value) => nonempty(Some(value.to_string())),
-        _ => None,
+/// Saving an ID3v2 tag keeps only the last of several values, so they become one.
+fn join_values(tag: &mut Tag) {
+    if tag.tag_type() != TagType::Id3v2 {
+        return;
     }
+    let keys: Vec<ItemKey> = tag.items().map(|item| item.key().clone()).collect();
+    for (at, key) in keys.iter().enumerate() {
+        // Comments and the like can be told apart by more than their key.
+        if !JOINED.contains(key) || !keys[..at].contains(key) {
+            continue;
+        }
+        if let Some(joined) = text(tag, key) {
+            tag.insert_text(key.clone(), joined);
+        }
+    }
+}
+
+fn save(tagged: &mut lofty::file::TaggedFile, path: &str) -> Result<(), IdentityError> {
+    join_values(ensure_primary_tag(tagged)?);
+    tagged
+        .save_to_path(path, WriteOptions::default())
+        .map_err(|err| IdentityError::Tags(err.to_string()))
 }
 
 fn nonempty(value: Option<String>) -> Option<String> {
@@ -187,14 +218,16 @@ fn nonempty(value: Option<String>) -> Option<String> {
     })
 }
 
-fn set_text(tag: &mut Tag, key: ItemKey, value: Option<&str>) {
-    match value.map(str::trim).filter(|s| !s.is_empty()) {
+fn set_text(tag: &mut Tag, keys: &[ItemKey], value: Option<&str>) {
+    let value = nonempty(value.map(str::to_string));
+    if first_text(tag, keys) == value {
+        return;
+    }
+    match value {
         Some(text) => {
-            tag.insert_text(key, text.to_string());
+            tag.insert_text(keys[0].clone(), text);
         }
-        None => {
-            tag.remove_key(&key);
-        }
+        None => keys.iter().for_each(|key| tag.remove_key(key)),
     }
 }
 

@@ -32,18 +32,23 @@ export const ReadOnlyBanner = () => {
   return writer?.role === "reader" ? <Banner writer={writer} /> : null
 }
 
-const Banner = ({ writer }: { writer: WriterStatus }) => {
-  const now = useNow()
+export const useTakeOver = () => {
   const toasts = Toast.useToastManager()
-  const takeOver = useAtomSet(takeOverAtom, { mode: "promiseExit" })
+  const send = useAtomSet(takeOverAtom, { mode: "promiseExit" })
   const [busy, setBusy] = useState(false)
 
   const onTakeOver = async () => {
     setBusy(true)
-    const exit = await takeOver({ payload: undefined })
+    const exit = await send({ payload: undefined })
     setBusy(false)
     if (Exit.isFailure(exit)) toasts.add({ description: errorText(Cause.squash(exit.cause)), priority: "high" })
   }
+  return { busy, takeOver: () => void onTakeOver() }
+}
+
+const Banner = ({ writer }: { writer: WriterStatus }) => {
+  const now = useNow()
+  const { busy, takeOver } = useTakeOver()
 
   return (
     <section
@@ -58,7 +63,7 @@ const Banner = ({ writer }: { writer: WriterStatus }) => {
       </div>
       {writer.canTakeOver && (
         <div className="electrobun-webkit-app-region-no-drag">
-          <Button size="sm" disabled={busy} onClick={() => void onTakeOver()}>
+          <Button size="sm" disabled={busy} onClick={takeOver}>
             {writer.lastCheckIn ? "Take over" : "Make changes here"}
           </Button>
         </div>

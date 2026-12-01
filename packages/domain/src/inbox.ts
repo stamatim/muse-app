@@ -1,17 +1,18 @@
 import { Effect, FiberMap, Schedule, Semaphore, Stream, SubscriptionRef } from "effect"
 import { basename, dirname, extname, join, relative, sep } from "node:path"
-import type { InboxTrack, Source } from "@muse/contract"
+import type { InboxTrack, Source, TagEdits } from "@muse/contract"
 
 import { formatFromPath } from "./audio.ts"
 import { libraryFilename } from "./filename.ts"
 import { MuseFs, type FileInfo } from "./fs.ts"
 import { isArrival, isIgnoredPath, sourceFromFolder } from "./inbox-files.ts"
-import { readSources, rememberSource } from "./muse-system.ts"
+import { readEdits, readSources, rememberSource } from "./muse-system.ts"
+import { mergeTags } from "./origins.ts"
 import { VaultWatcher } from "./ports.ts"
 import { missingFields } from "./required-fields.ts"
 import type { Role } from "./role.ts"
 import type { CachedRead } from "./track-cache.ts"
-import { NO_TAGS, sameFile, type Tracks } from "./tracks.ts"
+import { sameFile, type Tracks } from "./tracks.ts"
 import { fromVaultPath, toVaultPath, type Vault } from "./vault.ts"
 
 /** Watches one vault's Inbox for as long as its scope is open. A reader writes nothing but its own cache. */
@@ -49,7 +50,7 @@ export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
       source,
       state: "reading",
       unplayableReason: null,
-      tags: NO_TAGS,
+      ...mergeTags({}),
       coverSide: null,
       revision: "",
       lane: null,
@@ -61,19 +62,21 @@ export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
       swap: null,
     })
 
-    const readTrack = (read: CachedRead, source: Source): InboxTrack => {
+    const readTrack = (read: CachedRead, source: Source, edits: TagEdits): InboxTrack => {
       const path = fromVaultPath(vault, read.path)
-      const missing = read.playable ? missingFields(source, read.tags, read.cover) : []
+      const { tags, origins } = mergeTags({ You: edits, File: read.tags })
+      const missing = read.playable ? missingFields(source, tags, read.cover) : []
       return {
         ...draft(path, source),
         state: read.playable ? "read" : "unplayable",
         unplayableReason: read.unplayableReason,
-        tags: read.tags,
+        tags,
+        origins,
         coverSide: typeof read.cover === "string" ? null : read.cover.side,
         revision: `${read.size}-${read.mtimeMs}`,
         lane: read.playable && missing.length === 0 ? "ready" : "attention",
         missing,
-        targetName: read.playable ? libraryFilename(read.tags, extname(path)) : null,
+        targetName: read.playable ? libraryFilename(tags, extname(path)) : null,
         format: read.format,
         durationSecs: read.playable ? read.durationSecs : null,
       }
@@ -106,6 +109,20 @@ export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
         ),
       )
 
+    const editsOf = (read: CachedRead): Effect.Effect<TagEdits> =>
+      read.identity
+        ? readEdits(vault.settings, read.identity).pipe(
+            Effect.tapError((error) => Effect.logWarning(`Edits of ${read.path}`, error)),
+            Effect.catch(() => Effect.succeed({})),
+            Effect.provideService(MuseFs, fs),
+          )
+        : Effect.succeed({})
+
+    const showRead = Effect.fnUntraced(function* (read: CachedRead, folder: Source | null) {
+      const source = yield* settleSource(read, folder)
+      yield* show(readTrack(read, source, yield* editsOf(read)))
+    })
+
     const arrive = Effect.fnUntraced(function* (path: string, found: FileInfo) {
       const vaultPath = toVaultPath(vault, path)
       const folder = sourceFromFolder(partsOf(path))
@@ -126,7 +143,7 @@ export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
           yield* files.remember(result)
         }
       }
-      yield* show(readTrack(result, yield* settleSource(result, folder)))
+      yield* showRead(result, folder)
     })
 
     /** On a case-insensitive disk a track's old path still resolves after `Track.wav` becomes `track.wav`. */
@@ -179,12 +196,27 @@ export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
       Effect.forkScoped,
     )
 
-    /** Shows a file Muse has just written, without waiting for it to settle. */
+    /** Shows a file Muse has just written, without waiting for it to settle, before whatever comes next. */
     const accept = Effect.fnUntraced(function* (read: CachedRead) {
+      const path = fromVaultPath(vault, read.path)
       const info = yield* files.stampOf(read.path)
       const fresh = info ? { ...read, size: info.size, mtimeMs: info.mtimeMs } : read
       yield* files.remember(fresh)
-      yield* look(fromVaultPath(vault, read.path))
+      if (info && isArrival(partsOf(path))) {
+        yield* FiberMap.remove(work, path)
+        yield* showRead(fresh, sourceFromFolder(partsOf(path)))
+      }
+      yield* look(path)
+    })
+
+    /** Shows the Work's other files with its edits as they are now. */
+    const refreshTwins = Effect.fnUntraced(function* (mine: CachedRead) {
+      const shown = yield* SubscriptionRef.get(tracks)
+      for (const { path, identity } of reads.values()) {
+        if (path !== mine.path && identity === mine.identity && shown.has(path)) {
+          yield* look(fromVaultPath(vault, path))
+        }
+      }
     })
 
     return {
@@ -203,6 +235,7 @@ export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
       ),
       look: (path: string) => look(fromVaultPath(vault, path)),
       accept,
+      refreshTwins,
       /** Muse moved a file. Into the Inbox it appears at once; out of it, it is gone. */
       moved: (from: string, read: CachedRead) =>
         Effect.gen(function* () {

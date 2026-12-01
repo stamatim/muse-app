@@ -3,7 +3,6 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, Exit } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { useState } from "react"
-import type { ColdTrack } from "@muse/contract"
 
 import { coldStorageAtom, restoreAtom } from "./client.ts"
 import { Button, SectionTitle } from "./ui.tsx"
@@ -16,18 +15,15 @@ const GROUPS = [
   ["Other files", null],
 ] as const
 
-export const ColdStorage = ({ onUndo }: { onUndo: (entry: string) => Promise<void> }) => {
-  const cold = useAtomValue(coldStorageAtom)
-  const isWriter = useIsWriter()
+export const useRestore = (onUndo: (entry: string) => Promise<void>) => {
   const toasts = Toast.useToastManager()
   const restoreTrack = useAtomSet(restoreAtom, { mode: "promiseExit" })
-  const [restoring, setRestoring] = useState<string | null>(null)
-  const tracks = AsyncResult.isSuccess(cold) ? cold.value : []
+  const [restoring, setRestoring] = useState(false)
 
-  const restore = async (track: ColdTrack) => {
-    setRestoring(track.path)
-    const exit = await restoreTrack({ payload: { path: track.path } })
-    setRestoring(null)
+  const restore = async (from: string) => {
+    setRestoring(true)
+    const exit = await restoreTrack({ payload: { path: from } })
+    setRestoring(false)
     if (Exit.isFailure(exit)) {
       toasts.add({ description: errorText(Cause.squash(exit.cause)), priority: "high" })
       return
@@ -45,6 +41,14 @@ export const ColdStorage = ({ onUndo }: { onUndo: (entry: string) => Promise<voi
       },
     })
   }
+  return { restoring, restore: (path: string) => void restore(path) }
+}
+
+export const ColdStorage = ({ onUndo }: { onUndo: (entry: string) => Promise<void> }) => {
+  const cold = useAtomValue(coldStorageAtom)
+  const isWriter = useIsWriter()
+  const { restoring, restore } = useRestore(onUndo)
+  const tracks = AsyncResult.isSuccess(cold) ? cold.value : []
 
   return (
     <main className="flex min-w-0 flex-1 flex-col">
@@ -89,8 +93,8 @@ export const ColdStorage = ({ onUndo }: { onUndo: (entry: string) => Promise<voi
                       </span>
                       <Button
                         size="sm"
-                        disabled={!isWriter || restoring !== null}
-                        onClick={() => void restore(track)}
+                        disabled={!isWriter || restoring}
+                        onClick={() => restore(track.path)}
                         aria-label={`Restore ${storedName(track)}`}
                       >
                         Restore

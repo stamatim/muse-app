@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { join } from "node:path"
-import { type Source, SOURCES } from "@muse/contract"
+import { type Source, SOURCES, TAG_FIELDS, type TagEdits, type TagField } from "@muse/contract"
 import { parse, parseDocument, stringify } from "yaml"
 
 import { FileIoFailed } from "./errors.ts"
@@ -156,6 +156,39 @@ export const setLeaveAlone = (settings: ResolvedSettings, identity: string, path
     if (next.length > 0) document.set("leaveAlone", document.createNode(next))
     else document.delete("leaveAlone")
     yield* fs.writeAtomic(file, document.toString())
+  })
+
+/** The tags of a Work that the user set or, with null, cleared. Anything else in the file is ignored. */
+export const readEdits = (settings: ResolvedSettings, identity: string) =>
+  Effect.map(openWork(settings, identity), ({ document }): TagEdits => {
+    const edits = (document.toJS() as { edits?: unknown } | null)?.edits
+    const entries = edits && typeof edits === "object" ? Object.entries(edits) : []
+    return Object.fromEntries(
+      entries.flatMap(([field, value]) => {
+        if (!TAG_FIELDS.includes(field as TagField)) return []
+        // A year written by hand is a number.
+        if (typeof value === "number") return [[field, String(value)]]
+        return value === null || typeof value === "string" ? [[field, value]] : []
+      }),
+    )
+  })
+
+/** Makes these fields' edits what `next` says, or no edit at all, and keeps everything else in the file. */
+export const setEdits = (settings: ResolvedSettings, identity: string, fields: readonly TagField[], next: TagEdits) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    const now = yield* readEdits(settings, identity)
+    if (fields.every((field) => field in now === field in next && now[field] === next[field])) return
+    const { document, path } = yield* openWork(settings, identity)
+    if (document.contents === null) document.contents = document.createNode({ identity }) as never
+    const current = document.get("edits")
+    if (!current || typeof current !== "object") document.set("edits", document.createNode({}))
+    for (const field of fields) {
+      if (field in next) document.setIn(["edits", field], next[field])
+      else document.deleteIn(["edits", field])
+    }
+    if (Object.keys((document.toJS() as { edits: object }).edits).length === 0) document.delete("edits")
+    yield* fs.writeAtomic(path, document.toString())
   })
 
 const openWork = (settings: ResolvedSettings, identity: string) =>

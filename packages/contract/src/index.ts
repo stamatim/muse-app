@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Schema, Struct } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 
 /** Where a track came from. Each Source has an Inbox subfolder of the same name. */
@@ -28,6 +28,19 @@ export const TrackTags = Schema.Struct({
   catalogNumber: Text,
 })
 export type TrackTags = typeof TrackTags.Type
+
+export const TAG_FIELDS = Struct.keys(TrackTags.fields)
+export const TagField = Schema.Literals(TAG_FIELDS)
+export type TagField = typeof TagField.Type
+
+/** Where a tag's current value came from. The first of these that has one wins. */
+export const ORIGINS = ["You", "Beatport", "Spotify", "File"] as const
+export const Origin = Schema.Literals(ORIGINS)
+export type Origin = typeof Origin.Type
+
+/** Changed tags only. Null clears one. */
+export const TagEdits = TrackTags.mapFields(Struct.map(Schema.optionalKey))
+export type TagEdits = typeof TagEdits.Type
 
 export const MissingField = Schema.Struct({
   field: Schema.Literals(["Title", "Artist", "Cover", "ISRC", "Label"]),
@@ -81,7 +94,10 @@ export const InboxTrack = Schema.Struct({
   /** `reading` until the native module has decoded the file once. */
   state: Schema.Literals(["reading", "read", "unplayable"]),
   unplayableReason: Schema.NullOr(Schema.String),
+  /** What the user and the file say, the user first. Approving writes it into the file. */
   tags: TrackTags,
+  /** `You` for a field the user cleared, too. Otherwise null for a field with no value. */
+  origins: Schema.Record(TagField, Schema.NullOr(Origin)),
   /** Shortest side of the embedded cover in pixels. */
   coverSide: Schema.NullOr(Schema.Number),
   /** Changes whenever the file does, so a cover is only fetched again when it might differ. */
@@ -179,13 +195,29 @@ export class CoverRejected extends Schema.TaggedError<CoverRejected>()("CoverRej
   reason: Schema.Literals(["too small", "unreadable", "too large"]),
 }) {}
 
+/** That value can't be kept. Nothing was changed. */
+export class EditRejected extends Schema.TaggedError<EditRejected>()("EditRejected", {
+  path: Schema.String,
+  field: TagField,
+  reason: Schema.Literals(["not a date", "too long"]),
+}) {}
+
 export const Cover = Schema.Struct({ mime: Schema.String, bytes: Schema.Uint8Array })
 
 /** Largest image file the UI may send for a cover. */
 export const MAX_COVER_BYTES = 25_000_000
 
 /** `duplicate` and `replace` are Muse's own doing. `keep` is the user turning a swap down. */
-export const Action = Schema.Literals(["approve", "unprocess", "set cover", "duplicate", "replace", "restore", "keep"])
+export const Action = Schema.Literals([
+  "approve",
+  "unprocess",
+  "set cover",
+  "edit",
+  "duplicate",
+  "replace",
+  "restore",
+  "keep",
+])
 export type Action = typeof Action.Type
 
 /** One thing Muse did, as History shows it. */
@@ -211,6 +243,27 @@ export type SwapChoice = typeof SwapChoice.Type
 
 /** What a move did: the file's new path, and the Journal entry that undoes it. */
 export const Moved = Schema.Struct({ path: Schema.String, entry: Schema.String })
+export type Moved = typeof Moved.Type
+
+const MoveError = Schema.Union([NotReady, NotWriter, NameTaken, ChangeFailed])
+
+/** What approving several did. They are undone together, by `batch`, or one at a time. */
+export const ApprovedAll = Schema.Struct({
+  batch: Schema.String,
+  approved: Schema.Array(Moved),
+  refused: Schema.Array(Schema.Struct({ path: Schema.String, error: MoveError })),
+})
+export type ApprovedAll = typeof ApprovedAll.Type
+
+/** The last of the actions an undo reversed, how many there were, and what could not be reversed with them. */
+export const Undone = Schema.Struct({
+  ...HistoryEntry.fields,
+  count: Schema.Number,
+  /** What they were approved in, when there can be several. */
+  batch: Schema.NullOr(Schema.String),
+  refused: Schema.Array(Schema.Struct({ path: Schema.String, error: MoveError })),
+})
+export type Undone = typeof Undone.Type
 
 /** Whether this machine may change the vault, and who may if not (ADR-0020). */
 export const WriterStatus = Schema.Struct({
@@ -245,14 +298,20 @@ export class MuseRpcs extends RpcGroup.make(
   Rpc.make("Approve", {
     payload: { path: Schema.String },
     success: Moved,
-    error: Schema.Union([NotReady, NotWriter, NameTaken, ChangeFailed]),
+    error: MoveError,
+  }),
+  /** Approves each of these, the best format first. One that can't be doesn't stop the rest. */
+  Rpc.make("ApproveAll", {
+    payload: { paths: Schema.Array(Schema.String) },
+    success: ApprovedAll,
+    error: Schema.Union([NotReady, NotWriter]),
   }),
   /** Answers whether to swap a Keeper that may be in rekordbox. Keeping it moves the Inbox file to Cold storage. */
   Rpc.make("ResolveCard", {
     /** `keeper` is what the card showed. A swap is refused when that has changed. */
     payload: { path: Schema.String, choice: SwapChoice, keeper: InboxKeeper },
     success: Moved,
-    error: Schema.Union([NotReady, NotWriter, NameTaken, ChangeFailed]),
+    error: MoveError,
   }),
   /** Moves a Library track back to its Source's Inbox folder. */
   Rpc.make("Unprocess", {
@@ -282,11 +341,18 @@ export class MuseRpcs extends RpcGroup.make(
     payload: { path: Schema.String, image: Schema.Uint8Array },
     error: Schema.Union([NotReady, NotWriter, CoverRejected, ChangeFailed]),
   }),
-  /** Reverses one action, or the last one that can be. Returns the action it reversed. */
+  /** Changes tags of an Inbox track. They are the user's from then on. Null when nothing is different. */
+  Rpc.make("EditTags", {
+    payload: { path: Schema.String, edits: TagEdits },
+    success: Schema.NullOr(Schema.Struct({ entry: Schema.String })),
+    error: Schema.Union([NotReady, NotWriter, EditRejected, ChangeFailed]),
+  }),
+  /** Reverses one action, all that were approved in one go, or whichever of those was last. */
   Rpc.make("Undo", {
+    /** A Journal entry or a batch. */
     payload: { entry: Schema.NullOr(Schema.String) },
-    success: HistoryEntry,
-    error: Schema.Union([NotReady, NotWriter, NameTaken, ChangeFailed]),
+    success: Undone,
+    error: MoveError,
   }),
   /** Recent actions, newest first, then again after every change. */
   Rpc.make("WatchHistory", { success: Schema.Array(HistoryEntry), stream: true }),

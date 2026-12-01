@@ -1,0 +1,123 @@
+import { useAtomValue } from "@effect/atom-react"
+import { AsyncResult } from "effect/reactivity"
+import { SOURCES } from "@muse/contract"
+
+import { coldStorageAtom, historyAtom, rekordboxMacsAtom } from "./client.ts"
+import type { CommandGroup } from "./palette.tsx"
+import type { Place } from "./places.ts"
+import type { TriageState } from "./use-triage.ts"
+import { useWriter } from "./writer.tsx"
+import { actionText, fileName, storedName, trackName } from "./words.ts"
+
+const listOf = <A>(result: AsyncResult.AsyncResult<readonly A[], unknown>): readonly A[] =>
+  AsyncResult.isSuccess(result) ? result.value : []
+
+/** Everything Muse can do, whichever room is open. What can't be done now is there, but disabled. */
+export const useCommands = ({
+  triage,
+  isInboxOpen,
+  go,
+  undo,
+  restore,
+  forgetMac,
+  takeOver,
+  chooseVault,
+}: {
+  triage: TriageState
+  isInboxOpen: boolean
+  go: (place: Place) => void
+  undo: (entry: string | null) => void
+  restore: (path: string) => void
+  forgetMac: (id: string) => void
+  takeOver: () => void
+  chooseVault: () => void
+}): (() => readonly CommandGroup[]) => {
+  const writer = useWriter()
+  const history = listOf(useAtomValue(historyAtom))
+  const cold = listOf(useAtomValue(coldStorageAtom))
+  const macs = listOf(useAtomValue(rekordboxMacsAtom))
+  const { selected, can, counts } = triage
+  const isWriter = triage.isWriter
+
+  const inbox = (run: () => void) => () => {
+    if (!isInboxOpen) go("All")
+    run()
+  }
+
+  return () => [
+    {
+      value: selected ? trackName(selected) : "Track",
+      items: [
+        { id: "approve", label: "Approve", keys: "↵", disabled: !can.approve, run: () => void triage.approve() },
+        { id: "edit", label: "Edit tags", keys: "E", disabled: !can.edit, run: inbox(triage.startEditing) },
+        { id: "cover", label: "Choose a cover…", disabled: !can.setCover, run: triage.chooseCover },
+        { id: "swap", label: "Swap the Keeper", disabled: !can.resolve, run: () => triage.resolve("swap") },
+        { id: "keep", label: "Keep the current file", disabled: !can.resolve, run: () => triage.resolve("keep") },
+      ],
+    },
+    {
+      value: "Inbox",
+      items: [
+        {
+          id: "approve-all",
+          label: counts.ready > 0 ? `Approve all Ready (${counts.ready})` : "Approve all Ready",
+          keys: "⇧↵",
+          disabled: !can.approveAll,
+          run: () => void triage.approveAll(),
+        },
+        { id: "next", label: "Next track", keys: "J", run: inbox(() => triage.step(1)) },
+        { id: "previous", label: "Previous track", keys: "K", run: inbox(() => triage.step(-1)) },
+        { id: "show-all", label: "Show All", run: inbox(() => triage.setFilter("all")) },
+        { id: "show-ready", label: "Show Ready", run: inbox(() => triage.setFilter("ready")) },
+        { id: "show-attention", label: "Show Needs you", run: inbox(() => triage.setFilter("attention")) },
+      ],
+    },
+    {
+      value: "Go to",
+      items: [
+        { id: "inbox", label: "Inbox", keys: "⌘1", run: () => go("All") },
+        ...SOURCES.map((source) => ({ id: source, label: `Inbox: ${source}`, run: () => go(source) })),
+        { id: "library", label: "Library", keys: "⌘2", run: () => go("Library") },
+        { id: "cold", label: "Cold storage", keys: "⌘3", run: () => go("Cold storage") },
+        { id: "history", label: "History", run: () => go("History") },
+      ],
+    },
+    {
+      value: "Vault",
+      items: [
+        { id: "undo", label: "Undo the last action", keys: "⌘Z", disabled: !isWriter, run: () => undo(null) },
+        { id: "take-over", label: "Make changes on this Mac", disabled: !writer?.canTakeOver, run: takeOver },
+        { id: "vault", label: "Change vault…", run: chooseVault },
+      ],
+    },
+    {
+      value: "Restore from Cold storage",
+      isLong: true,
+      items: cold.map((track) => ({
+        id: `restore ${track.path}`,
+        label: storedName(track),
+        disabled: !isWriter,
+        run: () => restore(track.path),
+      })),
+    },
+    {
+      value: "Undo",
+      isLong: true,
+      items: history
+        .filter(({ undoable }) => undoable)
+        .map((entry) => ({
+          id: `undo ${entry.id}`,
+          label: `${actionText(entry)}: ${fileName(entry.to)}`,
+          disabled: !isWriter,
+          run: () => undo(entry.id),
+        })),
+    },
+    {
+      value: "Forget a Mac",
+      isLong: true,
+      items: macs
+        .filter(({ thisMac }) => !thisMac)
+        .map(({ id, name }) => ({ id: `forget ${id}`, label: name, disabled: !isWriter, run: () => forgetMac(id) })),
+    },
+  ]
+}

@@ -1,13 +1,16 @@
 import { Clock, Effect, Schema, Stream, SubscriptionRef } from "effect"
 import { createHash, randomUUID } from "node:crypto"
 import { dirname, extname, join } from "node:path"
-import { Action, type HistoryEntry } from "@muse/contract"
+import { Action, type HistoryEntry, TagEdits } from "@muse/contract"
 import { parse, stringify } from "yaml"
 
 import { FileIoFailed } from "./errors.ts"
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
+import { setEdits } from "./muse-system.ts"
+import { fieldsOf, hasTags } from "./origins.ts"
 import type { Role } from "./role.ts"
+import { trackTags } from "./tracks.ts"
 import { fromVaultPath, type Vault, withoutRoot } from "./vault.ts"
 
 /** How often a reader looks for what the Writer has done. */
@@ -44,23 +47,37 @@ const CoverWrite = Schema.Struct({
   }),
 })
 
+/** The tags that change, and what that does to the Work's edits: a field missing on one side had, or has, none. */
+const TagsWrite = Schema.Struct({
+  tags: Schema.Struct({
+    path: VaultPath,
+    identity: Schema.String,
+    before: TagEdits,
+    after: TagEdits,
+    edits: Schema.optionalKey(Schema.Struct({ before: TagEdits, after: TagEdits })),
+  }),
+})
+
 const Entry = Schema.Struct({
   id: Schema.String,
   at: Schema.String,
   action: Schema.Union([Action, Schema.Literal("undo")]),
   /** The entry an undo reverses. */
   undoes: Schema.optionalKey(Schema.String),
+  /** Shared by everything that was approved in one go. */
+  batch: Schema.optionalKey(Schema.String),
   state: Schema.Literals(["started", "done", "failed"]),
   reason: Schema.optionalKey(Schema.String),
   /** In the order they run. Once done, only the ones that happened. */
-  changes: Schema.NonEmptyArray(Schema.Union([Move, CoverWrite])),
+  changes: Schema.NonEmptyArray(Schema.Union([Move, CoverWrite, TagsWrite])),
 })
 
 export type JournalEntry = typeof Entry.Type
 export type JournalChange = JournalEntry["changes"][number]
 export type MoveChange = typeof Move.Type
 export type CoverChange = typeof CoverWrite.Type
-export type Plan = Pick<JournalEntry, "action" | "undoes" | "changes">
+export type TagsChange = typeof TagsWrite.Type
+export type Plan = Pick<JournalEntry, "action" | "undoes" | "batch" | "changes">
 
 const decodeEntry = Schema.decodeUnknownEffect(Entry)
 
@@ -68,9 +85,11 @@ export const isMove = (change: JournalChange): change is MoveChange => "move" in
 
 export const isCover = (change: JournalChange): change is CoverChange => "cover" in change
 
+export const isTags = (change: JournalChange): change is TagsChange => "tags" in change
+
 export const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex")
 
-/** Where a cover is written before it is swapped in. Recovery finds it by name. */
+/** Where a file is written before it is swapped in. Recovery finds it by name. */
 export const partialCopy = (id: string, path: string): string =>
   join(dirname(path), `.${id}.muse-partial${extname(path)}`)
 
@@ -115,6 +134,23 @@ export const openJournal = (vault: Vault, role: Role) =>
         Effect.catch(() => Effect.succeed(false)),
       )
 
+    const tagsAre = (path: string, after: TagEdits) =>
+      identity.readTags(path).pipe(
+        Effect.map((tags) => hasTags(trackTags(tags), after)),
+        Effect.catch(() => Effect.succeed(false)),
+      )
+
+    /** Records the user's edits as they are after a change, or as they were before it. */
+    const keepEdits = ({ tags }: TagsChange, side: "before" | "after") =>
+      tags.edits
+        ? setEdits(
+            vault.settings,
+            tags.identity,
+            fieldsOf({ ...tags.edits.before, ...tags.edits.after }),
+            tags.edits[side],
+          ).pipe(Effect.provideService(MuseFs, fs))
+        : Effect.void
+
     /** Whether one move of an action has been made. Finishes one that was cut off halfway. */
     const hasArrived = Effect.fnUntraced(function* (entry: JournalEntry, { move }: MoveChange) {
       const [from, to] = [fromVaultPath(vault, move.from), fromVaultPath(vault, move.to)]
@@ -138,8 +174,15 @@ export const openJournal = (vault: Vault, role: Role) =>
           if ((yield* hasArrived(entry, change)) || happened.length > 0) happened.unshift(change)
           continue
         }
-        const path = fromVaultPath(vault, change.cover.path)
-        if (happened.length > 0 || (yield* coverIs(path, change.cover.after))) happened.unshift(change)
+        const path = fromVaultPath(vault, isCover(change) ? change.cover.path : change.tags.path)
+        const isDone = isCover(change) ? coverIs(path, change.cover.after) : tagsAre(path, change.tags.after)
+        const isKept = happened.length > 0 || (yield* isDone)
+        if (isKept) happened.unshift(change)
+        if (isTags(change)) {
+          yield* keepEdits(change, isKept ? "after" : "before").pipe(
+            Effect.catch((error) => Effect.logWarning(`Edits of ${change.tags.path}`, error)),
+          )
+        }
         // Only ever a copy: the original is known to be at one of its two places.
         if (happened.length > 0 || (yield* fs.exists(path))) {
           yield* Effect.ignore(fs.remove(partialCopy(entry.id, path)))
@@ -161,8 +204,13 @@ export const openJournal = (vault: Vault, role: Role) =>
       if (!first || (entry.action === "undo" && !finished)) return { ...planned, state: "failed" as const, reason }
       return {
         ...planned,
-        // An approval that only got as far as the cover.
-        action: entry.action === "undo" || happened.some(isMove) ? entry.action : ("set cover" as const),
+        // An approval that only got as far as the cover or the tags.
+        action:
+          entry.action === "undo" || happened.some(isMove)
+            ? entry.action
+            : happened.some(isCover)
+              ? ("set cover" as const)
+              : ("edit" as const),
         state: "done" as const,
         changes: [first, ...rest] as const,
       }
@@ -248,7 +296,7 @@ export const openJournal = (vault: Vault, role: Role) =>
       // The last move is the track's own. Any before it made way for it.
       const moves = entry.changes.filter(isMove)
       const own = moves.at(-1)?.move
-      const path = entry.changes.find(isCover)?.cover.path ?? ""
+      const path = entry.changes.find(isCover)?.cover.path ?? entry.changes.find(isTags)?.tags.path ?? ""
       return [
         {
           id: entry.id,
@@ -268,6 +316,7 @@ export const openJournal = (vault: Vault, role: Role) =>
       newId,
       /** Keeps the old cover beside the entry that replaces it. */
       keepCover: (id: string, bytes: Uint8Array) => fs.writeAtomic(coverPath(id), bytes),
+      keepEdits,
       keptCover: (id: string) => fs.readBytes(coverPath(id)),
 
       /** Records the plan, runs it, then records how it ended. */
@@ -287,12 +336,28 @@ export const openJournal = (vault: Vault, role: Role) =>
           return result
         }),
 
-      /** The entry to undo: the one asked for, or the last one that can be. Null when there is none. */
-      toUndo: (id: string | null) =>
+      /** What to undo, newest first: the entry or batch asked for, or whatever was done last. */
+      toUndo: (wanted: string | null) =>
+        Effect.map(SubscriptionRef.get(entries), (all): readonly string[] => {
+          const undoable = all.filter((entry) => isUndoable(all, entry)).toReversed()
+          const first = undoable.find(({ id, batch }) => wanted === null || id === wanted || batch === wanted)
+          if (!first) return []
+          return first.batch === undefined || first.id === wanted
+            ? [first.id]
+            : undoable.filter(({ batch }) => batch === first.batch).map(({ id }) => id)
+        }),
+
+      /** An entry that can be undone. */
+      undoable: (id: string) =>
         Effect.map(SubscriptionRef.get(entries), (all) => {
-          const entry = all.findLast((entry) => (id === null || entry.id === id) && isUndoable(all, entry))
+          const entry = all.find((entry) => entry.id === id && isUndoable(all, entry))
           if (!entry) return null
-          return { entry, shown: toHistory(all, entry)[0]!, now: (path: string) => follow(all, entry.id, path) }
+          return {
+            entry,
+            batch: entry.batch ?? null,
+            shown: toHistory(all, entry)[0]!,
+            now: (path: string) => follow(all, entry.id, path),
+          }
         }),
 
       /** Newest first. */

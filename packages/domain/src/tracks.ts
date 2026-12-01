@@ -33,7 +33,7 @@ export const NO_TAGS: TrackTags = {
   catalogNumber: null,
 }
 
-const trackTags = (tags: AudioTags): TrackTags => ({
+export const trackTags = (tags: AudioTags): TrackTags => ({
   title: tags.title ?? null,
   artist: tags.artist ?? null,
   albumArtist: tags.albumArtist ?? null,

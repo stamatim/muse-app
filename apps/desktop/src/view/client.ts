@@ -54,6 +54,8 @@ export const chooseVaultAtom = MuseClient.runtime.fn(
 )
 
 export const approveAtom = MuseClient.mutation("Approve")
+export const approveAllAtom = MuseClient.mutation("ApproveAll")
+export const editTagsAtom = MuseClient.mutation("EditTags")
 export const forgetMacAtom = MuseClient.mutation("ForgetMac")
 export const resolveCardAtom = MuseClient.mutation("ResolveCard")
 export const restoreAtom = MuseClient.mutation("Restore")

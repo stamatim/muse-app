@@ -1,4 +1,5 @@
 import {
+  type ApprovedAll,
   type ColdTrack,
   type HistoryEntry,
   type InboxKeeper,
@@ -7,6 +8,7 @@ import {
   type RekordboxMac,
   type RekordboxUse,
   SOURCES,
+  type Undone,
   type WriterStatus,
 } from "@muse/contract"
 
@@ -45,6 +47,11 @@ const COVER_REJECTED = {
   "too large": "That image file is over 25 MB.",
 }
 
+const EDIT_REJECTED = {
+  "not a date": "Write the date as 2026, 2026-11 or 2026-11-30.",
+  "too long": "That’s over 500 characters. Use fewer.",
+}
+
 /** What to tell the user about an error from the domain. */
 export const errorText = (error: unknown): string => {
   const { _tag, reason, taken, holder } = (error ?? {}) as {
@@ -54,6 +61,7 @@ export const errorText = (error: unknown): string => {
     holder?: string | null
   }
   if (_tag === "CoverRejected") return COVER_REJECTED[reason as keyof typeof COVER_REJECTED]
+  if (_tag === "EditRejected") return EDIT_REJECTED[reason as keyof typeof EDIT_REJECTED]
   if (_tag === "NameTaken") {
     const [room] = (taken ?? "").split("/")
     return `${fileName(taken ?? "")} is already in ${room === "Library" ? "the Library" : room}.`
@@ -68,10 +76,28 @@ export const errorText = (error: unknown): string => {
 
 export const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1)
 
+export const approvedAllText = (approved: ApprovedAll["approved"]): string => {
+  const [only, ...rest] = approved
+  return only && rest.length === 0
+    ? `${fileName(only.path)} moved to the Library`
+    : `${approved.length} tracks moved to the Library`
+}
+
+/** Why some of several weren't done. The first stands for the rest. */
+export const refusedText = (refused: ApprovedAll["refused"]): string => {
+  const [first, ...rest] = refused
+  if (!first) return ""
+  const name = fileName(first.path)
+  const why = errorText(first.error)
+  const left = rest.length === 0 ? "" : ` ${rest.length} more ${rest.length === 1 ? "was" : "were"} left too.`
+  return `${name ? `${name}: ` : ""}${why}${left}`
+}
+
 const ATTEMPTS = {
   approve: "Approve",
   unprocess: "Move back to the Inbox",
   "set cover": "Change cover",
+  edit: "Edit tags",
   duplicate: "Move Duplicate to Cold storage",
   replace: "Replace the Keeper",
   restore: "Restore from Cold storage",
@@ -81,6 +107,7 @@ const ACTIONS = {
   approve: "Approved",
   unprocess: "Moved back to the Inbox",
   "set cover": "Cover changed",
+  edit: "Tags edited",
   duplicate: "Duplicate moved to Cold storage",
   replace: "Replaced the Keeper",
   restore: "Restored from Cold storage",
@@ -95,9 +122,11 @@ export const automaticText = ({ action, from, to, replaced }: HistoryEntry): str
     ? `${fileName(from)} is a Duplicate and moved to Cold storage`
     : `${fileName(to)} replaced ${fileName(replaced ?? "")} in the Library`
 
-export const undoneText = ({ action, from, replaced }: HistoryEntry): string => {
+export const undoneText = ({ action, from, replaced, count }: Undone): string => {
+  if (count > 1) return `${count} tracks are back in the Inbox`
   if (action === "unprocess") return `${fileName(from)} is back in the Library`
   if (action === "set cover") return `${fileName(from)} has its old cover again`
+  if (action === "edit") return `${fileName(from)} has its old tags again`
   if (action === "restore") return `${fileName(from)} is back in Cold storage`
   return replaced
     ? `${fileName(from)} is back in the Inbox, ${fileName(replaced)} in the Library`

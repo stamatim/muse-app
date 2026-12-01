@@ -1,17 +1,22 @@
-import { Effect, Semaphore } from "effect"
+import { Effect, Result, Semaphore } from "effect"
 import { basename, dirname, extname, join, sep } from "node:path"
 import {
   ChangeFailed,
+  type ApprovedAll,
   type ColdReason,
   CoverRejected,
+  type HistoryEntry,
   type InboxKeeper,
   type InboxTrack,
   MAX_COVER_BYTES,
+  type Moved,
   NameTaken,
   NotReady,
   NotWriter,
   type RekordboxUse,
   type SwapChoice,
+  type TagEdits,
+  type Undone,
 } from "@muse/contract"
 
 import { isAudioFile } from "./audio.ts"
@@ -20,8 +25,19 @@ import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
 import type { Inbox } from "./inbox.ts"
 import { isIgnoredPath } from "./inbox-files.ts"
-import { type CoverChange, isCover, isMove, type Journal, type JournalChange, partialCopy, sha256 } from "./journal.ts"
-import { readLeaveAlone, readSources, setLeaveAlone } from "./muse-system.ts"
+import {
+  type CoverChange,
+  isCover,
+  isMove,
+  isTags,
+  type Journal,
+  type JournalChange,
+  partialCopy,
+  sha256,
+  type TagsChange,
+} from "./journal.ts"
+import { readEdits, readLeaveAlone, readSources, setLeaveAlone } from "./muse-system.ts"
+import { changesTo, cleanEdits, fieldsOf, hasTags, pickTags } from "./origins.ts"
 import type { Rekordbox } from "./rekordbox.ts"
 import type { Stored } from "./stored.ts"
 import type { CachedRead } from "./track-cache.ts"
@@ -37,15 +53,14 @@ export const COLD_FOLDERS: Record<ColdReason, string> = { duplicate: "Duplicates
 /** An Inbox track, with the read it is based on. */
 type Found = { readonly track: InboxTrack; readonly read: CachedRead }
 
+type Refused = ApprovedAll["refused"][number]
+
 /** Null takes the cover out. */
 type NewCover = { readonly mime: string; readonly bytes: Uint8Array } | null
 
 /** Where an action left the file that one of its changes was made to. */
-const whereAfter = (changes: readonly JournalChange[], change: CoverChange): string =>
-  changes
-    .slice(changes.indexOf(change))
-    .filter(isMove)
-    .reduce((at, { move }) => (move.from === at ? move.to : at), change.cover.path)
+const whereAfter = (changes: readonly JournalChange[], path: string): string =>
+  changes.filter(isMove).reduce((at, { move }) => (move.from === at ? move.to : at), path)
 
 /** Everything that changes a track's file or place. One change at a time, and never cut off halfway. */
 export const openProcessing = (
@@ -63,6 +78,8 @@ export const openProcessing = (
     const fs = yield* MuseFs
     const identity = yield* IdentityEngine
     const changing = yield* Semaphore.make(1)
+    /** So an undo never runs into the middle of approving several, or the other way round. */
+    const inTurn = yield* Semaphore.make(1)
     let isClosed = false
 
     /** A page reload interrupts its requests. A change that has begun still finishes. */
@@ -95,21 +112,37 @@ export const openProcessing = (
     })
 
     /**
-     * Writes a cover into a copy, or takes it out, checks the copy still holds the same audio, then swaps it in.
+     * Writes a cover, tags or both into a copy, checks the copy still holds the same audio, then swaps it in.
      * The original is untouched until the copy is known to be good.
      */
-    const writeCover = Effect.fnUntraced(function* (id: string, read: CachedRead, cover: NewCover) {
+    const rewrite = Effect.fnUntraced(function* (
+      id: string,
+      read: CachedRead,
+      next: { readonly cover?: NewCover; readonly tags?: TagEdits },
+    ) {
       const path = fromVaultPath(vault, read.path)
       const copy = partialCopy(id, path)
+      const { cover, tags = {} } = next
       return yield* Effect.gen(function* () {
         yield* fs.copyFile(path, copy).pipe(failed(read.path))
-        yield* (cover ? identity.writeCover(copy, cover.mime, cover.bytes) : identity.removeCover(copy)).pipe(
-          failed(read.path),
-        )
+        if (cover !== undefined) {
+          yield* (cover ? identity.writeCover(copy, cover.mime, cover.bytes) : identity.removeCover(copy)).pipe(
+            failed(read.path),
+          )
+        }
+        if (fieldsOf(tags).length > 0) {
+          yield* identity.readTags(copy).pipe(
+            Effect.flatMap((now) => identity.writeTags(copy, { ...now, ...tags })),
+            failed(read.path),
+          )
+        }
         const info = yield* fs.stat(copy).pipe(failed(read.path))
         const after = yield* tracks.decode(copy, info)
         if (!after.playable || after.identity !== read.identity) {
-          return yield* new ChangeFailed({ path: read.path, reason: "Writing the cover would have changed the audio." })
+          return yield* new ChangeFailed({ path: read.path, reason: "Writing it would have changed the audio." })
+        }
+        if (!hasTags(after.tags, tags)) {
+          return yield* new ChangeFailed({ path: read.path, reason: "The file can’t hold those tags." })
         }
         if (!(yield* tracks.isCurrent(read))) {
           return yield* new ChangeFailed({ path: read.path, reason: "The file changed in the meantime." })
@@ -216,6 +249,7 @@ export const openProcessing = (
       { track, read }: Found,
       copies: readonly CachedRead[],
       action: "approve" | "replace",
+      batch: string | null = null,
     ) {
       const { path } = track
       if (track.lane !== "ready" || !track.targetName) {
@@ -244,16 +278,36 @@ export const openProcessing = (
         ...out.map(({ read, to }) => ({ move: { from: read.path, to, identity: read.identity } })),
         { move: { from: path, to, identity: read.identity } },
       ] as const
-      const [first, ...rest]: readonly JournalChange[] = jpeg ? [yield* coverChange(id, read, jpeg), ...moves] : moves
+      // What the user edited may have been overwritten in the file since.
+      const drifted = changesTo(read.tags, track.tags)
+      const retags = fieldsOf(drifted).length > 0
+      const changes: readonly JournalChange[] = [
+        ...(retags
+          ? [
+              {
+                tags: { path, identity: read.identity, before: pickTags(read.tags, drifted), after: drifted },
+              },
+            ]
+          : []),
+        ...(jpeg ? [yield* coverChange(id, read, jpeg)] : []),
+        ...moves,
+      ]
+      const [first, ...rest] = changes
 
       return yield* journaled(
         path,
         id,
-        { action, changes: [first!, ...rest] },
+        { action, ...(batch === null ? {} : { batch }), changes: [first!, ...rest] },
         Effect.gen(function* () {
-          const ready = jpeg ? yield* writeCover(id, read, { mime: "image/jpeg", bytes: jpeg }) : read
+          const ready =
+            jpeg || retags
+              ? yield* rewrite(id, read, {
+                  tags: drifted,
+                  ...(jpeg ? { cover: { mime: "image/jpeg", bytes: jpeg } } : {}),
+                })
+              : read
           yield* moveAll([...out, { read: ready, to }]).pipe(
-            // The new cover stays; show the file as it now is.
+            // The new cover and tags stay; show the file as it now is.
             Effect.tapError(() => inbox.accept(ready)),
           )
           yield* noLongerLeftAlone(read)
@@ -284,16 +338,41 @@ export const openProcessing = (
       return (yield* useOf(copies)).state === "clear"
     })
 
-    const approve = (path: string) =>
+    const approve = (path: string, batch: string | null = null, admitted: ReadonlySet<string> = new Set()) =>
       asOneChange(
         Effect.gen(function* () {
           const found = yield* current(path)
           const copies = yield* keepersOf(found.read)
+          const sibling = copies.find((copy) => admitted.has(copy.path))
+          if (sibling) {
+            const reason = `${basename(sibling.path)} is the same recording and was approved instead.`
+            return yield* new NotReady({ path, reason })
+          }
           if (copies.length > 0 && !(yield* isClear(copies))) {
             const use = yield* useOf(copies)
             return yield* new NotReady({ path, reason: askFirst(use) })
           }
-          return yield* admit(found, copies, "approve")
+          return yield* admit(found, copies, "approve", batch)
+        }),
+      )
+
+    /** Best format first, so of two files of one Work it is the better that gets in. */
+    const approveAll = (paths: readonly string[]) =>
+      inTurn.withPermits(1)(
+        Effect.gen(function* () {
+          yield* asOneChange(Effect.void)
+          const batch = yield* journal.newId
+          const order = yield* Effect.forEach(new Set(paths), (path) =>
+            Effect.map(inbox.find(path), (found) => ({ path, rank: found ? formatRank(found.read.format) : 0 })),
+          )
+          const approved: Moved[] = []
+          const refused: Refused[] = []
+          for (const { path } of order.sort((a, b) => b.rank - a.rank)) {
+            const result = yield* Effect.result(approve(path, batch, new Set(approved.map(({ path }) => path))))
+            if (Result.isSuccess(result)) approved.push(result.success)
+            else refused.push({ path, error: result.failure })
+          }
+          return { batch, approved, refused }
         }),
       )
 
@@ -427,10 +506,49 @@ export const openProcessing = (
             path,
             id,
             { action: "set cover", changes: [yield* coverChange(id, read, cover.bytes)] },
-            Effect.flatMap(writeCover(id, read, cover), inbox.accept),
+            Effect.flatMap(rewrite(id, read, { cover }), inbox.accept),
           )
         }),
       )
+
+    const editTags = (path: string, edits: TagEdits) =>
+      asOneChange(
+        Effect.gen(function* () {
+          const { track, read } = yield* current(path)
+          if (track.state === "unplayable" || !read.identity) {
+            return yield* new NotReady({ path, reason: "Muse can’t read that file." })
+          }
+          const wanted = yield* cleanEdits(path, edits)
+          const after = changesTo(track.tags, wanted)
+          if (fieldsOf(after).length === 0) return null
+          const kept = yield* editsOf(read)
+          const change: TagsChange = {
+            tags: {
+              path,
+              identity: read.identity,
+              before: pickTags(read.tags, after),
+              after,
+              edits: { before: pickTags(kept, after), after },
+            },
+          }
+          const id = yield* journal.newId
+          yield* journaled(
+            path,
+            id,
+            { action: "edit", changes: [change] },
+            Effect.gen(function* () {
+              yield* journal.keepEdits(change, "after").pipe(failed(path))
+              yield* showEdited(hasTags(read.tags, after) ? read : yield* rewrite(id, read, { tags: after }))
+            }),
+          )
+          return { entry: id }
+        }),
+      )
+
+    const editsOf = (read: CachedRead) =>
+      readEdits(vault.settings, read.identity).pipe(Effect.provideService(MuseFs, fs), failed(read.path))
+
+    const showEdited = (read: CachedRead) => Effect.andThen(inbox.accept(read), inbox.refreshTwins(read))
 
     /** The file an action left at `path`, if it is still there and still the same audio. */
     const left = Effect.fnUntraced(function* (path: string, identity: string | undefined) {
@@ -463,23 +581,43 @@ export const openProcessing = (
       return { read, old, isBack, change: yield* coverChange(id, read, old && old.bytes) }
     })
 
-    /** Covers go back first, so an undo cut off before the file moves can simply be tried again. */
-    const undo = (wanted: string | null) =>
+    /** What puts changed tags, and the user's edits, back. They may be back already too. */
+    const tagsUndo = Effect.fnUntraced(function* ({ tags }: TagsChange, path: string) {
+      const read = yield* left(path, tags.identity)
+      const isBack = hasTags(read.tags, tags.before)
+      const fields = { ...tags.edits?.before, ...tags.edits?.after }
+      const kept = pickTags(yield* editsOf(read), fields)
+      const isAs = (side: TagEdits | undefined) => Bun.deepEquals(kept, pickTags(side ?? {}, fields))
+      const isSame = isAs(tags.edits?.after) || isAs(tags.edits?.before)
+      if (!isSame || (!isBack && !hasTags(read.tags, tags.after))) {
+        return yield* new NotReady({ path, reason: `${basename(path)} has different tags now.` })
+      }
+      const change: TagsChange = {
+        tags: {
+          path,
+          identity: tags.identity,
+          before: tags.after,
+          after: tags.before,
+          ...(tags.edits ? { edits: { before: tags.edits.after, after: tags.edits.before } } : {}),
+        },
+      }
+      return { read, isBack, change }
+    })
+
+    /** Covers and tags go back first, so an undo cut off before the file moves can simply be tried again. */
+    const undoOne = (wanted: string, isNamed: boolean) =>
       asOneChange(
         Effect.gen(function* () {
-          const found = yield* journal.toUndo(wanted)
-          if (!found) {
-            const reason = wanted === null ? "Nothing to undo." : "That can’t be undone any more."
-            return yield* new NotReady({ path: "", reason })
-          }
-          const { entry, shown, now } = found
+          const found = yield* journal.undoable(wanted)
+          if (!found) return yield* new NotReady({ path: "", reason: "That can’t be undone any more." })
+          const { entry, batch, shown, now } = found
           // ⌘Z names no file, so it must not take one from rekordbox by surprise. A Mac that only hasn't
           // checked in doesn't count, or ⌘Z would fail after every approval while that Mac is off.
           const leaving = entry.changes
             .filter(isMove)
             .map(({ move }) => move.to)
             .filter((to) => to.startsWith(`${basename(vault.library)}/`))
-          if (wanted === null && leaving.length > 0) {
+          if (!isNamed && leaving.length > 0) {
             yield* rekordbox.check
             const use = yield* rekordbox.useOf(leaving.map((path) => ({ path, since: 0 })))
             if (use.state === "imported" || use.unreadable.length > 0) {
@@ -491,9 +629,11 @@ export const openProcessing = (
           }
           const id = yield* journal.newId
 
-          const covers = yield* Effect.forEach(entry.changes.filter(isCover), (change) =>
-            coverUndo(id, entry.id, change, now(whereAfter(entry.changes, change))),
-          )
+          const placeNow = (path: string) => now(whereAfter(entry.changes, path))
+          const covered = entry.changes.find(isCover)
+          const cover = covered && (yield* coverUndo(id, entry.id, covered, placeNow(covered.cover.path)))
+          const tagged = entry.changes.find(isTags)
+          const tags = tagged && (yield* tagsUndo(tagged, placeNow(tagged.tags.path)))
 
           const made = entry.changes.filter(isMove).toReversed()
           const moves = yield* Effect.forEach(made, ({ move }) =>
@@ -522,15 +662,26 @@ export const openProcessing = (
             }),
           )
 
-          const [first, ...rest] = [...covers.map(({ change }) => change), ...moves]
+          const changes: readonly JournalChange[] = [
+            ...(tags ? [tags.change] : []),
+            ...(cover ? [cover.change] : []),
+            ...moves,
+          ]
+          const [first, ...rest] = changes
           if (!first) return yield* new NotReady({ path: shown.to, reason: "Nothing to undo." })
           yield* journaled(
             shown.to,
             id,
             { action: "undo", undoes: entry.id, changes: [first, ...rest] },
             Effect.gen(function* () {
-              for (const { read, old, isBack } of covers) {
-                if (!isBack) yield* inbox.accept(yield* writeCover(id, read, old))
+              if (tags) yield* journal.keepEdits(tags.change, "after").pipe(failed(shown.to))
+              const read = tags?.read ?? cover?.read
+              if (read) {
+                const next = {
+                  ...(cover && !cover.isBack ? { cover: cover.old } : {}),
+                  ...(tags && !tags.isBack ? { tags: tags.change.tags.after } : {}),
+                }
+                yield* showEdited("cover" in next || "tags" in next ? yield* rewrite(id, read, next) : read)
               }
               const ready = yield* Effect.forEach(moves, ({ move }) =>
                 Effect.map(left(move.from, move.identity), (read) => ({ read, to: move.to })),
@@ -540,7 +691,27 @@ export const openProcessing = (
               for (const { read } of ready) yield* noLongerLeftAlone(read)
             }),
           )
-          return { ...shown, state: "undone" as const, undoable: false }
+          return { ...shown, state: "undone" as const, undoable: false, batch }
+        }),
+      )
+
+    /** Several that were approved in one go are undone in one go, as far as they can be. */
+    const undo = (wanted: string | null) =>
+      inTurn.withPermits(1)(
+        Effect.gen(function* () {
+          const ids = yield* asOneChange(journal.toUndo(wanted))
+          const undone: (HistoryEntry & Pick<Undone, "batch">)[] = []
+          const refused: Refused[] = []
+          for (const id of ids) {
+            const result = yield* Effect.result(undoOne(id, id === wanted))
+            if (Result.isSuccess(result)) undone.push(result.success)
+            else refused.push({ path: "path" in result.failure ? result.failure.path : "", error: result.failure })
+          }
+          const last = undone.at(-1)
+          if (last) return { ...last, count: undone.length, refused } satisfies Undone
+          if (refused[0]) return yield* Effect.fail(refused[0].error)
+          const reason = wanted === null ? "Nothing to undo." : "That can’t be undone any more."
+          return yield* new NotReady({ path: "", reason })
         }),
       )
 
@@ -555,7 +726,19 @@ export const openProcessing = (
       Effect.catch(() => Effect.succeed(null)),
     )
 
-    return { keeperOf, approve, resolveCard, unprocess, restore, resolve, setCover, undo, getCover }
+    return {
+      keeperOf,
+      approve: (path: string) => approve(path),
+      approveAll,
+      resolveCard,
+      unprocess,
+      restore,
+      resolve,
+      setCover,
+      editTags,
+      undo,
+      getCover,
+    }
   })
 
 export type Processing = Effect.Success<ReturnType<typeof openProcessing>>

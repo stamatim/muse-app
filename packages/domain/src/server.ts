@@ -248,6 +248,8 @@ export const MuseServerLayer = MuseRpcs.toLayer(
 
     return {
       Approve: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.approve(path)),
+      ApproveAll: ({ paths }) => Effect.flatMap(asWriter(""), (open) => open.approveAll(paths)),
+      EditTags: ({ path, edits }) => Effect.flatMap(asWriter(path), (open) => open.editTags(path, edits)),
       ResolveCard: ({ path, choice, keeper }) =>
         Effect.flatMap(asWriter(path), (open) => open.resolveCard(path, choice, keeper)),
       WatchRekordboxMacs: () => SubscriptionRef.changes(macs).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
