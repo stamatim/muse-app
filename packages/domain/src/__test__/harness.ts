@@ -110,6 +110,8 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
   let awake: Promise<void> = Promise.resolve()
   let run: { crashed: boolean } = { crashed: false }
 
+  const appendDamage = (path: string) => Effect.sync(() => appendFileSync(path, "damage"))
+
   /** What one run of the app sees. Once it has crashed, nothing it does reaches the disk. */
   const edgesOfOneRun = () => {
     const self: { crashed: boolean } = { crashed: false }
@@ -128,10 +130,12 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
           write(
             engine
               .writeCover(path, mime, bytes)
-              .pipe(Effect.andThen(Effect.sync(() => damagesAudio && appendFileSync(path, "damage"))))
+              .pipe(Effect.tap(() => (damagesAudio ? appendDamage(path) : Effect.void)))
               .pipe(Effect.tap(() => Effect.sync(afterCoverWrite))),
           ),
         removeCover: (path) => write(engine.removeCover(path)),
+        writeTags: (path, tags) =>
+          write(Effect.tap(engine.writeTags(path, tags), () => (damagesAudio ? appendDamage(path) : Effect.void))),
       }),
       Context.add(MuseFs, {
         ...disk,
@@ -203,7 +207,7 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
     identity,
     /** The native module the app is using: the fake one unless asked otherwise. */
     engine,
-    /** Makes every cover write damage the audio too, as a bug in the native module could. */
+    /** Makes every cover and tag write damage the audio too, as a bug in the native module could. */
     damageAudio: () => {
       damagesAudio = true
     },

@@ -10,7 +10,7 @@ v1 is the processing pipeline only ([ADR-0016](./docs/decisions/0016-v1-is-the-p
 
 ## Where things are
 
-So far the app opens a vault, shows the Inbox filling live, checks each track and approves it into the Library. It never swaps a file that rekordbox uses without asking. Every change is journaled, so it can be undone and survives a crash. The earlier app (gpuix, gpui-kit and the Rust domain port) is at the `pre-pivot` git tag.
+So far the app opens a vault, shows the Inbox filling live, checks each track, lets you edit its tags and approves it into the Library. The Inbox works from the keyboard, and ⌘K lists every action. It never swaps a file that rekordbox uses without asking. Every change is journaled, so it can be undone and survives a crash. The earlier app (gpuix, gpui-kit and the Rust domain port) is at the `pre-pivot` git tag.
 
 ```
 apps/desktop          Electrobun shell and React view

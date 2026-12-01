@@ -11,7 +11,14 @@ import { useIsWriter, useNow } from "./writer.tsx"
 import { duration, errorText, fileName, macText, rekordboxText, storedName } from "./words.ts"
 
 /** Which Macs have each track in rekordbox. The searchable table is #72. */
-export const Library = () => {
+export const Library = ({
+  asking,
+  onAsk,
+}: {
+  /** The Mac the user is being asked about. */
+  asking: string | null
+  onAsk: (id: string | null) => void
+}) => {
   const library = useAtomValue(libraryAtom)
   const macs = useAtomValue(rekordboxMacsAtom)
   const tracks = AsyncResult.isSuccess(library) ? library.value : []
@@ -23,7 +30,7 @@ export const Library = () => {
         <p className="text-fg-secondary">Processed tracks, and the Macs that have them in rekordbox.</p>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-8 pt-1 pb-24">
-        {shared.length > 0 && <Macs macs={shared} />}
+        {shared.length > 0 && <Macs macs={shared} asking={asking} onAsk={onAsk} />}
         {tracks.length === 0 ? (
           <div className="grid flex-1 place-items-center text-center">
             <div className="flex max-w-sm flex-col gap-1">
@@ -67,20 +74,26 @@ export const Library = () => {
   )
 }
 
-const Macs = ({ macs }: { macs: readonly RekordboxMac[] }) => {
+const Macs = ({
+  macs,
+  asking,
+  onAsk,
+}: {
+  macs: readonly RekordboxMac[]
+  asking: string | null
+  onAsk: (id: string | null) => void
+}) => {
   const now = useNow()
   const isWriter = useIsWriter()
   const toasts = Toast.useToastManager()
   const forget = useAtomSet(forgetMacAtom, { mode: "promiseExit" })
-  /** The Mac the user is being asked about. */
-  const [asking, setAsking] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   const onForget = async ({ id, name }: RekordboxMac) => {
     setBusy(true)
     const exit = await forget({ payload: { id } })
     setBusy(false)
-    setAsking(null)
+    onAsk(null)
     toasts.add(
       Exit.isFailure(exit)
         ? { description: errorText(Cause.squash(exit.cause)), priority: "high" }
@@ -109,7 +122,7 @@ const Macs = ({ macs }: { macs: readonly RekordboxMac[] }) => {
             </div>
             {mac.thisMac ? null : asking === mac.id ? (
               <div className="flex shrink-0 gap-2">
-                <Button size="sm" variant="ghost" autoFocus disabled={busy} onClick={() => setAsking(null)}>
+                <Button size="sm" variant="ghost" autoFocus disabled={busy} onClick={() => onAsk(null)}>
                   Cancel
                 </Button>
                 <Button size="sm" disabled={busy || !isWriter} onClick={() => void onForget(mac)}>
@@ -121,7 +134,7 @@ const Macs = ({ macs }: { macs: readonly RekordboxMac[] }) => {
                 size="sm"
                 variant="ghost"
                 disabled={!isWriter}
-                onClick={() => setAsking(mac.id)}
+                onClick={() => onAsk(mac.id)}
                 aria-label={`Forget ${mac.name}`}
               >
                 Forget

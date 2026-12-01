@@ -10,14 +10,19 @@ import { type InboxState, type InboxTrack, type Source, SOURCES, type VaultInfo 
 import { useAutomaticToasts } from "./automatic.ts"
 import { onUndo } from "./channel-electrobun.ts"
 import { chooseVaultAtom, coldStorageAtom, inboxAtom, openVaultAtom } from "./client.ts"
-import { ColdStorage } from "./cold-storage.tsx"
+import { ColdStorage, useRestore } from "./cold-storage.tsx"
+import { useCommands } from "./commands.ts"
 import { History } from "./history.tsx"
+import { isTyping } from "./keys.ts"
 import { Library } from "./library.tsx"
+import { Palette } from "./palette.tsx"
+import { inboxSource, type Place, ROOM_KEYS } from "./places.ts"
 import { Triage } from "./triage.tsx"
 import { Toasts } from "./toasts.tsx"
-import { Button } from "./ui.tsx"
+import { Button, Kbd } from "./ui.tsx"
+import { useTriage } from "./use-triage.ts"
 import { useUndo } from "./undo.ts"
-import { ReadOnlyBanner } from "./writer.tsx"
+import { ReadOnlyBanner, useTakeOver } from "./writer.tsx"
 
 export const App = () => {
   const inbox = useAtomValue(inboxAtom)
@@ -86,8 +91,6 @@ const Welcome = ({ unavailable }: { unavailable: InboxState["unavailable"] }) =>
   )
 }
 
-type Place = Source | "All" | "Library" | "Cold storage" | "History"
-
 const Rooms = ({
   vault,
   tracks,
@@ -98,42 +101,109 @@ const Rooms = ({
   libraryLeft: number | null
 }) => {
   const [place, setPlace] = useState<Place>("All")
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [askingMac, setAskingMac] = useState<string | null>(null)
   const undo = useUndo()
   useAutomaticToasts(undo)
 
+  const source = inboxSource(place)
+  // Another room leaves the Inbox as it was.
+  const [lastSource, setLastSource] = useState<Source | null>(null)
+  if (source !== undefined && source !== lastSource) setLastSource(source)
+  const triage = useTriage({ source: source ?? lastSource, all: tracks, libraryLeft, undo })
+
+  const leaveTo = (then: () => void) => {
+    void triage.leave().then((hasLeft) => {
+      if (hasLeft) then()
+    })
+  }
+  const go = (next: Place) => {
+    setAskingMac(null)
+    leaveTo(() => setPlace(next))
+  }
+
+  const { choose } = useVaultActions()
+  const { takeOver } = useTakeOver()
+  const { restore } = useRestore(undo)
+  const commands = useCommands({
+    triage,
+    isInboxOpen: source !== undefined,
+    go,
+    undo: (entry) => void undo(entry),
+    restore,
+    forgetMac: (id) => {
+      go("Library")
+      setAskingMac(id)
+    },
+    takeOver,
+    chooseVault: () => leaveTo(choose),
+  })
+
   const onUndoKey = useEffectEvent(() => {
-    const focused = document.activeElement
     // While typing, undo is about the text.
-    if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) document.execCommand("undo")
+    if (isTyping(document.activeElement)) document.execCommand("undo")
     else void undo(null)
   })
   useEffect(() => onUndo(() => onUndoKey()), [])
 
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat) return
+    const room = ROOM_KEYS[event.key]
+    if (room) {
+      setPaletteOpen(false)
+      go(room)
+    } else if (event.key.toLowerCase() === "k") {
+      setPaletteOpen((isOpen) => !isOpen)
+    } else {
+      return
+    }
+    event.preventDefault()
+  })
+  useEffect(() => {
+    const stop = new AbortController()
+    window.addEventListener("keydown", (event) => onKeyDown(event), { signal: stop.signal })
+    return () => stop.abort()
+  }, [])
+
   return (
     <>
       <div className="flex h-full">
-        <Sidebar vault={vault} tracks={tracks} place={place} onPlace={setPlace} />
+        <Sidebar
+          vault={vault}
+          tracks={tracks}
+          place={place}
+          onPlace={go}
+          onPalette={() => setPaletteOpen(true)}
+          onLeave={leaveTo}
+        />
         <div className="flex min-w-0 flex-1 flex-col">
           <ReadOnlyBanner />
           <div className="flex min-h-0 flex-1">
             {place === "History" ? (
               <History onUndo={undo} />
             ) : place === "Library" ? (
-              <Library />
+              <Library asking={askingMac} onAsk={setAskingMac} />
             ) : place === "Cold storage" ? (
               <ColdStorage onUndo={undo} />
             ) : (
-              <Triage
-                key={place}
-                source={place === "All" ? null : place}
-                tracks={place === "All" ? tracks : tracks.filter((track) => track.source === place)}
-                libraryLeft={libraryLeft}
-                onUndo={undo}
-              />
+              <Triage triage={triage} paused={paletteOpen} />
             )}
           </div>
         </div>
       </div>
+      <Palette open={paletteOpen} onOpenChange={setPaletteOpen} groups={commands} />
+      <input
+        ref={triage.coverInput}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={({ target }) => {
+          const file = target.files?.[0]
+          if (file && triage.selected) triage.setCover(triage.selected.path, file)
+          // So choosing the same file again counts.
+          target.value = ""
+        }}
+      />
       <Toasts />
     </>
   )
@@ -144,11 +214,16 @@ const Sidebar = ({
   tracks,
   place,
   onPlace,
+  onPalette,
+  onLeave,
 }: {
   vault: VaultInfo
   tracks: readonly InboxTrack[]
   place: Place
   onPlace: (place: Place) => void
+  onPalette: () => void
+  /** Saves what is unsaved, then does this. */
+  onLeave: (then: () => void) => void
 }) => {
   const { choose, busy, problem } = useVaultActions()
   const cold = useAtomValue(coldStorageAtom)
@@ -159,6 +234,9 @@ const Sidebar = ({
     >
       {/* Room for the traffic lights. */}
       <div className="electrobun-webkit-app-region-drag -mx-3 px-5 pt-11 font-serif text-[26px] leading-8">Muse</div>
+      <Button size="sm" onClick={onPalette}>
+        <span className="flex-1 text-left">Search actions</span> <Kbd>⌘K</Kbd>
+      </Button>
       <ToggleGroup
         aria-label="Room"
         orientation="vertical"
@@ -166,7 +244,7 @@ const Sidebar = ({
         onValueChange={([next]) => next && onPlace(next)}
         className="flex flex-col gap-0.5"
       >
-        <PlaceToggle value="All" label="Inbox" count={tracks.length} />
+        <PlaceToggle value="All" label="Inbox" keys="⌘1" count={tracks.length} />
         {SOURCES.map((source) => (
           <PlaceToggle
             key={source}
@@ -177,10 +255,11 @@ const Sidebar = ({
           />
         ))}
         <div className="h-4" />
-        <PlaceToggle value="Library" label="Library" />
+        <PlaceToggle value="Library" label="Library" keys="⌘2" />
         <PlaceToggle
           value="Cold storage"
           label="Cold storage"
+          keys="⌘3"
           count={AsyncResult.isSuccess(cold) ? cold.value.length : 0}
         />
         <PlaceToggle value="History" label="History" />
@@ -195,7 +274,7 @@ const Sidebar = ({
           <span title={vault.path} className="truncate text-caption text-fg-secondary">
             {vault.name}
           </span>
-          <Button variant="ghost" size="sm" disabled={busy} onClick={choose}>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => onLeave(choose)}>
             Change vault
           </Button>
         </div>
@@ -207,11 +286,13 @@ const Sidebar = ({
 const PlaceToggle = ({
   value,
   label,
+  keys,
   count,
   nested = false,
 }: {
   value: Place
   label: string
+  keys?: string
   count?: number
   nested?: boolean
 }) => (
@@ -221,7 +302,9 @@ const PlaceToggle = ({
       nested ? "pl-5 text-fg-secondary" : "pl-2 text-fg-primary"
     }`}
   >
-    <span>{label}</span>
+    <span className="flex items-center gap-2">
+      {label} {keys && <Kbd>{keys}</Kbd>}
+    </span>
     {count !== undefined && <span className="font-mono text-caption text-fg-secondary tabular-nums">{count}</span>}
   </Toggle>
 )

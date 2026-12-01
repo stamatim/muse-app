@@ -15,4 +15,6 @@ Custom fields must be portable and hand-editable, but music folders (especially 
 - Copying the vault, including `.muse/`, carries the system with it.
 - DJ-library toggles move one file and nothing else.
 - SQLite only caches these values.
+- What the user edits is under `edits` in the Work's file, one line per tag, and null for a tag the user cleared. It wins over the file and every catalog, so a tag that something else overwrites is put back on approval. It belongs to the recording, so its other files get it too.
+- Editing writes the file at once, through the Journal, as a cover does. A crash leaves both the tags and the edits, or neither.
 - The exact file layout under `.muse/` is open (OQ-402).

@@ -174,3 +174,64 @@ fn a_new_cover_wins_over_pictures_already_there_and_keeps_them() {
         assert_eq!(kinds, [PictureType::CoverFront, PictureType::CoverBack, PictureType::Other], "{path:?}");
     }
 }
+
+fn id3_frame(id: &[u8; 4], text: &[u8]) -> Vec<u8> {
+    let mut frame = id.to_vec();
+    frame.extend([0, 0, 0, text.len() as u8 + 1, 0, 0, 3]);
+    frame.extend(text);
+    frame
+}
+
+/// An ID3v2.4 tag, which separates several values with a NUL.
+fn mp3_with_several_values(path: &Path) {
+    mp3(path);
+    let audio = std::fs::read(path).unwrap();
+    let size = audio[6..10].iter().fold(0, |size, byte| size << 7 | *byte as usize);
+    let frames = [id3_frame(b"TPE1", b"Dusk\0Saule"), id3_frame(b"TCON", b"House\0Techno")].concat();
+    let mut out = b"ID3\x04\0\0\0\0\0".to_vec();
+    out.push(frames.len() as u8);
+    out.extend(frames);
+    out.extend(&audio[10 + size..]);
+    std::fs::write(path, out).unwrap();
+}
+
+#[test]
+fn several_values_are_read_as_one_and_survive_every_write() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("a.mp3");
+    mp3_with_several_values(&path);
+    let check = |after: &str| {
+        let tags = read_tags(s(&path)).unwrap();
+        assert_eq!(tags.artist.as_deref(), Some("Dusk, Saule"), "{after}");
+        assert_eq!(tags.genres.as_deref(), Some("House, Techno"), "{after}");
+    };
+    check("nothing");
+    write_cover(s(&path), "image/jpeg", JPEG).unwrap();
+    check("a cover");
+    mp3_with_several_values(&path);
+    let tags = read_tags(s(&path)).unwrap();
+    write_tags(s(&path), &AudioTags { title: Some("Nachtbus".into()), ..tags }).unwrap();
+    check("a title");
+    mp3_with_several_values(&path);
+    remove_cover(s(&path)).unwrap();
+    check("no cover");
+}
+
+#[test]
+fn a_cleared_field_is_gone_wherever_it_was_read_from() {
+    use lofty::tag::ItemKey;
+    let dir = tempdir().unwrap();
+    for path in files(&dir) {
+        write_tags(s(&path), &full()).unwrap();
+        let mut tagged = lofty::read_from_path(&path).unwrap();
+        let tag = tagged.primary_tag_mut().unwrap();
+        tag.remove_key(&ItemKey::RecordingDate);
+        tag.insert_text(ItemKey::ReleaseDate, "1998-01-01".into());
+        lofty::file::AudioFile::save_to_path(&tagged, &path, Default::default()).unwrap();
+        assert_eq!(read_tags(s(&path)).unwrap().date.as_deref(), Some("1998-01-01"), "{path:?}");
+
+        write_tags(s(&path), &AudioTags { label: None, date: None, ..full() }).unwrap();
+        let read = read_tags(s(&path)).unwrap();
+        assert_eq!((read.label, read.date), (None, None), "{path:?}");
+    }
+}

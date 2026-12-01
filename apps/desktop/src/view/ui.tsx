@@ -13,7 +13,7 @@ const sizes = {
 }
 
 export const buttonClass = (variant: keyof typeof variants, size: keyof typeof sizes) =>
-  `inline-flex shrink-0 items-center justify-center gap-2 font-medium whitespace-nowrap transition-[background-color,color,transform] duration-(--duration-fast) ease-(--ease-out) active:scale-[0.97] disabled:bg-component disabled:text-fg-disabled disabled:active:scale-100 ${sizes[size]} ${variants[variant]}`
+  `inline-flex shrink-0 items-center justify-center gap-2 font-medium whitespace-nowrap transition-[background-color,color,transform] duration-(--duration-fast) ease-(--ease-out) active:scale-[0.97] motion-reduce:active:scale-100 disabled:bg-component disabled:text-fg-disabled disabled:active:scale-100 ${sizes[size]} ${variants[variant]}`
 
 export const Button = ({
   variant = "secondary",

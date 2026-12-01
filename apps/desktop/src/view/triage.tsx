@@ -1,24 +1,20 @@
-import { Toast } from "@base-ui/react/toast"
-import { useAtomSet } from "@effect/atom-react"
-import { Cause, Exit } from "effect"
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react"
-import { type InboxTrack, MAX_COVER_BYTES, type Source, type SwapChoice } from "@muse/contract"
+import { Toggle } from "@base-ui/react/toggle"
+import { ToggleGroup } from "@base-ui/react/toggle-group"
+import { memo, type ReactNode, useEffect, useEffectEvent, useState } from "react"
+import type { InboxTrack, Source } from "@muse/contract"
 
-import { approveAtom, resolveCardAtom, setCoverAtom } from "./client.ts"
 import { Cover } from "./cover.tsx"
 import { Inspector } from "./inspector.tsx"
-import { Badge, SectionTitle } from "./ui.tsx"
-import { useIsWriter } from "./writer.tsx"
+import { isTyping } from "./keys.ts"
+import { Badge, Button, Kbd, SectionTitle } from "./ui.tsx"
+import type { Filter, TriageState } from "./use-triage.ts"
 import {
   duration,
-  errorText,
-  fileName,
   missingBadge,
   missingSentence,
   placeInInbox,
   relinkSteps,
   swapBadge,
-  swappedText,
   swapSentence,
   trackName,
 } from "./words.ts"
@@ -26,128 +22,48 @@ import {
 const imageIn = (data: DataTransfer | null): File | undefined =>
   [...(data?.files ?? [])].find((file) => file.type.startsWith("image/"))
 
-/** Approving, and everything that can follow from it. */
-const useActions = (undo: (entry: string) => Promise<void>) => {
-  const toasts = Toast.useToastManager()
-  const approve = useAtomSet(approveAtom, { mode: "promiseExit" })
-  const resolveCard = useAtomSet(resolveCardAtom, { mode: "promiseExit" })
-  const setCover = useAtomSet(setCoverAtom, { mode: "promiseExit" })
-  const [busy, setBusy] = useState(false)
+const FILTERS: readonly (readonly [Filter, string])[] = [
+  ["all", "All"],
+  ["ready", "Ready"],
+  ["attention", "Needs you"],
+]
 
-  const complain = (cause: Cause.Cause<unknown>) =>
-    toasts.add({ description: errorText(Cause.squash(cause)), priority: "high" })
+const HINTS = [
+  [["J", "K", "↑", "↓"], "move"],
+  [["↵"], "approve"],
+  [["⇧↵"], "approve all Ready"],
+  [["E"], "edit tags"],
+  [["⌘K"], "everything else"],
+] as const
 
-  return {
-    busy,
-    approve: async (track: InboxTrack): Promise<boolean> => {
-      setBusy(true)
-      const exit = await approve({ payload: { path: track.path } })
-      setBusy(false)
-      if (Exit.isFailure(exit)) {
-        complain(exit.cause)
-        return false
-      }
-      const { path, entry } = exit.value
-      toasts.add({
-        id: entry,
-        description: `${path.replace(/^Library\//, "")} moved to the Library${track.keeper ? ", the old Keeper to Cold storage" : ""}`,
-        actionProps: {
-          children: "Undo",
-          onClick: () => {
-            toasts.close(entry)
-            void undo(entry)
-          },
-        },
-      })
-      return true
-    },
-    resolve: async (track: InboxTrack, choice: SwapChoice) => {
-      if (!track.keeper) return
-      setBusy(true)
-      const exit = await resolveCard({ payload: { path: track.path, choice, keeper: track.keeper } })
-      setBusy(false)
-      if (Exit.isFailure(exit)) {
-        complain(exit.cause)
-        return
-      }
-      const { path, entry } = exit.value
-      toasts.add({
-        id: entry,
-        description: choice === "swap" ? swappedText(track, path) : `${fileName(track.path)} moved to Cold storage`,
-        // Relinking is still to be done, so that one stays longer.
-        ...(choice === "swap" ? { timeout: 30_000 } : {}),
-        actionProps: {
-          children: "Undo",
-          onClick: () => {
-            toasts.close(entry)
-            void undo(entry)
-          },
-        },
-      })
-    },
-    setCover: async (path: string, file: File) => {
-      // Checked here as well, so a huge file is never sent.
-      if (file.size > MAX_COVER_BYTES) {
-        toasts.add({ description: errorText({ _tag: "CoverRejected", reason: "too large" }), priority: "high" })
-        return
-      }
-      const exit = await setCover({ payload: { path, image: new Uint8Array(await file.arrayBuffer()) } })
-      if (Exit.isFailure(exit)) complain(exit.cause)
-    },
-    wrongDrop: () => toasts.add({ description: "Drop an image to set a cover.", priority: "high" }),
-  }
-}
-
-export const Triage = ({
-  source,
-  tracks,
-  libraryLeft,
-  onUndo,
-}: {
-  source: Source | null
-  tracks: readonly InboxTrack[]
-  libraryLeft: number | null
-  onUndo: (entry: string) => Promise<void>
-}) => {
-  const needsYou = tracks.filter((track) => track.lane === "attention")
-  const ready = tracks.filter((track) => track.lane === "ready")
-  const reading = tracks.filter((track) => track.lane === null)
-  const order = [...needsYou, ...ready, ...reading]
-
-  const [picked, setPicked] = useState<string | null>(null)
+export const Triage = ({ triage, paused }: { triage: TriageState; paused: boolean }) => {
+  const { source, filter, counts, shown, selected, list, libraryLeft, can } = triage
   const [dropOn, setDropOn] = useState<string | null>(null)
-  const selected = order.find((track) => track.path === picked) ?? order[0] ?? null
-  const list = useRef<HTMLDivElement>(null)
-  const actions = useActions(onUndo)
-  const isWriter = useIsWriter()
-
-  const select = (path: string) => {
-    setPicked(path)
-    const row = list.current?.querySelector<HTMLElement>(`[data-track="${CSS.escape(path)}"]`)
-    row?.focus({ preventScroll: true })
-    row?.scrollIntoView({ block: "nearest" })
-  }
-
-  const approve = async (track: InboxTrack) => {
-    if (!isWriter || libraryLeft !== 0 || actions.busy || track.lane !== "ready") return
-    const at = ready.indexOf(track)
-    const next = ready[at + 1] ?? ready[at - 1]
-    if ((await actions.approve(track)) && next) select(next.path)
-  }
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !selected) return
+    if (paused || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
     const target = event.target as HTMLElement
-    const onRow = target === document.body || list.current?.contains(target)
-    if (!onRow) return
-    if (event.key === "Enter") {
+    if (isTyping(target)) return
+    // Elsewhere, Enter and the arrow keys belong to what has the focus.
+    const onRow = target === document.body || Boolean(list.current?.contains(target) && target.dataset.track)
+    const key = event.key.toLowerCase()
+    const isEnter = event.key === "Enter"
+    const isNext = key === "j" || (onRow && event.key === "ArrowDown")
+    const isPrevious = key === "k" || (onRow && event.key === "ArrowUp")
+    if (event.shiftKey) {
+      if (!isEnter) return
+      event.preventDefault()
+      if (!event.repeat) void triage.approveAll()
+    } else if (isEnter && onRow) {
       event.preventDefault()
       // Holding the key must not approve track after track.
-      if (!event.repeat) void approve(selected)
-    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!event.repeat) void triage.approve()
+    } else if (isNext || isPrevious) {
       event.preventDefault()
-      const next = order[order.indexOf(selected) + (event.key === "ArrowDown" ? 1 : -1)]
-      if (next) select(next.path)
+      triage.step(isNext ? 1 : -1)
+    } else if (key === "e") {
+      event.preventDefault()
+      triage.startEditing()
     }
   })
 
@@ -164,15 +80,15 @@ export const Triage = ({
     setDropOn(null)
     const path = trackUnder(event)
     const image = imageIn(event.dataTransfer)
-    if (image && path) void actions.setCover(path, image)
-    else if (event.dataTransfer?.files.length) actions.wrongDrop()
+    if (image && path) triage.setCover(path, image)
+    else if (event.dataTransfer?.files.length) triage.wrongDrop()
   })
   const onDragLeave = useEffectEvent((event: DragEvent) => {
     if (!event.relatedTarget) setDropOn(null)
   })
   const onPaste = useEffectEvent((event: ClipboardEvent) => {
     const image = imageIn(event.clipboardData)
-    if (image && selected) void actions.setCover(selected.path, image)
+    if (image && selected && !paused) triage.setCover(selected.path, image)
   })
 
   useEffect(() => {
@@ -191,26 +107,44 @@ export const Triage = ({
     tabIndex: track === selected ? 0 : -1,
     "aria-selected": track === selected,
     role: "option",
-    onClick: () => select(track.path),
-    onFocus: () => setPicked(track.path),
+    onClick: () => triage.select(track.path),
+    onFocus: () => triage.pick(track.path),
   })
   const ring = (track: InboxTrack) => (track.path === dropOn ? "outline-2 -outline-offset-2 outline-focus-ring" : "")
 
   return (
     <>
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="electrobun-webkit-app-region-drag px-8 pt-6 pb-4">
-          <h1 className="text-heading-lg">{source ?? "Inbox"}</h1>
-          <p role="status" className="text-fg-secondary tabular-nums">
-            {ready.length} ready · {needsYou.length} {needsYou.length === 1 ? "needs" : "need"} you
-            {reading.length > 0 && ` · reading ${reading.length}`}
-            {libraryLeft !== null &&
-              libraryLeft > 0 &&
-              ` · checking the Library for duplicates, ${libraryLeft.toLocaleString("en")} to go`}
-          </p>
+        <header className="electrobun-webkit-app-region-drag flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-8 pt-6 pb-4">
+          <div>
+            <h1 className="text-heading-lg">{source ?? "Inbox"}</h1>
+            <p role="status" className="text-fg-secondary tabular-nums">
+              {counts.ready} ready · {counts.needsYou} {counts.needsYou === 1 ? "needs" : "need"} you
+              {counts.reading > 0 && ` · reading ${counts.reading}`}
+              {libraryLeft !== null &&
+                libraryLeft > 0 &&
+                ` · checking the Library for duplicates, ${libraryLeft.toLocaleString("en")} to go`}
+            </p>
+          </div>
+          <ToggleGroup
+            aria-label="Show"
+            value={[filter]}
+            onValueChange={([next]) => next && triage.setFilter(next as Filter)}
+            className="electrobun-webkit-app-region-no-drag flex gap-0.5 rounded-lg bg-component p-0.5"
+          >
+            {FILTERS.map(([value, label]) => (
+              <Toggle
+                key={value}
+                value={value}
+                className="h-(--control-sm) rounded-md px-2.5 text-body-sm text-fg-secondary transition-colors duration-(--duration-fast) hover:text-fg-primary data-pressed:bg-card data-pressed:font-medium data-pressed:text-fg-primary data-pressed:shadow-sm"
+              >
+                {label}
+              </Toggle>
+            ))}
+          </ToggleGroup>
         </header>
-        {order.length === 0 ? (
-          <Empty source={source} />
+        {triage.isEmpty ? (
+          <Empty source={source} filter={counts.all > 0 ? filter : "all"} />
         ) : (
           <div
             ref={list}
@@ -218,10 +152,10 @@ export const Triage = ({
             aria-label="Inbox tracks"
             className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-8 pt-1 pb-24"
           >
-            {needsYou.length > 0 && (
-              <Lane title="Needs you" count={needsYou.length}>
+            {shown.needsYou.length > 0 && (
+              <Lane title="Needs you" count={shown.needsYou.length}>
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
-                  {needsYou.map((track) => (
+                  {shown.needsYou.map((track) => (
                     <div
                       key={track.path}
                       {...itemProps(track)}
@@ -235,10 +169,23 @@ export const Triage = ({
                 </div>
               </Lane>
             )}
-            {ready.length > 0 && (
-              <Lane title="Ready" count={ready.length}>
+            {shown.ready.length > 0 && (
+              <Lane
+                title="Ready"
+                count={shown.ready.length}
+                action={
+                  <Button
+                    size="sm"
+                    disabled={!can.approveAll}
+                    onClick={() => void triage.approveAll()}
+                    aria-label="Approve all Ready"
+                  >
+                    Approve all <Kbd>⇧↵</Kbd>
+                  </Button>
+                }
+              >
                 <div className="overflow-hidden rounded-2xl bg-card shadow-sm">
-                  {ready.map((track) => (
+                  {shown.ready.map((track) => (
                     <div
                       key={track.path}
                       {...itemProps(track)}
@@ -252,10 +199,10 @@ export const Triage = ({
                 </div>
               </Lane>
             )}
-            {reading.length > 0 && (
-              <Lane title="Reading" count={reading.length}>
+            {shown.reading.length > 0 && (
+              <Lane title="Reading" count={shown.reading.length}>
                 <div className="overflow-hidden rounded-2xl bg-card shadow-sm">
-                  {reading.map((track) => (
+                  {shown.reading.map((track) => (
                     <div
                       key={track.path}
                       {...itemProps(track)}
@@ -271,32 +218,49 @@ export const Triage = ({
             )}
           </div>
         )}
+        <footer
+          aria-label="Keyboard shortcuts"
+          className="flex shrink-0 flex-wrap gap-x-4 gap-y-1 border-t border-border-default px-8 py-2 text-caption text-fg-secondary"
+        >
+          {HINTS.map(([keys, label]) => (
+            <span key={label} className="flex items-center gap-1 whitespace-nowrap">
+              {keys.map((key) => (
+                <Kbd key={key}>{key}</Kbd>
+              ))}
+              {label}
+            </span>
+          ))}
+        </footer>
       </main>
-      {selected && (
-        <Inspector
-          track={selected}
-          busy={actions.busy}
-          readOnly={!isWriter}
-          libraryRead={libraryLeft === 0}
-          dropping={dropOn === selected.path}
-          onApprove={() => void approve(selected)}
-          onResolve={(choice) => void actions.resolve(selected, choice)}
-        />
-      )}
+      {selected && <Inspector track={selected} triage={triage} dropping={dropOn === selected.path} />}
     </>
   )
 }
 
-const Lane = ({ title, count, children }: { title: string; count: number; children: ReactNode }) => (
+const Lane = ({
+  title,
+  count,
+  action,
+  children,
+}: {
+  title: string
+  count: number
+  action?: ReactNode
+  children: ReactNode
+}) => (
   <div role="group" aria-label={title} className="flex flex-col gap-2">
-    <SectionTitle>
-      {title} · {count}
-    </SectionTitle>
+    <div className="flex items-center justify-between gap-4">
+      <SectionTitle>
+        {title} · {count}
+      </SectionTitle>
+      {action}
+    </div>
     {children}
   </div>
 )
 
-const Card = ({ track }: { track: InboxTrack }) => (
+// Typing a tag re-renders the list, so what is in a row is kept.
+const Card = memo(({ track }: { track: InboxTrack }) => (
   <>
     {track.state === "unplayable" ? (
       <Badge tone="danger">Unplayable</Badge>
@@ -324,9 +288,9 @@ const Card = ({ track }: { track: InboxTrack }) => (
       </div>
     </div>
   </>
-)
+))
 
-const ReadyRow = ({ track }: { track: InboxTrack }) => (
+const ReadyRow = memo(({ track }: { track: InboxTrack }) => (
   <>
     <Cover track={track} size="small" className="size-10 rounded-md" />
     <div className="min-w-0">
@@ -345,16 +309,22 @@ const ReadyRow = ({ track }: { track: InboxTrack }) => (
       {track.durationSecs === null ? "" : duration(track.durationSecs)}
     </span>
   </>
-)
+))
 
-const Empty = ({ source }: { source: Source | null }) => (
+const Empty = ({ source, filter }: { source: Source | null; filter: Filter }) => (
   <div className="grid flex-1 place-items-center px-8 pb-24 text-center">
     <div className="flex max-w-sm flex-col gap-1">
-      <p className="text-heading-sm">{source ? `Nothing from ${source}` : "The Inbox is empty"}</p>
-      <p className="text-fg-secondary">
-        Files you add to <span className="font-mono text-body-sm">Inbox/{source ?? "Downtify"}</span> appear here on
-        their own.
-      </p>
+      {filter === "all" ? (
+        <>
+          <p className="text-heading-sm">{source ? `Nothing from ${source}` : "The Inbox is empty"}</p>
+          <p className="text-fg-secondary">
+            Files you add to <span className="font-mono text-body-sm">Inbox/{source ?? "Downtify"}</span> appear here on
+            their own.
+          </p>
+        </>
+      ) : (
+        <p className="text-heading-sm">{filter === "ready" ? "Nothing is Ready" : "Nothing needs you"}</p>
+      )}
     </div>
   </div>
 )
