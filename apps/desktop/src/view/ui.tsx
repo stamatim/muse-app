@@ -24,6 +24,9 @@ export const Button = ({
   size?: keyof typeof sizes
 }) => <BaseButton className={buttonClass(variant, size)} {...props} />
 
+export const inputClass =
+  "h-(--control-sm) min-w-0 rounded-md bg-card px-2 text-fg-primary shadow-[inset_0_0_0_1px_var(--border-control)] placeholder:text-fg-tertiary focus-visible:-outline-offset-1"
+
 export const Kbd = ({ children }: { children: string }) => (
   <kbd className="rounded-sm px-1 font-mono text-[11px] leading-4 opacity-72 shadow-[inset_0_0_0_1px_currentColor]">
     {children}

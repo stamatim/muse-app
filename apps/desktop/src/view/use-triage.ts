@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react"
 import {
   type InboxTrack,
   MAX_COVER_BYTES,
+  type Origin,
   type Source,
   type SwapChoice,
   TAG_FIELDS,
@@ -12,7 +13,17 @@ import {
   type TagField,
 } from "@muse/contract"
 
-import { approveAllAtom, approveAtom, editTagsAtom, resolveCardAtom, setCoverAtom } from "./client.ts"
+import {
+  approveAllAtom,
+  approveAtom,
+  editTagsAtom,
+  findMatchesAtom,
+  resolveCardAtom,
+  resolveMatchAtom,
+  setCoverAtom,
+  takeValueAtom,
+} from "./client.ts"
+import { useBeatport } from "./beatport.tsx"
 import { useIsWriter } from "./writer.tsx"
 import { approvedAllText, errorText, fileName, refusedText, swappedText } from "./words.ts"
 
@@ -23,6 +34,9 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
   const approveAll = useAtomSet(approveAllAtom, { mode: "promiseExit" })
   const editTags = useAtomSet(editTagsAtom, { mode: "promiseExit" })
   const resolveCard = useAtomSet(resolveCardAtom, { mode: "promiseExit" })
+  const resolveMatch = useAtomSet(resolveMatchAtom, { mode: "promiseExit" })
+  const findMatches = useAtomSet(findMatchesAtom, { mode: "promiseExit" })
+  const takeValue = useAtomSet(takeValueAtom, { mode: "promiseExit" })
   const setCover = useAtomSet(setCoverAtom, { mode: "promiseExit" })
   const [running, setRunning] = useState(0)
 
@@ -85,6 +99,24 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
       if (choice === "swap") offerUndo(entry, swappedText(track, to), 30_000)
       else offerUndo(entry, `${fileName(path)} moved to Cold storage`)
     },
+    resolveMatch: async (track: InboxTrack, id: string | null) => {
+      const exit = await run(resolveMatch({ payload: { path: track.path, id } }))
+      if (Exit.isFailure(exit)) return
+      const picked = track.match?.candidates.find((candidate) => candidate.id === id)
+      offerUndo(
+        exit.value.entry,
+        picked ? `Matched to ${picked.artist} - ${picked.title}` : `${fileName(track.path)} keeps its own tags`,
+      )
+    },
+    /** Whether it found anything. */
+    find: async (path: string, text: string): Promise<boolean> => {
+      const exit = await run(findMatches({ payload: { path, text } }))
+      if (Exit.isFailure(exit)) return false
+      if (exit.value === 0) say("Beatport has nothing for that. Try fewer words.")
+      return exit.value > 0
+    },
+    takeValue: (path: string, field: TagField, origin: Origin) =>
+      void run(takeValue({ payload: { path, field, origin } })),
     setCover: async (path: string, file: File) => {
       // Checked here as well, so a huge file is never sent.
       if (file.size > MAX_COVER_BYTES) return void say(errorText({ _tag: "CoverRejected", reason: "too large" }))
@@ -116,6 +148,7 @@ export const useTriage = ({
 }) => {
   const actions = useActions(undo)
   const isWriter = useIsWriter()
+  const beatport = useBeatport()
   const list = useRef<HTMLDivElement>(null)
   const coverInput = useRef<HTMLInputElement>(null)
   const [filter, setFilter] = useState<Filter>("all")
@@ -140,6 +173,9 @@ export const useTriage = ({
   const index = order.findIndex((track) => track.path === picked)
   if (index >= 0 && index !== place) setPlace(index)
   const selected = order[index >= 0 ? index : Math.min(place, order.length - 1)] ?? null
+  /** The track a search is open for, and what it says so far. */
+  const [searchFor, setSearchFor] = useState<{ readonly path: string; readonly text: string } | null>(null)
+  const isSearching = searchFor !== null && searchFor.path === selected?.path
   const isEditing = draft !== null && draft.path === selected?.path
 
   const focusSelected = () => {
@@ -204,6 +240,14 @@ export const useTriage = ({
     edit: canChange && selected?.state === "read" && !isEditing,
     setCover: canChange && selected?.state === "read",
     resolve: canApprove && Boolean(selected?.swap) && !isEditing,
+    pick: canChange && selected?.match?.state === "pick" && !isEditing,
+    keepTags: canChange && ["pick", "none", "waiting"].includes(selected?.match?.state ?? "") && !isEditing,
+    search:
+      canChange &&
+      selected?.state === "read" &&
+      selected.match !== null &&
+      beatport?.state === "signed in" &&
+      !isEditing,
   }
 
   const approve = async () => {
@@ -223,8 +267,11 @@ export const useTriage = ({
     if (can.approveAll && (await save())) await actions.approveAll(ready)
   }
 
+  const focusSoon = () => requestAnimationFrame(focusSelected)
+
   const startEditing = () => {
     if (!can.edit || !selected) return
+    setSearchFor(null)
     const { path } = selected
     void save().then((isSaved) => {
       // Something else was typed, and can't be kept as it is.
@@ -276,6 +323,34 @@ export const useTriage = ({
     approveAll,
     resolve: (choice: SwapChoice) => {
       if (selected && can.resolve) void actions.resolve(selected, choice)
+    },
+    /** The first is 1, as on the card. */
+    pickMatch: (place: number) => {
+      const candidate = selected?.match?.candidates[place - 1]
+      if (selected && candidate && can.pick) void actions.resolveMatch(selected, candidate.id)
+    },
+    keepTags: () => {
+      if (selected && can.keepTags) void actions.resolveMatch(selected, null)
+    },
+    searching: isSearching ? searchFor.text : null,
+    startSearch: () => {
+      if (!selected || !can.search) return
+      const { artist, title } = selected.tags
+      setSearchFor({ path: selected.path, text: [artist, title].filter(Boolean).join(" ") || selected.fileName })
+    },
+    typeSearch: (text: string) => setSearchFor((now) => now && { ...now, text }),
+    search: async () => {
+      if (!searchFor || actions.busy || !searchFor.text.trim()) return
+      if (!(await actions.find(searchFor.path, searchFor.text))) return
+      setSearchFor((now) => (now?.path === searchFor.path ? null : now))
+      focusSoon()
+    },
+    stopSearch: () => {
+      setSearchFor(null)
+      focusSoon()
+    },
+    takeValue: (field: TagField, origin: Origin) => {
+      if (selected && can.edit) actions.takeValue(selected.path, field, origin)
     },
     setCover: (path: string, file: File) => void actions.setCover(path, file),
     chooseCover: () => coverInput.current?.click(),

@@ -8,16 +8,7 @@ import { Inspector } from "./inspector.tsx"
 import { isTyping } from "./keys.ts"
 import { Badge, Button, Kbd, SectionTitle } from "./ui.tsx"
 import type { Filter, TriageState } from "./use-triage.ts"
-import {
-  duration,
-  missingBadge,
-  missingSentence,
-  placeInInbox,
-  relinkSteps,
-  swapBadge,
-  swapSentence,
-  trackName,
-} from "./words.ts"
+import { candidateDetail, cardBadge, cardSentence, duration, placeInInbox, relinkSteps, trackName } from "./words.ts"
 
 const imageIn = (data: DataTransfer | null): File | undefined =>
   [...(data?.files ?? [])].find((file) => file.type.startsWith("image/"))
@@ -33,6 +24,9 @@ const HINTS = [
   [["↵"], "approve"],
   [["⇧↵"], "approve all Ready"],
   [["E"], "edit tags"],
+  [["1", "2", "3"], "pick a match"],
+  [["F"], "find a match"],
+  [["0"], "keep its own tags"],
   [["⌘K"], "everything else"],
 ] as const
 
@@ -64,6 +58,15 @@ export const Triage = ({ triage, paused }: { triage: TriageState; paused: boolea
     } else if (key === "e") {
       event.preventDefault()
       triage.startEditing()
+    } else if (key === "f") {
+      event.preventDefault()
+      triage.startSearch()
+    } else if (/^[0-3]$/.test(key)) {
+      event.preventDefault()
+      // A held key must not answer the next card too.
+      if (event.repeat) return
+      if (key === "0") triage.keepTags()
+      else triage.pickMatch(Number(key))
     }
   })
 
@@ -120,7 +123,7 @@ export const Triage = ({ triage, paused }: { triage: TriageState; paused: boolea
             <h1 className="text-heading-lg">{source ?? "Inbox"}</h1>
             <p role="status" className="text-fg-secondary tabular-nums">
               {counts.ready} ready · {counts.needsYou} {counts.needsYou === 1 ? "needs" : "need"} you
-              {counts.reading > 0 && ` · reading ${counts.reading}`}
+              {counts.reading > 0 && ` · reading or looking up ${counts.reading}`}
               {libraryLeft !== null &&
                 libraryLeft > 0 &&
                 ` · checking the Library for duplicates, ${libraryLeft.toLocaleString("en")} to go`}
@@ -200,7 +203,7 @@ export const Triage = ({ triage, paused }: { triage: TriageState; paused: boolea
               </Lane>
             )}
             {shown.reading.length > 0 && (
-              <Lane title="Reading" count={shown.reading.length}>
+              <Lane title="Reading and looking up" count={shown.reading.length}>
                 <div className="overflow-hidden rounded-2xl bg-card shadow-sm">
                   {shown.reading.map((track) => (
                     <div
@@ -210,7 +213,9 @@ export const Triage = ({ triage, paused }: { triage: TriageState; paused: boolea
                         track === selected ? "bg-sunken" : ""
                       }`}
                     >
-                      {track.fileName}
+                      {track.match?.state === "waiting"
+                        ? `${trackName(track)} · looking up on Beatport`
+                        : track.fileName}
                     </div>
                   ))}
                 </div>
@@ -265,17 +270,28 @@ const Card = memo(({ track }: { track: InboxTrack }) => (
     {track.state === "unplayable" ? (
       <Badge tone="danger">Unplayable</Badge>
     ) : (
-      <Badge tone="warning">{track.swap ? swapBadge(track.swap) : missingBadge(track.missing)}</Badge>
+      <Badge tone="warning">{cardBadge(track)}</Badge>
     )}
     <div className="w-full min-w-0">
       <div className="truncate text-heading-sm">{trackName(track)}</div>
       <div className="text-body-sm text-fg-secondary">
-        {track.state === "unplayable"
-          ? "Muse can’t decode this file."
-          : track.swap
-            ? swapSentence(track)
-            : `Needs ${missingSentence(track.missing)}.`}
+        {track.state === "unplayable" ? "Muse can’t decode this file." : cardSentence(track)}
       </div>
+      {track.match?.state === "pick" && (
+        <ol className="my-2 flex flex-col gap-1.5">
+          {track.match.candidates.map((candidate, i) => (
+            <li key={candidate.id} className="flex items-baseline gap-2 text-body-sm">
+              <Kbd>{String(i + 1)}</Kbd>
+              <span className="min-w-0">
+                <span className="block break-words">
+                  {candidate.artist} - {candidate.title}
+                </span>
+                <span className="block text-caption text-fg-secondary tabular-nums">{candidateDetail(candidate)}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
       {track.swap && (
         <ol className="my-2 flex max-w-prose list-decimal flex-col gap-1 pl-5 text-body-sm marker:text-fg-tertiary">
           {relinkSteps(track).map((step) => (

@@ -1,6 +1,6 @@
 # Muse docs
 
-> **v1 is the processing pipeline ([ADR-0016](./decisions/0016-v1-is-the-processing-pipeline.md)).** The v1 requirements are in the spec, [#54](https://github.com/stamatim/muse-app/issues/54). The `FR`/`NFR` tables below were written for the earlier app; where they conflict with #54 or ADR-0016 to ADR-0020, those win.
+> **v1 is the processing pipeline ([ADR-0016](./decisions/0016-v1-is-the-processing-pipeline.md)).** The v1 requirements are in the spec, [#54](https://github.com/stamatim/muse-app/issues/54). The `FR`/`NFR` tables below were written for the earlier app; where they conflict with #54 or ADR-0016 to ADR-0021, those win.
 
 Source-controlled requirements for Muse. When code and these docs disagree, fix one of them in the same PR.
 
@@ -38,6 +38,7 @@ Open questions (`OQ-xxx`, `OQ-Nxxx`) sit at the bottom of each requirements file
 | [ADR-0018](./decisions/0018-rust-only-behind-napi.md) | Rust only where TypeScript can't do the job |
 | [ADR-0019](./decisions/0019-quiet-craft-design-system.md) | The UI follows Quiet Craft |
 | [ADR-0020](./decisions/0020-synced-vault-single-writer.md) | Synced vault, single Writer |
+| [ADR-0021](./decisions/0021-beatport-through-the-users-login.md) | Beatport through the user's own login, beside the file |
 
 ## Phases
 

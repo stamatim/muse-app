@@ -512,9 +512,9 @@ describe("after a crash", () => {
   // Every write the change makes is a place the app could die.
   it.effect.each([
     ["approving", [], approve, 7],
-    ["setting a cover", [], setCover, 6],
+    ["setting a cover", [], setCover, 7],
     ["undoing an approval", [approve], undo, 8],
-    ["undoing a set cover", [setCover], undo, 6],
+    ["undoing a set cover", [setCover], undo, 7],
   ] as const)(
     "at any point while %s, nothing is lost and it can be done again",
     ([, setup, change, writesMade]) =>
@@ -553,6 +553,7 @@ describe("after a crash", () => {
                 while ((yield* muse.history).some((entry) => entry.undoable)) yield* undoLast(muse)
                 expect(files(muse), `undone after ${writes} writes`).toEqual([path])
                 expect(yield* coverOf(muse, path), `cover after ${writes} writes`).toBe(original)
+                expect(muse.works().join(), `whose cover after ${writes} writes`).not.toContain("ownCovers")
                 return finished
               }),
             { native: true },

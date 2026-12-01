@@ -1,13 +1,14 @@
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { SOURCES } from "@muse/contract"
+import { SOURCES, TAG_FIELDS } from "@muse/contract"
 
+import { useBeatport } from "./beatport.tsx"
 import { coldStorageAtom, historyAtom, rekordboxMacsAtom } from "./client.ts"
 import type { CommandGroup } from "./palette.tsx"
 import type { Place } from "./places.ts"
 import type { TriageState } from "./use-triage.ts"
 import { useWriter } from "./writer.tsx"
-import { actionText, fileName, storedName, trackName } from "./words.ts"
+import { actionText, FIELD_NAMES, fileName, storedName, trackName } from "./words.ts"
 
 const listOf = <A>(result: AsyncResult.AsyncResult<readonly A[], unknown>): readonly A[] =>
   AsyncResult.isSuccess(result) ? result.value : []
@@ -21,6 +22,8 @@ export const useCommands = ({
   restore,
   forgetMac,
   takeOver,
+  signIn,
+  signOut,
   chooseVault,
 }: {
   triage: TriageState
@@ -30,9 +33,12 @@ export const useCommands = ({
   restore: (path: string) => void
   forgetMac: (id: string) => void
   takeOver: () => void
+  signIn: () => void
+  signOut: () => void
   chooseVault: () => void
 }): (() => readonly CommandGroup[]) => {
   const writer = useWriter()
+  const beatport = useBeatport()
   const history = listOf(useAtomValue(historyAtom))
   const cold = listOf(useAtomValue(coldStorageAtom))
   const macs = listOf(useAtomValue(rekordboxMacsAtom))
@@ -51,6 +57,21 @@ export const useCommands = ({
         { id: "approve", label: "Approve", keys: "↵", disabled: !can.approve, run: () => void triage.approve() },
         { id: "edit", label: "Edit tags", keys: "E", disabled: !can.edit, run: inbox(triage.startEditing) },
         { id: "cover", label: "Choose a cover…", disabled: !can.setCover, run: triage.chooseCover },
+        ...(selected?.match?.state === "pick" ? selected.match.candidates : []).map((candidate, i) => ({
+          id: `match ${candidate.id}`,
+          label: `Match to ${candidate.artist} - ${candidate.title}`,
+          keys: String(i + 1),
+          disabled: !can.pick,
+          run: () => triage.pickMatch(i + 1),
+        })),
+        {
+          id: "find",
+          label: "Find a match on Beatport",
+          keys: "F",
+          disabled: !can.search,
+          run: inbox(triage.startSearch),
+        },
+        { id: "keep-tags", label: "Keep its own tags", keys: "0", disabled: !can.keepTags, run: triage.keepTags },
         { id: "swap", label: "Swap the Keeper", disabled: !can.resolve, run: () => triage.resolve("swap") },
         { id: "keep", label: "Keep the current file", disabled: !can.resolve, run: () => triage.resolve("keep") },
       ],
@@ -87,8 +108,25 @@ export const useCommands = ({
       items: [
         { id: "undo", label: "Undo the last action", keys: "⌘Z", disabled: !isWriter, run: () => undo(null) },
         { id: "take-over", label: "Make changes on this Mac", disabled: !writer?.canTakeOver, run: takeOver },
+        beatport?.state === "signed in"
+          ? { id: "sign-out", label: "Sign out of Beatport", run: signOut }
+          : { id: "sign-in", label: "Sign in to Beatport…", run: signIn },
         { id: "vault", label: "Change vault…", run: chooseVault },
       ],
+    },
+    {
+      value: "Use another value",
+      isLong: true,
+      items: selected
+        ? TAG_FIELDS.flatMap((field) =>
+            selected.others[field].map(({ origin, value }) => ({
+              id: `use ${field} ${origin}`,
+              label: `${FIELD_NAMES[field]} from ${origin === "File" ? "the file" : origin}: ${value}`,
+              disabled: !can.edit,
+              run: () => triage.takeValue(field, origin),
+            })),
+          )
+        : [],
     },
     {
       value: "Restore from Cold storage",

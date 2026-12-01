@@ -1,17 +1,34 @@
 import {
   type ApprovedAll,
+  type BeatportStatus,
   type ColdTrack,
   type HistoryEntry,
   type InboxKeeper,
   type InboxTrack,
+  type MatchCandidate,
   MAX_TAG_LENGTH,
   type MissingField,
   type RekordboxMac,
   type RekordboxUse,
   SOURCES,
+  type TagField,
   type Undone,
   type WriterStatus,
 } from "@muse/contract"
+
+/** In the order the inspector shows them. */
+export const FIELD_NAMES: Record<TagField, string> = {
+  title: "Title",
+  artist: "Artist",
+  albumArtist: "Album artist",
+  album: "Album",
+  genres: "Genre",
+  remixer: "Remixer",
+  label: "Label",
+  catalogNumber: "Catalog",
+  isrc: "ISRC",
+  date: "Date",
+}
 
 const ROOM = new RegExp(`^Inbox/(?:${SOURCES.join("|")})?/?`, "i")
 
@@ -53,6 +70,18 @@ const EDIT_REJECTED = {
   "too long": `That’s over ${MAX_TAG_LENGTH} characters. Use fewer.`,
 }
 
+const SIGN_IN_FAILED = {
+  "wrong login": "Beatport doesn’t know that username and password.",
+  unreachable: "Beatport can’t be reached. Check your connection and try again.",
+  "not understood": "Beatport’s sign-in works differently now, so Muse can’t use it.",
+  "not kept": "macOS didn’t let Muse use the Keychain.",
+}
+
+const CATALOG_FAILED = {
+  unreachable: "Beatport can’t be reached right now.",
+  "signed out": "Sign in to Beatport first.",
+}
+
 /** What to tell the user about an error from the domain. */
 export const errorText = (error: unknown): string => {
   const { _tag, reason, taken, holder } = (error ?? {}) as {
@@ -63,6 +92,8 @@ export const errorText = (error: unknown): string => {
   }
   if (_tag === "CoverRejected") return COVER_REJECTED[reason as keyof typeof COVER_REJECTED]
   if (_tag === "EditRejected") return EDIT_REJECTED[reason as keyof typeof EDIT_REJECTED]
+  if (_tag === "SignInFailed") return SIGN_IN_FAILED[reason as keyof typeof SIGN_IN_FAILED]
+  if (_tag === "CatalogFailed") return CATALOG_FAILED[reason as keyof typeof CATALOG_FAILED]
   if (_tag === "NameTaken") {
     const [room] = (taken ?? "").split("/")
     return `${fileName(taken ?? "")} is already in ${room === "Library" ? "the Library" : room}.`
@@ -73,6 +104,51 @@ export const errorText = (error: unknown): string => {
   if (_tag === "VaultUnavailable") return String(reason)
   if (_tag === "NotReady") return String(reason)
   return "That didn’t work. Try again."
+}
+
+/** Which card a track is on. Whatever is missing can wait until there is a match. */
+export const cardBadge = (track: InboxTrack): string => {
+  if (track.swap) return swapBadge(track.swap)
+  if (track.match?.state === "pick") return "Pick a match"
+  return track.match?.state === "none" ? "No match" : missingBadge(track.missing)
+}
+
+export const cardSentence = (track: InboxTrack): string | null => {
+  if (track.swap) return swapSentence(track)
+  const needs = track.missing.length > 0 ? `${missingSentence(track.missing)}` : null
+  if (track.match?.state === "pick") return "Beatport has something like it. Which one is it?"
+  if (track.match?.state === "none") {
+    return needs ? `Beatport doesn’t have it. Needs ${needs}.` : "Beatport doesn’t have it. Check its own tags."
+  }
+  return needs && `Needs ${needs}.`
+}
+
+/** What tells one candidate from another. */
+export const candidateDetail = ({ label, date, durationSecs }: MatchCandidate): string =>
+  [label, date?.slice(0, 4), durationSecs === null ? null : duration(durationSecs)].filter(Boolean).join(" · ")
+
+const FOUND_BY = {
+  "track ID": "by its track ID",
+  ISRC: "by ISRC",
+  search: "by artist, title and length",
+  you: "by you",
+}
+
+export const matchText = ({ match, state }: InboxTrack): string | null => {
+  if (!match || state !== "read") return null
+  if (match.state === "matched") return match.by && `Matched ${FOUND_BY[match.by]}`
+  return {
+    waiting: "Waiting to be looked up",
+    pick: "Pick one",
+    none: "No match",
+    kept: "Its own tags, without a match",
+  }[match.state]
+}
+
+/** What is wrong with the Beatport account, or nothing. */
+export const beatportProblem = ({ state, unreachable }: BeatportStatus): string | null => {
+  if (state === "expired") return "Beatport signed you out. Tracks wait until you sign in again."
+  return state === "signed in" && unreachable ? "Beatport can’t be reached. Tracks wait until it can." : null
 }
 
 export const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1)
@@ -99,6 +175,7 @@ const ATTEMPTS = {
   unprocess: "Move back to the Inbox",
   "set cover": "Change cover",
   edit: "Edit tags",
+  match: "Choose a match",
   duplicate: "Move Duplicate to Cold storage",
   replace: "Replace the Keeper",
   restore: "Restore from Cold storage",
@@ -109,6 +186,7 @@ const ACTIONS = {
   unprocess: "Moved back to the Inbox",
   "set cover": "Cover changed",
   edit: "Tags edited",
+  match: "Match chosen",
   duplicate: "Duplicate moved to Cold storage",
   replace: "Replaced the Keeper",
   restore: "Restored from Cold storage",
@@ -128,6 +206,7 @@ export const undoneText = ({ action, from, replaced, count }: Undone): string =>
   if (action === "unprocess") return `${fileName(from)} is back in the Library`
   if (action === "set cover") return `${fileName(from)} has its old cover again`
   if (action === "edit") return `${fileName(from)} has its old tags again`
+  if (action === "match") return `${fileName(from)} has the match it had before`
   if (action === "restore") return `${fileName(from)} is back in Cold storage`
   return replaced
     ? `${fileName(from)} is back in the Inbox, ${fileName(replaced)} in the Library`

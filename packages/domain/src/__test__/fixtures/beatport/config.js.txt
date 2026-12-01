@@ -1,0 +1,9 @@
+var common = __webpack_require__(82);
+var config = _objectSpread({}, common, {
+  API_CLIENT_ID: '0GIvkCltVIuPkkwSJHp6NDb3s0potTjLBQr388Dd'
+});
+if (typeof window !== 'undefined') {
+  window.Config = config;
+}
+
+/***/ }),

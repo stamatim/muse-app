@@ -4,11 +4,13 @@ import { join } from "node:path"
 import { MuseRpcs } from "@muse/contract"
 import { serverProtocol } from "@muse/contract/channel"
 import {
+  BeatportLive,
   machineStateLayer,
   MuseFsLive,
   MuseServerLayer,
   NativeIdentityLive,
   RekordboxReaderLive,
+  SecretsLive,
   Shell,
   VaultWatcherLive,
 } from "@muse/domain"
@@ -22,6 +24,7 @@ const edges = Layer.mergeAll(
   VaultWatcherLive,
   NativeIdentityLive,
   RekordboxReaderLive,
+  BeatportLive.pipe(Layer.provide(SecretsLive)),
   // MUSE_STATE_FILE points a development run at a throwaway vault.
   machineStateLayer(process.env.MUSE_STATE_FILE ?? join(userDataDir(), "machine.json")).pipe(
     Layer.provideMerge(MuseFsLive),

@@ -1,13 +1,18 @@
 import { Effect, FiberMap, Schedule, Semaphore, Stream, SubscriptionRef } from "effect"
 import { basename, dirname, extname, join, relative, sep } from "node:path"
-import type { InboxTrack, Source, TagEdits } from "@muse/contract"
+import { createHash } from "node:crypto"
+import type { InboxTrack, Source } from "@muse/contract"
 
 import { formatFromPath } from "./audio.ts"
+import { NO_RECORD, toMatch } from "./catalog-record.ts"
+import { COVER_MIN } from "./cover.ts"
 import { libraryFilename } from "./filename.ts"
 import { MuseFs, type FileInfo } from "./fs.ts"
 import { isArrival, isIgnoredPath, sourceFromFolder } from "./inbox-files.ts"
-import { readEdits, readSources, rememberSource } from "./muse-system.ts"
-import { mergeTags } from "./origins.ts"
+import { isEnriched } from "./enrichment-rules.ts"
+import { keyOf, queryFor } from "./matching.ts"
+import { readSaid, readSources, rememberSource, type WorkSaid } from "./muse-system.ts"
+import { mergeTags, type Said } from "./origins.ts"
 import { VaultWatcher } from "./ports.ts"
 import { missingFields } from "./required-fields.ts"
 import type { Role } from "./role.ts"
@@ -15,8 +20,25 @@ import type { CachedRead } from "./track-cache.ts"
 import { sameFile, type Tracks } from "./tracks.ts"
 import { fromVaultPath, toVaultPath, type Vault } from "./vault.ts"
 
+const NOTHING_SAID: WorkSaid = { edits: {}, beatport: null, ownCovers: [] }
+
+/** Everything that decides how a track looks, and what it is based on. */
+export type Seen = {
+  readonly track: InboxTrack
+  readonly said: Said
+  readonly work: WorkSaid
+  /** Beatport's cover, when that is the one that counts. */
+  readonly coverUrl: string | null
+}
+
 /** Watches one vault's Inbox for as long as its scope is open. A reader writes nothing but its own cache. */
-export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
+export const openInbox = (
+  vault: Vault,
+  role: Role,
+  files: Tracks,
+  /** Whether tracks are being looked up, so that one that hasn't been has to wait. */
+  isEnriching: Effect.Effect<boolean>,
+) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
     const watcher = yield* VaultWatcher
@@ -52,6 +74,8 @@ export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
       unplayableReason: null,
       ...mergeTags({}),
       coverSide: null,
+      coverOrigin: null,
+      match: null,
       revision: "",
       lane: null,
       missing: [],
@@ -62,25 +86,62 @@ export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
       swap: null,
     })
 
-    const readTrack = (read: CachedRead, source: Source, edits: TagEdits): InboxTrack => {
+    const see = (read: CachedRead, source: Source, work: WorkSaid, isEnriching: boolean): Seen => {
       const path = fromVaultPath(vault, read.path)
-      const { tags, origins } = mergeTags({ You: edits, File: read.tags })
-      const missing = read.playable ? missingFields(source, tags, read.cover) : []
-      return {
+      const record = isEnriched(source) ? work.beatport : null
+      const said: Said = { You: work.edits, Beatport: record?.match?.tags ?? {}, File: read.tags }
+      const { tags, origins, others } = mergeTags(said)
+      const isOwnCover = work.ownCovers.includes(formatFromPath(path))
+      const found = record?.match && record.cover?.url === record.match.cover ? record.cover : null
+      const coverUrl = found && (found.side ?? 0) >= COVER_MIN && !isOwnCover ? found.url : null
+      const cover = coverUrl ? { side: found!.side! } : read.cover
+      const missing = read.playable ? missingFields(source, tags, cover) : []
+      const isWaiting =
+        isEnriching &&
+        read.playable &&
+        read.identity !== "" &&
+        isEnriched(source) &&
+        !(record ?? NO_RECORD).asked.includes(keyOf(queryOf(read, source, work)))
+      const match = read.playable ? toMatch(record, isWaiting) : null
+      // Filling in a No match card by hand settles it.
+      const isByHand = missing.length === 0 && Object.keys(work.edits).length > 0
+      const isAsking = match?.state === "pick" || (match?.state === "none" && !isByHand)
+      const stamp = `${read.size}-${read.mtimeMs}`
+      const track: InboxTrack = {
         ...draft(path, source),
         state: read.playable ? "read" : "unplayable",
         unplayableReason: read.unplayableReason,
         tags,
         origins,
-        coverSide: typeof read.cover === "string" ? null : read.cover.side,
-        revision: `${read.size}-${read.mtimeMs}`,
-        lane: read.playable && missing.length === 0 ? "ready" : "attention",
+        others,
+        coverSide: typeof cover === "string" ? null : cover.side,
+        coverOrigin: cover === "none" ? null : coverUrl ? "Beatport" : isOwnCover ? "You" : "File",
+        match,
+        revision: coverUrl ? `${stamp}-${createHash("sha256").update(coverUrl).digest("hex").slice(0, 8)}` : stamp,
+        lane:
+          match?.state === "waiting"
+            ? null
+            : read.playable && missing.length === 0 && !isAsking
+              ? "ready"
+              : "attention",
         missing,
         targetName: read.playable ? libraryFilename(tags, extname(path)) : null,
         format: read.format,
         durationSecs: read.playable ? read.durationSecs : null,
       }
+      return { track, said, work, coverUrl }
     }
+
+    const queryOf = (read: CachedRead, source: Source, { edits }: WorkSaid) =>
+      queryFor(source, read.path, mergeTags({ You: edits, File: read.tags }).tags, read.durationSecs)
+
+    /** Reads what the Work's file says now. */
+    const seeNow = Effect.fnUntraced(function* (read: CachedRead, source: Source) {
+      const work = read.identity
+        ? yield* readSaid(vault.settings, read.identity).pipe(Effect.provideService(MuseFs, fs))
+        : NOTHING_SAID
+      return see(read, source, work, yield* isEnriching)
+    })
 
     /** Whether another file of this Work and format is still on disk, and so already owns the recorded Source. */
     const hasTwin = Effect.fnUntraced(function* (mine: CachedRead) {
@@ -109,18 +170,13 @@ export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
         ),
       )
 
-    const editsOf = (read: CachedRead): Effect.Effect<TagEdits> =>
-      read.identity
-        ? readEdits(vault.settings, read.identity).pipe(
-            Effect.tapError((error) => Effect.logWarning(`Edits of ${read.path}`, error)),
-            Effect.catch(() => Effect.succeed({})),
-            Effect.provideService(MuseFs, fs),
-          )
-        : Effect.succeed({})
-
     const showRead = Effect.fnUntraced(function* (read: CachedRead, folder: Source | null) {
       const source = yield* settleSource(read, folder)
-      yield* show(readTrack(read, source, yield* editsOf(read)))
+      const { track } = yield* seeNow(read, source).pipe(
+        Effect.tapError((error) => Effect.logWarning(`What is known of ${read.path}`, error)),
+        Effect.catch(() => Effect.map(isEnriching, (isOn) => see(read, source, NOTHING_SAID, isOn))),
+      )
+      yield* show(track)
     })
 
     const arrive = Effect.fnUntraced(function* (path: string, found: FileInfo) {
@@ -234,6 +290,13 @@ export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
         }),
       ),
       look: (path: string) => look(fromVaultPath(vault, path)),
+      /** A track as it would look now. Fails when the Work's file can't be read. */
+      seeNow,
+      queryOf,
+      /** Shows every track again, as whether tracks are looked up has changed. */
+      refresh: Effect.flatMap(SubscriptionRef.get(tracks), (current) =>
+        Effect.forEach(current.keys(), (path) => look(fromVaultPath(vault, path)), { discard: true }),
+      ),
       accept,
       refreshWork,
       /** Muse moved a file. Into the Inbox it appears at once; out of it, it is gone. */

@@ -1,23 +1,20 @@
 import { type KeyboardEvent, useEffect, useRef } from "react"
-import { type InboxTrack, MAX_TAG_LENGTH, type Origin, type TagField } from "@muse/contract"
+import { type InboxTrack, MAX_TAG_LENGTH, type Origin, type TagField, type TagValue } from "@muse/contract"
 
 import { Cover } from "./cover.tsx"
-import { Button, Kbd } from "./ui.tsx"
+import { Button, inputClass, Kbd } from "./ui.tsx"
 import type { TriageState } from "./use-triage.ts"
-import { keeperSentence, missingSentence, swapSentence, trackName } from "./words.ts"
+import {
+  candidateDetail,
+  FIELD_NAMES,
+  keeperSentence,
+  matchText,
+  missingSentence,
+  swapSentence,
+  trackName,
+} from "./words.ts"
 
-const FIELDS: readonly (readonly [string, TagField])[] = [
-  ["Title", "title"],
-  ["Artist", "artist"],
-  ["Album artist", "albumArtist"],
-  ["Album", "album"],
-  ["Genre", "genres"],
-  ["Remixer", "remixer"],
-  ["Label", "label"],
-  ["Catalog", "catalogNumber"],
-  ["ISRC", "isrc"],
-  ["Date", "date"],
-]
+const FIELDS = (Object.entries(FIELD_NAMES) as [TagField, string][]).map(([field, label]) => [label, field] as const)
 
 const isNeeded = (track: InboxTrack, label: string): boolean => track.missing.some(({ field }) => field === label)
 
@@ -44,6 +41,11 @@ export const Inspector = ({
       <div className="min-w-0 select-text">
         <div className="text-heading-sm break-words">{track.tags.title ?? track.fileName}</div>
         <div className="text-body-sm break-words text-fg-secondary">{track.tags.artist}</div>
+        {track.coverOrigin && (
+          <div className="text-caption text-fg-tertiary">
+            Cover <OriginChip origin={track.coverOrigin} />
+          </div>
+        )}
       </div>
     </div>
 
@@ -74,6 +76,13 @@ const Details = ({ track, triage }: { track: InboxTrack; triage: TriageState }) 
               <dd>
                 <OriginChip origin={track.origins[field]} />
               </dd>
+              {track.others[field].length > 0 && (
+                <dd className="col-span-2 col-start-2 flex flex-col items-start gap-1">
+                  {track.others[field].map((other) => (
+                    <Other key={other.origin} label={label} field={field} other={other} triage={triage} />
+                  ))}
+                </dd>
+              )}
             </div>
           )
         })}
@@ -81,6 +90,12 @@ const Details = ({ track, triage }: { track: InboxTrack; triage: TriageState }) 
           <dt className="text-fg-tertiary">Source</dt>
           <dd>{track.source}</dd>
         </div>
+        {matchText(track) && (
+          <div className="grid grid-cols-[84px_minmax(0,1fr)] gap-2 border-t border-border-subtle py-1.5">
+            <dt className="text-fg-tertiary">Beatport</dt>
+            <dd>{matchText(track)}</dd>
+          </div>
+        )}
       </dl>
 
       {track.targetName && (
@@ -99,7 +114,7 @@ const Details = ({ track, triage }: { track: InboxTrack; triage: TriageState }) 
           ? "Muse can’t decode this file."
           : track.missing.length > 0
             ? `Still needs ${missingSentence(track.missing)}.`
-            : track.swap || track.lane === "ready"
+            : track.state === "read"
               ? "Has every Required field."
               : "Reading the file."}
         {track.state === "read" && triage.isWriter && " Drop or paste an image to change the cover."}
@@ -109,7 +124,41 @@ const Details = ({ track, triage }: { track: InboxTrack; triage: TriageState }) 
         <p className="text-body-sm text-warning-fg">{track.swap ? swapSentence(track) : keeperSentence(track)}</p>
       )}
 
+      {track.match?.state === "pick" && (
+        <div className="flex flex-col gap-2">
+          {track.match.candidates.map((candidate, i) => (
+            <button
+              key={candidate.id}
+              type="button"
+              disabled={!can.pick}
+              onClick={() => triage.pickMatch(i + 1)}
+              className="flex items-baseline gap-2 rounded-lg bg-component px-3 py-2 text-left text-body-sm transition-colors duration-(--duration-fast) hover:bg-component-hover disabled:text-fg-disabled"
+            >
+              <Kbd>{String(i + 1)}</Kbd>
+              <span className="min-w-0">
+                <span className="block break-words">
+                  {candidate.artist} - {candidate.title}
+                </span>
+                <span className="block text-caption text-fg-secondary tabular-nums">{candidateDetail(candidate)}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {triage.searching !== null && <SearchForm key={track.path} text={triage.searching} triage={triage} />}
+
       <div className="mt-auto flex flex-col gap-2">
+        {track.match && triage.searching === null && (
+          <Button disabled={!can.search} onClick={triage.startSearch}>
+            {track.match.state === "matched" ? "Find another match" : "Search Beatport"} <Kbd>F</Kbd>
+          </Button>
+        )}
+        {track.match && ["pick", "none", "waiting"].includes(track.match.state) && (
+          <Button disabled={!can.keepTags} onClick={triage.keepTags}>
+            {track.match.state === "pick" ? "None of these" : "Keep its own tags"} <Kbd>0</Kbd>
+          </Button>
+        )}
         {track.swap ? (
           <>
             <Button
@@ -143,6 +192,70 @@ const Details = ({ track, triage }: { track: InboxTrack; triage: TriageState }) 
         </Button>
       </div>
     </>
+  )
+}
+
+/** What another Origin says. Choosing it makes it the value. */
+const Other = ({
+  label,
+  field,
+  other: { origin, value },
+  triage,
+}: {
+  label: string
+  field: TagField
+  other: TagValue
+  triage: TriageState
+}) => (
+  <button
+    type="button"
+    disabled={!triage.can.edit}
+    onClick={() => triage.takeValue(field, origin)}
+    aria-label={`Use ${label} from ${origin === "File" ? "the file" : origin}: ${value}`}
+    className="max-w-full rounded-sm text-left text-caption break-words text-fg-tertiary transition-colors duration-(--duration-fast) hover:text-fg-primary disabled:text-fg-disabled"
+  >
+    {origin}: {value}
+  </button>
+)
+
+const SearchForm = ({ text, triage }: { text: string; triage: TriageState }) => {
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => input.current?.select(), [])
+  return (
+    <form
+      aria-label="Search Beatport"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void triage.search()
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return
+        event.preventDefault()
+        triage.stopSearch()
+      }}
+      className="flex flex-col gap-2"
+    >
+      <input
+        ref={input}
+        autoFocus
+        aria-label="Artist and title"
+        value={text}
+        onChange={(event) => triage.typeSearch(event.target.value)}
+        maxLength={MAX_TAG_LENGTH}
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        className={inputClass}
+      />
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" variant="primary" disabled={triage.busy || !text.trim()}>
+          Search <Kbd>↵</Kbd>
+        </Button>
+        <Button size="sm" disabled={triage.busy} onClick={triage.stopSearch}>
+          Cancel <Kbd>esc</Kbd>
+        </Button>
+      </div>
+    </form>
   )
 }
 
@@ -204,7 +317,7 @@ const TagForm = ({
               autoCorrect="off"
               autoCapitalize="off"
               spellCheck={false}
-              className="h-(--control-sm) min-w-0 rounded-md bg-card px-2 text-fg-primary shadow-[inset_0_0_0_1px_var(--border-control)] placeholder:text-fg-tertiary focus-visible:-outline-offset-1"
+              className={inputClass}
             />
           </label>
         ))}

@@ -45,6 +45,38 @@ export type Origin = typeof Origin.Type
 export const TagEdits = TrackTags.mapFields(Struct.map(Schema.optionalKey))
 export type TagEdits = typeof TagEdits.Type
 
+/** A value a tag could have, and who says so. */
+export const TagValue = Schema.Struct({ origin: Origin, value: Schema.String })
+export type TagValue = typeof TagValue.Type
+
+/** A catalog's track, as a card shows it. */
+export const MatchCandidate = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  artist: Schema.String,
+  label: Text,
+  date: Text,
+  durationSecs: Schema.NullOr(Schema.Number),
+})
+export type MatchCandidate = typeof MatchCandidate.Type
+
+/** How many candidates a Pick a match card offers. */
+export const MAX_CANDIDATES = 3
+
+/** What Beatport has for a track. */
+export const Match = Schema.Struct({
+  /**
+   * `waiting` until it has been looked up, `pick` is the Pick a match card and `none` the No match
+   * card. `kept` is the user saying that nothing there is this track.
+   */
+  state: Schema.Literals(["waiting", "matched", "pick", "none", "kept"]),
+  track: Schema.NullOr(MatchCandidate),
+  /** What made it this one. */
+  by: Schema.NullOr(Schema.Literals(["track ID", "ISRC", "search", "you"])),
+  candidates: Schema.Array(MatchCandidate),
+})
+export type Match = typeof Match.Type
+
 export const MissingField = Schema.Struct({
   field: Schema.Literals(["Title", "Artist", "Cover", "ISRC", "Label"]),
   reason: Schema.Literals(["missing", "too small", "unreadable"]),
@@ -97,17 +129,23 @@ export const InboxTrack = Schema.Struct({
   /** `reading` until the native module has decoded the file once. */
   state: Schema.Literals(["reading", "read", "unplayable"]),
   unplayableReason: Schema.NullOr(Schema.String),
-  /** What the user and the file say, the user first. Approving writes it into the file. */
+  /** What the user, Beatport and the file say, in that order. Approving writes it into the file. */
   tags: TrackTags,
   /** `You` for a field the user cleared, too. Otherwise null for a field with no value. */
   origins: Schema.Record(TagField, Schema.NullOr(Origin)),
-  /** Shortest side of the embedded cover in pixels. */
+  /** What the other Origins say, where that is something else. */
+  others: Schema.Record(TagField, Schema.Array(TagValue)),
+  /** Shortest side of the cover in pixels. */
   coverSide: Schema.NullOr(Schema.Number),
+  /** Null without a cover. Approving embeds one from Beatport. */
+  coverOrigin: Schema.NullOr(Origin),
+  /** Null for a track that isn't enriched: a WIP, or any while nobody is signed in to Beatport. */
+  match: Schema.NullOr(Match),
   /** Changes whenever the file does, so a cover is only fetched again when it might differ. */
   revision: Schema.String,
-  /** Null while the file is being read. */
+  /** Null while the file is being read or looked up. */
   lane: Schema.NullOr(Schema.Literals(["ready", "attention"])),
-  /** The Required fields still missing. Never empty on a Missing field card. */
+  /** The Required fields still missing. Never empty on a Missing field card, which no other card is. */
   missing: Schema.Array(MissingField),
   /** The filename the track would get in the Library. */
   targetName: Schema.NullOr(Schema.String),
@@ -205,6 +243,24 @@ export class EditRejected extends Schema.TaggedError<EditRejected>()("EditReject
   reason: Schema.Literals(["not a date", "too long"]),
 }) {}
 
+export class SignInFailed extends Schema.TaggedError<SignInFailed>()("SignInFailed", {
+  reason: Schema.Literals(["wrong login", "unreachable", "not understood", "not kept"]),
+}) {}
+
+/** Beatport couldn't be asked. Nothing was changed. */
+export class CatalogFailed extends Schema.TaggedError<CatalogFailed>()("CatalogFailed", {
+  reason: Schema.Literals(["unreachable", "signed out"]),
+}) {}
+
+/** This machine's Beatport account. */
+export const BeatportStatus = Schema.Struct({
+  /** `expired` when Beatport no longer takes the sign-in that was kept. */
+  state: Schema.Literals(["signed out", "signed in", "expired"]),
+  username: Text,
+  unreachable: Schema.Boolean,
+})
+export type BeatportStatus = typeof BeatportStatus.Type
+
 export const Cover = Schema.Struct({ mime: Schema.String, bytes: Schema.Uint8Array })
 
 /** Largest image file the UI may send for a cover. */
@@ -216,6 +272,7 @@ export const Action = Schema.Literals([
   "unprocess",
   "set cover",
   "edit",
+  "match",
   "duplicate",
   "replace",
   "restore",
@@ -350,6 +407,32 @@ export class MuseRpcs extends RpcGroup.make(
     success: Schema.NullOr(Schema.Struct({ entry: Schema.String })),
     error: Schema.Union([NotReady, NotWriter, EditRejected, ChangeFailed]),
   }),
+  /** Gives a tag the value another Origin has for it. Null when it has that value already. */
+  Rpc.make("UseValue", {
+    payload: { path: Schema.String, field: TagField, origin: Origin },
+    success: Schema.NullOr(Schema.Struct({ entry: Schema.String })),
+    error: Schema.Union([NotReady, NotWriter, ChangeFailed]),
+  }),
+  /** Answers a Pick a match or No match card. Null for none of them: the track keeps its own tags. */
+  Rpc.make("ResolveMatch", {
+    payload: { path: Schema.String, id: Schema.NullOr(Schema.String) },
+    success: Schema.Struct({ entry: Schema.String }),
+    error: Schema.Union([NotReady, NotWriter, ChangeFailed]),
+  }),
+  /** Searches Beatport and offers what it finds on a Pick a match card. Returns how many that is. */
+  Rpc.make("FindMatches", {
+    payload: { path: Schema.String, text: Schema.String },
+    success: Schema.Number,
+    error: Schema.Union([NotReady, NotWriter, CatalogFailed, ChangeFailed]),
+  }),
+  /** This machine's Beatport account, then again after every change. */
+  Rpc.make("WatchBeatport", { success: BeatportStatus, stream: true }),
+  /** Signs in and keeps the sign-in, but not the password, in the Keychain. */
+  Rpc.make("SignIn", {
+    payload: { username: Schema.String, password: Schema.String },
+    error: SignInFailed,
+  }),
+  Rpc.make("SignOut", { error: SignInFailed }),
   /** Reverses one action, all that were approved in one go, or whichever of those was last. */
   Rpc.make("Undo", {
     /** A Journal entry or a batch. */
@@ -359,7 +442,7 @@ export class MuseRpcs extends RpcGroup.make(
   }),
   /** Recent actions, newest first, then again after every change. */
   Rpc.make("WatchHistory", { success: Schema.Array(HistoryEntry), stream: true }),
-  /** An Inbox track's embedded cover, or a small version of it. */
+  /** An Inbox track's cover, or a small version of it. */
   Rpc.make("GetCover", {
     payload: { path: Schema.String, size: Schema.Literals(["small", "full"]) },
     success: Schema.NullOr(Cover),

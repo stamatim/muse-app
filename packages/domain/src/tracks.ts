@@ -161,6 +161,8 @@ export const openTracks = (vault: Vault) =>
         if (known.length > 0) yield* changed
       }),
       fingerprint: cache.fingerprint,
+      cover: cache.cover,
+      keepCover: cache.keepCover,
     }
   })
 

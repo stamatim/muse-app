@@ -5,9 +5,11 @@ import { Action, type HistoryEntry, TagEdits } from "@muse/contract"
 import { parse, stringify } from "yaml"
 
 import { FileIoFailed } from "./errors.ts"
+import { formatFromPath } from "./audio.ts"
+import { CatalogRecord } from "./catalog-record.ts"
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
-import { readEdits, setEdits } from "./muse-system.ts"
+import { readEdits, readSaid, setBeatport, setEdits, setOwnCover } from "./muse-system.ts"
 import { fieldsOf, hasTags, pickTags } from "./origins.ts"
 import type { Role } from "./role.ts"
 import { trackTags } from "./tracks.ts"
@@ -44,6 +46,18 @@ const CoverWrite = Schema.Struct({
     identity: Schema.String,
     before: Schema.NullOr(Schema.Struct({ mime: Schema.String })),
     after: Schema.NullOr(Schema.String),
+    /** Whether the cover was, and is, one the user chose. Left out when that doesn't change. */
+    own: Schema.optionalKey(Schema.Struct({ before: Schema.Boolean, after: Schema.Boolean })),
+  }),
+})
+
+/** What the user made of a Work's matches. Nothing in the file changes. */
+const MatchWrite = Schema.Struct({
+  match: Schema.Struct({
+    path: VaultPath,
+    identity: Schema.String,
+    before: Schema.NullOr(CatalogRecord),
+    after: Schema.NullOr(CatalogRecord),
   }),
 })
 
@@ -69,7 +83,7 @@ const Entry = Schema.Struct({
   state: Schema.Literals(["started", "done", "failed"]),
   reason: Schema.optionalKey(Schema.String),
   /** In the order they run. Once done, only the ones that happened. */
-  changes: Schema.NonEmptyArray(Schema.Union([Move, CoverWrite, TagsWrite])),
+  changes: Schema.NonEmptyArray(Schema.Union([Move, CoverWrite, TagsWrite, MatchWrite])),
 })
 
 export type JournalEntry = typeof Entry.Type
@@ -77,6 +91,7 @@ export type JournalChange = JournalEntry["changes"][number]
 export type MoveChange = typeof Move.Type
 export type CoverChange = typeof CoverWrite.Type
 export type TagsChange = typeof TagsWrite.Type
+export type MatchChange = typeof MatchWrite.Type
 export type Plan = Pick<JournalEntry, "action" | "undoes" | "batch" | "changes">
 
 const decodeEntry = Schema.decodeUnknownEffect(Entry)
@@ -86,6 +101,25 @@ export const isMove = (change: JournalChange): change is MoveChange => "move" in
 export const isCover = (change: JournalChange): change is CoverChange => "cover" in change
 
 export const isTags = (change: JournalChange): change is TagsChange => "tags" in change
+
+export const isMatch = (change: JournalChange): change is MatchChange => "match" in change
+
+/** Where the file was that a change is about, or was moved from. */
+const pathOf = (change: JournalChange): string =>
+  isMove(change)
+    ? change.move.from
+    : isCover(change)
+      ? change.cover.path
+      : isTags(change)
+        ? change.tags.path
+        : change.match.path
+
+/** The part of a record that the user decides. */
+const decided = (record: CatalogRecord | null) =>
+  record && [record.match?.id ?? null, record.kept, record.candidates.map(({ id }) => id)]
+
+export const isSameDecision = (a: CatalogRecord | null, b: CatalogRecord | null): boolean =>
+  Bun.deepEquals(decided(a), decided(b))
 
 export const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex")
 
@@ -162,6 +196,17 @@ export const openJournal = (vault: Vault, role: Role) =>
           ).pipe(Effect.provideService(MuseFs, fs))
         : Effect.void
 
+    /** Records whose cover it is after a change, or whose it was before it. */
+    const keepOwnCover = ({ cover }: CoverChange, side: "before" | "after") =>
+      cover.own
+        ? setOwnCover(vault.settings, cover.identity, formatFromPath(cover.path), cover.own[side]).pipe(
+            Effect.provideService(MuseFs, fs),
+          )
+        : Effect.void
+
+    const keepMatch = ({ match }: MatchChange) =>
+      setBeatport(vault.settings, match.identity, match.after).pipe(Effect.provideService(MuseFs, fs))
+
     /** Makes the edits agree with whether the tags were written. An edit made since is newer, so it stays. */
     const settleEdits = Effect.fnUntraced(function* (change: TagsChange, isWritten: boolean) {
       const { edits, identity } = change.tags
@@ -195,7 +240,16 @@ export const openJournal = (vault: Vault, role: Role) =>
           if ((yield* hasArrived(entry, change)) || happened.length > 0) happened.unshift(change)
           continue
         }
-        const at = isCover(change) ? change.cover.path : change.tags.path
+        if (isMatch(change)) {
+          const now = yield* readSaid(vault.settings, change.match.identity).pipe(
+            Effect.map(({ beatport }) => beatport),
+            Effect.provideService(MuseFs, fs),
+            Effect.catch(() => Effect.succeed(change.match.before)),
+          )
+          if (isSameDecision(now, change.match.after)) happened.unshift(change)
+          continue
+        }
+        const at = pathOf(change)
         const path = fromVaultPath(vault, follow(yield* SubscriptionRef.get(entries), entry.id, at))
         const look = isCover(change) ? coverIs(path, change.cover.after) : tagsAre(path, change.tags.after)
         const found = happened.length > 0 || (yield* look)
@@ -205,6 +259,11 @@ export const openJournal = (vault: Vault, role: Role) =>
         if (isTags(change) && found !== null) {
           yield* settleEdits(change, hasHappened).pipe(
             Effect.catch((error) => Effect.logWarning(`Edits of ${change.tags.path}`, error)),
+          )
+        }
+        if (isCover(change)) {
+          yield* keepOwnCover(change, hasHappened ? "after" : "before").pipe(
+            Effect.catch((error) => Effect.logWarning(`Cover of ${change.cover.path}`, error)),
           )
         }
         // Only ever a copy: the original is known to be at one of its two places.
@@ -234,7 +293,9 @@ export const openJournal = (vault: Vault, role: Role) =>
             ? entry.action
             : happened.some(isCover)
               ? ("set cover" as const)
-              : ("edit" as const),
+              : happened.some(isTags)
+                ? ("edit" as const)
+                : entry.action,
         state: "done" as const,
         changes: [first, ...rest] as const,
       }
@@ -307,14 +368,16 @@ export const openJournal = (vault: Vault, role: Role) =>
       // track's name and Required fields came from them.
       entry.changes.filter(isMove).every(({ move }) => follow(all, entry.id, move.to) === move.to) &&
       (entry.changes.some(isMove) ||
-        entry.changes.filter(isTags).every(({ tags }) => follow(all, entry.id, tags.path) === tags.path))
+        entry.changes
+          .filter((change) => isTags(change) || isMatch(change))
+          .every((change) => follow(all, entry.id, pathOf(change)) === pathOf(change)))
 
     const toHistory = (all: readonly JournalEntry[], entry: JournalEntry): readonly HistoryEntry[] => {
       if (entry.action === "undo" || entry.state === "started") return []
       // The last move is the track's own. Any before it made way for it.
       const moves = entry.changes.filter(isMove)
       const own = moves.at(-1)?.move
-      const path = entry.changes.find(isCover)?.cover.path ?? entry.changes.find(isTags)?.tags.path ?? ""
+      const path = entry.changes.filter((change) => !isMove(change)).map(pathOf)[0] ?? ""
       return [
         {
           id: entry.id,
@@ -335,6 +398,8 @@ export const openJournal = (vault: Vault, role: Role) =>
       /** Keeps the old cover beside the entry that replaces it. */
       keepCover: (id: string, bytes: Uint8Array) => fs.writeAtomic(coverPath(id), bytes),
       keepEdits,
+      keepOwnCover,
+      keepMatch,
       keptCover: (id: string) => fs.readBytes(coverPath(id)),
 
       /** Records the plan, runs it, then records how it ended. */

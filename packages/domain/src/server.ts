@@ -1,7 +1,8 @@
-import { Effect, Exit, Layer, Scope, Semaphore, Stream, SubscriptionRef } from "effect"
+import { Effect, Exit, Layer, Redacted, Scope, Semaphore, Stream, SubscriptionRef } from "effect"
 import { hostname } from "node:os"
 import { randomUUID } from "node:crypto"
 import {
+  CatalogFailed,
   type ColdTrack,
   type HistoryEntry,
   type InboxState,
@@ -15,10 +16,13 @@ import {
 
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
+import { keptTrack } from "./catalog-record.ts"
 import { besideKeeper, openDuplicates } from "./duplicates.ts"
+import { isEnriching, openEnrichment } from "./enrichment.ts"
 import { openInbox } from "./inbox.ts"
 import { openJournal } from "./journal.ts"
-import { MachineState, RekordboxReader, Shell, VaultWatcher } from "./ports.ts"
+import { find } from "./matching.ts"
+import { Beatport, MachineState, RekordboxReader, Shell, VaultWatcher } from "./ports.ts"
 import { openProcessing } from "./processing.ts"
 import { openRekordbox, type Rekordbox } from "./rekordbox.ts"
 import type { Role } from "./role.ts"
@@ -82,6 +86,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
   Effect.gen(function* () {
     const machine = yield* MachineState
     const shell = yield* Shell
+    const beatport = yield* Beatport
     const context = yield* Effect.context<MuseFs | IdentityEngine | VaultWatcher | MachineState | RekordboxReader>()
     const appScope = yield* Effect.scope
     const state = yield* SubscriptionRef.make(NO_VAULT)
@@ -114,11 +119,30 @@ export const MuseServerLayer = MuseRpcs.toLayer(
         // First, so the Inbox never sees what an interrupted change left behind.
         const journal = yield* openJournal(vault, role)
         const tracks = yield* openTracks(vault)
-        const inbox = yield* openInbox(vault, role, tracks)
+        const enriching = Effect.map(SubscriptionRef.get(beatport.status), (status) => isEnriching(role, status))
+        const inbox = yield* openInbox(vault, role, tracks, enriching)
         const stored = yield* openStored(vault, tracks)
         const works = yield* openWorks(vault, tracks)
-        const processing = yield* openProcessing(vault, tracks, stored, inbox, works, journal, rekordbox, writer.ensure)
+        const processing = yield* openProcessing(
+          vault,
+          tracks,
+          stored,
+          inbox,
+          works,
+          journal,
+          rekordbox,
+          beatport,
+          writer.ensure,
+        )
         const duplicates = yield* openDuplicates(vault, role, tracks, stored, inbox, works, processing, rekordbox)
+        yield* openEnrichment(role, tracks, inbox, processing, beatport)
+        yield* SubscriptionRef.changes(beatport.status).pipe(
+          Stream.map((status) => isEnriching(role, status)),
+          Stream.changes,
+          Stream.drop(1),
+          Stream.runForEach(() => inbox.refresh),
+          Effect.forkIn(scope),
+        )
         return { role, scope, inbox, journal, processing, duplicates }
       }).pipe(
         Scope.provide(scope),
@@ -225,6 +249,18 @@ export const MuseServerLayer = MuseRpcs.toLayer(
         }).pipe(Effect.provideContext(context)),
       )
 
+    const findMatches = Effect.fnUntraced(function* (path: string, text: string) {
+      const processing = yield* asWriter(path)
+      yield* processing.mayMatch(path)
+      if (!text.trim()) return 0
+      const found = yield* find(beatport, text.trim()).pipe(
+        Effect.catchTag("CatalogUnreachable", () => new CatalogFailed({ reason: "unreachable" })),
+        Effect.catchTag("CatalogSignedOut", () => new CatalogFailed({ reason: "signed out" })),
+      )
+      if (found.length > 0) yield* processing.offerMatches(path, found.map(keptTrack))
+      return found.length
+    })
+
     const takeOver = Effect.gen(function* () {
       if (!open) return yield* noVault("")
       yield* open.writer.takeOver
@@ -250,6 +286,14 @@ export const MuseServerLayer = MuseRpcs.toLayer(
       Approve: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.approve(path)),
       ApproveAll: ({ paths }) => Effect.flatMap(asWriter(""), (open) => open.approveAll(paths)),
       EditTags: ({ path, edits }) => Effect.flatMap(asWriter(path), (open) => open.editTags(path, edits)),
+      UseValue: ({ path, field, origin }) =>
+        Effect.flatMap(asWriter(path), (open) => open.useValue(path, field, origin)),
+      ResolveMatch: ({ path, id }) => Effect.flatMap(asWriter(path), (open) => open.resolveMatch(path, id)),
+      FindMatches: ({ path, text }) => findMatches(path, text),
+      WatchBeatport: () =>
+        SubscriptionRef.changes(beatport.status).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
+      SignIn: ({ username, password }) => beatport.signIn(username.trim(), Redacted.make(password)),
+      SignOut: () => beatport.signOut,
       ResolveCard: ({ path, choice, keeper }) =>
         Effect.flatMap(asWriter(path), (open) => open.resolveCard(path, choice, keeper)),
       WatchRekordboxMacs: () => SubscriptionRef.changes(macs).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),

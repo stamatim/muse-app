@@ -17,15 +17,16 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { Context, Effect, Exit, Layer, Queue, Scope, Stream } from "effect"
+import { Context, Effect, Exit, Layer, Queue, Redacted, Scope, Stream, SubscriptionRef } from "effect"
 import { RpcTest } from "effect/rpc"
 import { TestClock } from "effect/testing"
-import { type InboxState, MuseRpcs } from "@muse/contract"
+import { type BeatportStatus, type InboxState, MuseRpcs, SignInFailed } from "@muse/contract"
 
 import { MuseServerLayer, machineStateLayer } from "../server.ts"
 import {
-  Catalog,
-  type CatalogCandidate,
+  Beatport,
+  CatalogSignedOut,
+  type CatalogTrack,
   CatalogUnreachable,
   RekordboxReader,
   type RekordboxReading,
@@ -59,7 +60,27 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
   let chosenFolder: string | null = vault
   let watchers = 0
   const events = new Set<Queue.Queue<string, WatchFailed>>()
-  let candidates: readonly CatalogCandidate[] | "unreachable" = []
+  let catalog: readonly CatalogTrack[] = []
+  let searchResults: readonly CatalogTrack[] | null = null
+  let isBeatportDown = false
+  const asked: string[] = []
+  const covers = new Map<string, Uint8Array>()
+  const beatportStatus = yield* SubscriptionRef.make<BeatportStatus>({
+    state: "signed out",
+    username: null,
+    unreachable: false,
+  })
+  const setBeatport = (change: Partial<BeatportStatus>) =>
+    SubscriptionRef.update(beatportStatus, (now) => ({ ...now, ...change }))
+  let onAsk: Effect.Effect<void> = Effect.void
+  const ask = <A>(question: string, answer: () => A) =>
+    Effect.gen(function* () {
+      if ((yield* SubscriptionRef.get(beatportStatus)).state !== "signed in") return yield* new CatalogSignedOut()
+      asked.push(question)
+      yield* onAsk
+      if (isBeatportDown) return yield* new CatalogUnreachable({ cause: "test" })
+      return answer()
+    })
   let rekordbox: readonly string[] | "absent" | "unreadable" | "stuck" = "absent"
 
   const fakes = Layer.mergeAll(
@@ -76,13 +97,23 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
           (queue) => Effect.sync(() => void events.delete(queue)),
         ).pipe(Effect.map(Stream.fromQueue)),
     }),
-    Layer.succeed(Catalog, {
-      lookup: () =>
-        Effect.suspend(() =>
-          candidates === "unreachable"
-            ? Effect.fail(new CatalogUnreachable({ catalog: "Beatport" }))
-            : Effect.succeed(candidates),
-        ),
+    Layer.succeed(Beatport, {
+      status: beatportStatus,
+      signIn: (username, password) =>
+        Redacted.value(password) === "right"
+          ? setBeatport({ state: "signed in", username })
+          : new SignInFailed({ reason: "wrong login" }),
+      signOut: setBeatport({ state: "signed out", username: null }),
+      track: (id) => ask(`id ${id}`, () => catalog.find((track) => track.id === id) ?? null),
+      byIsrc: (isrc) => ask(`isrc ${isrc}`, () => catalog.filter(({ tags }) => tags.isrc === isrc)),
+      search: (text) => ask(`search ${text}`, () => searchResults ?? catalog),
+      cover: (url) =>
+        Effect.suspend(() => {
+          asked.push(`cover ${url}`)
+          return isBeatportDown
+            ? Effect.fail(new CatalogUnreachable({ cause: "test" }))
+            : Effect.succeed(covers.get(url) ?? null)
+        }),
     }),
     Layer.succeed(RekordboxReader, {
       read: (since) =>
@@ -268,8 +299,25 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
     chooseNext: (path: string | null) => {
       chosenFolder = path
     },
-    setCatalog: (next: typeof candidates) => {
-      candidates = next
+    /** Beatport's answers. */
+    beatport: {
+      /** The password is "right". */
+      signIn: Effect.suspend(() => client.SignIn({ username: "noor", password: "right" })),
+      set: setBeatport,
+      /** What it has, and what a search finds if that isn't all of it. */
+      has: (tracks: readonly CatalogTrack[], found: readonly CatalogTrack[] | null = null) => {
+        catalog = tracks
+        searchResults = found
+      },
+      cover: (url: string, bytes: Uint8Array) => void covers.set(url, bytes),
+      goDown: (isDown: boolean) => {
+        isBeatportDown = isDown
+      },
+      /** Runs before each answer. */
+      onAsk: (hook: Effect.Effect<void>) => {
+        onAsk = hook
+      },
+      asked,
     },
     /** Vault paths, or whole ones, that rekordbox on this Mac has. */
     setRekordbox: (next: typeof rekordbox) => {
