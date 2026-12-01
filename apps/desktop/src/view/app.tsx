@@ -112,10 +112,14 @@ const Rooms = ({
   if (source !== undefined && source !== lastSource) setLastSource(source)
   const triage = useTriage({ source: source ?? lastSource, all: tracks, libraryLeft, undo })
 
+  const leaveTo = (then: () => void) => {
+    void triage.leave().then((hasLeft) => {
+      if (hasLeft) then()
+    })
+  }
   const go = (next: Place) => {
-    triage.leave()
     setAskingMac(null)
-    setPlace(next)
+    leaveTo(() => setPlace(next))
   }
 
   const { choose } = useVaultActions()
@@ -132,7 +136,7 @@ const Rooms = ({
       setAskingMac(id)
     },
     takeOver,
-    chooseVault: choose,
+    chooseVault: () => leaveTo(choose),
   })
 
   const onUndoKey = useEffectEvent(() => {
@@ -164,7 +168,14 @@ const Rooms = ({
   return (
     <>
       <div className="flex h-full">
-        <Sidebar vault={vault} tracks={tracks} place={place} onPlace={go} onPalette={() => setPaletteOpen(true)} />
+        <Sidebar
+          vault={vault}
+          tracks={tracks}
+          place={place}
+          onPlace={go}
+          onPalette={() => setPaletteOpen(true)}
+          onLeave={leaveTo}
+        />
         <div className="flex min-w-0 flex-1 flex-col">
           <ReadOnlyBanner />
           <div className="flex min-h-0 flex-1">
@@ -204,12 +215,15 @@ const Sidebar = ({
   place,
   onPlace,
   onPalette,
+  onLeave,
 }: {
   vault: VaultInfo
   tracks: readonly InboxTrack[]
   place: Place
   onPlace: (place: Place) => void
   onPalette: () => void
+  /** Saves what is unsaved, then does this. */
+  onLeave: (then: () => void) => void
 }) => {
   const { choose, busy, problem } = useVaultActions()
   const cold = useAtomValue(coldStorageAtom)
@@ -260,7 +274,7 @@ const Sidebar = ({
           <span title={vault.path} className="truncate text-caption text-fg-secondary">
             {vault.name}
           </span>
-          <Button variant="ghost" size="sm" disabled={busy} onClick={choose}>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => onLeave(choose)}>
             Change vault
           </Button>
         </div>

@@ -1,5 +1,6 @@
 import {
   EditRejected,
+  MAX_TAG_LENGTH,
   type Origin,
   ORIGINS,
   TAG_FIELDS,
@@ -44,9 +45,6 @@ export const changesTo = (tags: TagEdits, wanted: TagEdits): TagEdits =>
 export const hasTags = (tags: TagEdits, wanted: TagEdits): boolean =>
   fieldsOf(wanted).every((field) => (tags[field] ?? null) === wanted[field])
 
-/** Longer than any real tag. */
-const MAX_LENGTH = 500
-
 /** A date an ID3 tag can hold. Any other makes the whole tag unreadable. */
 const isDate = (text: string): boolean => {
   if (!/^\d{4}(-\d\d(-\d\d)?)?$/.test(text)) return false
@@ -62,7 +60,7 @@ export const cleanEdits = (path: string, edits: TagEdits): Effect.Effect<TagEdit
     const clean: Partial<Record<TagField, string | null>> = {}
     for (const field of fieldsOf(edits)) {
       const value = edits[field]?.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim() || null
-      if (value && value.length > MAX_LENGTH) return yield* new EditRejected({ path, field, reason: "too long" })
+      if (value && value.length > MAX_TAG_LENGTH) return yield* new EditRejected({ path, field, reason: "too long" })
       if (value && field === "date" && !isDate(value)) {
         return yield* new EditRejected({ path, field, reason: "not a date" })
       }

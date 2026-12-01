@@ -84,7 +84,8 @@ pub fn read_tags(path: &str) -> Result<AudioTags, IdentityError> {
 }
 
 /// Writes the whole ADR-0008 set: an absent field is removed from the file, and one that already reads
-/// as it should is not touched. The cover and anything outside the set are left alone.
+/// as it should is not touched. The cover and anything outside the set are left alone, except that
+/// several values become one (`join_values`).
 pub fn write_tags(path: &str, tags: &AudioTags) -> Result<(), IdentityError> {
     let mut tagged = Probe::open(path)
         .map_err(|err| IdentityError::Tags(err.to_string()))?

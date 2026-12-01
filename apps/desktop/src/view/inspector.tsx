@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useEffect, useRef } from "react"
-import type { InboxTrack, Origin, TagField } from "@muse/contract"
+import { type InboxTrack, MAX_TAG_LENGTH, type Origin, type TagField } from "@muse/contract"
 
 import { Cover } from "./cover.tsx"
 import { Button, Kbd } from "./ui.tsx"
@@ -165,7 +165,6 @@ const TagForm = ({
   typed: Partial<Record<TagField, string>>
   triage: TriageState
 }) => {
-  const form = useRef<HTMLFormElement>(null)
   const [firstLabel] = FIELDS.find(([label]) => isNeeded(track, label)) ?? FIELDS[0]!
   const first = useRef<HTMLInputElement>(null)
 
@@ -183,7 +182,6 @@ const TagForm = ({
 
   return (
     <form
-      ref={form}
       aria-label={`Tags of ${trackName(track)}`}
       onKeyDown={onKeyDown}
       onSubmit={(event) => {
@@ -201,7 +199,7 @@ const TagForm = ({
               value={typed[field] ?? track.tags[field] ?? ""}
               onChange={(event) => triage.type(field, event.target.value)}
               placeholder={field === "date" ? "YYYY-MM-DD" : undefined}
-              maxLength={500}
+              maxLength={MAX_TAG_LENGTH}
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="off"

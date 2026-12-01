@@ -361,7 +361,7 @@ describe("undoing an edit", () => {
     ),
   )
 
-  it.effect("works after the track was approved", () =>
+  it.effect("of an approved track waits for the approval to be undone", () =>
     withHarness(
       (muse) =>
         Effect.gen(function* () {
@@ -369,8 +369,15 @@ describe("undoing an edit", () => {
           yield* arrive(muse)
           const { entry } = (yield* edit(muse, { album: "Mine" }))!
           const { path } = yield* muse.client.Approve({ path: PATH })
-          yield* muse.client.Undo({ entry })
-          expect((yield* inFile(muse, path)).album).toBe("Demos")
+          expect((yield* muse.history).map(({ action, undoable }) => [action, undoable])).toEqual([
+            ["approve", true],
+            ["edit", false],
+          ])
+          expect((yield* Effect.flip(muse.client.Undo({ entry })))._tag).toBe("NotReady")
+          expect((yield* inFile(muse, path)).album).toBe("Mine")
+          yield* undoLast(muse)
+          yield* undoLast(muse)
+          expect((yield* inFile(muse)).album).toBe("Demos")
         }),
       native,
     ),
@@ -424,6 +431,73 @@ describe("an edit the app crashes in", () => {
           if (count > 0) expect(last!.state).toBe(isDone ? "done" : "failed")
           if (isDone) yield* undoLast(muse)
           expect((yield* trackWhen(muse, PATH, (t) => t.state === "read")).tags.title).toBe("Oxbow")
+        }),
+      native,
+    ),
+  )
+})
+
+describe("an edit whose Journal entry was never finished", () => {
+  /** As if the app had died, or the disk refused, before the entry's last write. */
+  const unfinish = (muse: Harness, entry: string) => {
+    const file = muse.abs(`.muse/journal/${entry}.yaml`)
+    writeFileSync(file, readFileSync(file, "utf8").replace("state: done", "state: started"))
+  }
+
+  it.effect("doesn’t take a later edit with it", () =>
+    withHarness(
+      (muse) =>
+        Effect.gen(function* () {
+          yield* muse.open
+          yield* arrive(muse)
+          const { entry } = (yield* edit(muse, { title: "One" }))!
+          yield* edit(muse, { title: "Two" })
+          unfinish(muse, entry)
+          yield* muse.restart
+          const track = yield* trackWhen(muse, PATH, (t) => t.state === "read")
+          expect(track).toMatchObject({ tags: { title: "Two" }, origins: { title: "You" } })
+        }),
+      native,
+    ),
+  )
+
+  it.effect.each(["approved", "gone"])("is kept when the file is %s", (what) =>
+    withHarness(
+      (muse) =>
+        Effect.gen(function* () {
+          yield* muse.open
+          yield* arrive(muse)
+          const { entry } = (yield* edit(muse, { title: "One" }))!
+          if (what === "approved") yield* muse.client.Approve({ path: PATH })
+          else rmSync(muse.abs(PATH))
+          unfinish(muse, entry)
+          yield* muse.restart
+          yield* muse.pass(1_000)
+          expect(muse.works().join()).toContain("title: One")
+          if (what === "approved") expect((yield* muse.history).at(-1)).toMatchObject({ action: "edit", state: "done" })
+        }),
+      native,
+    ),
+  )
+})
+
+describe("the Work’s file", () => {
+  it.effect.each([
+    ["can’t be read", "edits: [", "ChangeFailed"],
+    ["was changed by hand", "edits:\n  title: By hand\n", "NotReady"],
+  ] as const)("that %s since the track was shown stops an approval", ([, text, tag]) =>
+    withHarness(
+      (muse) =>
+        Effect.gen(function* () {
+          yield* muse.open
+          yield* arrive(muse)
+          yield* edit(muse, { title: "Night Ferry" })
+          yield* setTags(muse, PATH, { title: "Wrong", label: "Undertow" })
+          yield* trackWhen(muse, PATH, (t) => t.tags.label === "Undertow")
+          writeFileSync(muse.abs(`.muse/works/${readdirSync(muse.abs(".muse/works"))[0]!}`), text)
+          expect((yield* Effect.flip(muse.client.Approve({ path: PATH })))._tag).toBe(tag)
+          expect(muse.exists(PATH)).toBe(true)
+          if (tag === "NotReady") yield* trackWhen(muse, PATH, (t) => t.tags.title === "By hand")
         }),
       native,
     ),

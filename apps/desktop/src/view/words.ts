@@ -4,6 +4,7 @@ import {
   type HistoryEntry,
   type InboxKeeper,
   type InboxTrack,
+  MAX_TAG_LENGTH,
   type MissingField,
   type RekordboxMac,
   type RekordboxUse,
@@ -49,7 +50,7 @@ const COVER_REJECTED = {
 
 const EDIT_REJECTED = {
   "not a date": "Write the date as 2026, 2026-11 or 2026-11-30.",
-  "too long": "That’s over 500 characters. Use fewer.",
+  "too long": `That’s over ${MAX_TAG_LENGTH} characters. Use fewer.`,
 }
 
 /** What to tell the user about an error from the domain. */

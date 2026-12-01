@@ -29,7 +29,7 @@ const FILTERS: readonly (readonly [Filter, string])[] = [
 ]
 
 const HINTS = [
-  [["J", "K"], "move"],
+  [["J", "K", "↑", "↓"], "move"],
   [["↵"], "approve"],
   [["⇧↵"], "approve all Ready"],
   [["E"], "edit tags"],

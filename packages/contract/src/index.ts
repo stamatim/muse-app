@@ -33,6 +33,9 @@ export const TAG_FIELDS = Struct.keys(TrackTags.fields)
 export const TagField = Schema.Literals(TAG_FIELDS)
 export type TagField = typeof TagField.Type
 
+/** Longer than any real tag. */
+export const MAX_TAG_LENGTH = 500
+
 /** Where a tag's current value came from. The first of these that has one wins. */
 export const ORIGINS = ["You", "Beatport", "Spotify", "File"] as const
 export const Origin = Schema.Literals(ORIGINS)

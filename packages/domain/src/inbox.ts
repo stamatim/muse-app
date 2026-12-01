@@ -210,7 +210,7 @@ export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
     })
 
     /** Shows the Work's other files with its edits as they are now. */
-    const refreshTwins = Effect.fnUntraced(function* (mine: CachedRead) {
+    const refreshWork = Effect.fnUntraced(function* (mine: CachedRead) {
       const shown = yield* SubscriptionRef.get(tracks)
       for (const { path, identity } of reads.values()) {
         if (path !== mine.path && identity === mine.identity && shown.has(path)) {
@@ -235,7 +235,7 @@ export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
       ),
       look: (path: string) => look(fromVaultPath(vault, path)),
       accept,
-      refreshTwins,
+      refreshWork,
       /** Muse moved a file. Into the Inbox it appears at once; out of it, it is gone. */
       moved: (from: string, read: CachedRead) =>
         Effect.gen(function* () {

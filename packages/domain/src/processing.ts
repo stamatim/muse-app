@@ -37,7 +37,7 @@ import {
   type TagsChange,
 } from "./journal.ts"
 import { readEdits, readLeaveAlone, readSources, setLeaveAlone } from "./muse-system.ts"
-import { changesTo, cleanEdits, fieldsOf, hasTags, pickTags } from "./origins.ts"
+import { changesTo, cleanEdits, fieldsOf, hasTags, mergeTags, pickTags } from "./origins.ts"
 import type { Rekordbox } from "./rekordbox.ts"
 import type { Stored } from "./stored.ts"
 import type { CachedRead } from "./track-cache.ts"
@@ -108,8 +108,17 @@ export const openProcessing = (
         yield* inbox.look(path)
         return yield* new NotReady({ path, reason: "The file just changed. Muse is reading it again." })
       }
+      // The user's edits may have been changed by hand, or be unreadable, since the track was shown.
+      const { tags } = mergeTags({ You: found.read.identity ? yield* editsOf(found.read) : {}, File: found.read.tags })
+      if (!hasTags(found.track.tags, tags)) {
+        yield* inbox.look(path)
+        return yield* new NotReady({ path, reason: "Its tags just changed. Look at them again." })
+      }
       return found
     })
+
+    const editsOf = (read: CachedRead) =>
+      readEdits(vault.settings, read.identity).pipe(Effect.provideService(MuseFs, fs), failed(read.path))
 
     /**
      * Writes a cover, tags or both into a copy, checks the copy still holds the same audio, then swaps it in.
@@ -545,10 +554,7 @@ export const openProcessing = (
         }),
       )
 
-    const editsOf = (read: CachedRead) =>
-      readEdits(vault.settings, read.identity).pipe(Effect.provideService(MuseFs, fs), failed(read.path))
-
-    const showEdited = (read: CachedRead) => Effect.andThen(inbox.accept(read), inbox.refreshTwins(read))
+    const showEdited = (read: CachedRead) => Effect.andThen(inbox.accept(read), inbox.refreshWork(read))
 
     /** The file an action left at `path`, if it is still there and still the same audio. */
     const left = Effect.fnUntraced(function* (path: string, identity: string | undefined) {

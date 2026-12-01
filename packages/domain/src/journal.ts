@@ -7,8 +7,8 @@ import { parse, stringify } from "yaml"
 import { FileIoFailed } from "./errors.ts"
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
-import { setEdits } from "./muse-system.ts"
-import { fieldsOf, hasTags } from "./origins.ts"
+import { readEdits, setEdits } from "./muse-system.ts"
+import { fieldsOf, hasTags, pickTags } from "./origins.ts"
 import type { Role } from "./role.ts"
 import { trackTags } from "./tracks.ts"
 import { fromVaultPath, type Vault, withoutRoot } from "./vault.ts"
@@ -128,16 +128,27 @@ export const openJournal = (vault: Vault, role: Role) =>
       return `${new Date(lastTime).toISOString().replaceAll(":", "-")}-${randomUUID().slice(0, 8)}`
     })
 
+    const done = (all: readonly JournalEntry[]) => all.filter((entry) => entry.state === "done")
+
+    /** Where Muse has since put the file that was at `path` after the entry `id`. */
+    const follow = (all: readonly JournalEntry[], id: string, path: string) =>
+      done(all)
+        .filter((entry) => entry.id > id)
+        .flatMap(({ changes }) => changes.filter(isMove))
+        .reduce((at, { move }) => (move.from === at ? move.to : at), path)
+
     const coverIs = (path: string, after: string | null) =>
       identity.readCover(path).pipe(
         Effect.map((cover) => (cover ? sha256(cover.bytes) : null) === after),
         Effect.catch(() => Effect.succeed(false)),
       )
 
+    /** Null when the file can't be read. */
     const tagsAre = (path: string, after: TagEdits) =>
-      identity.readTags(path).pipe(
-        Effect.map((tags) => hasTags(trackTags(tags), after)),
-        Effect.catch(() => Effect.succeed(false)),
+      fs.exists(path).pipe(
+        Effect.flatMap((isThere) => (isThere ? identity.readTags(path) : Effect.succeed(null))),
+        Effect.map((tags) => tags && hasTags(trackTags(tags), after)),
+        Effect.catch(() => Effect.succeed(null)),
       )
 
     /** Records the user's edits as they are after a change, or as they were before it. */
@@ -150,6 +161,16 @@ export const openJournal = (vault: Vault, role: Role) =>
             tags.edits[side],
           ).pipe(Effect.provideService(MuseFs, fs))
         : Effect.void
+
+    /** Makes the edits agree with whether the tags were written. An edit made since is newer, so it stays. */
+    const settleEdits = Effect.fnUntraced(function* (change: TagsChange, isWritten: boolean) {
+      const { edits, identity } = change.tags
+      if (!edits) return
+      const fields = { ...edits.before, ...edits.after }
+      const now = pickTags(yield* readEdits(vault.settings, identity).pipe(Effect.provideService(MuseFs, fs)), fields)
+      const stale = pickTags(isWritten ? edits.before : edits.after, fields)
+      if (Bun.deepEquals(now, stale)) yield* keepEdits(change, isWritten ? "after" : "before")
+    })
 
     /** Whether one move of an action has been made. Finishes one that was cut off halfway. */
     const hasArrived = Effect.fnUntraced(function* (entry: JournalEntry, { move }: MoveChange) {
@@ -174,18 +195,21 @@ export const openJournal = (vault: Vault, role: Role) =>
           if ((yield* hasArrived(entry, change)) || happened.length > 0) happened.unshift(change)
           continue
         }
-        const path = fromVaultPath(vault, isCover(change) ? change.cover.path : change.tags.path)
-        const isDone = isCover(change) ? coverIs(path, change.cover.after) : tagsAre(path, change.tags.after)
-        const isKept = happened.length > 0 || (yield* isDone)
-        if (isKept) happened.unshift(change)
-        if (isTags(change)) {
-          yield* keepEdits(change, isKept ? "after" : "before").pipe(
+        const at = isCover(change) ? change.cover.path : change.tags.path
+        const path = fromVaultPath(vault, follow(yield* SubscriptionRef.get(entries), entry.id, at))
+        const look = isCover(change) ? coverIs(path, change.cover.after) : tagsAre(path, change.tags.after)
+        const found = happened.length > 0 || (yield* look)
+        const hasHappened = found === true
+        if (hasHappened) happened.unshift(change)
+        // Without the file there is no telling, and an edit is not lost over that.
+        if (isTags(change) && found !== null) {
+          yield* settleEdits(change, hasHappened).pipe(
             Effect.catch((error) => Effect.logWarning(`Edits of ${change.tags.path}`, error)),
           )
         }
         // Only ever a copy: the original is known to be at one of its two places.
         if (happened.length > 0 || (yield* fs.exists(path))) {
-          yield* Effect.ignore(fs.remove(partialCopy(entry.id, path)))
+          yield* Effect.ignore(fs.remove(partialCopy(entry.id, fromVaultPath(vault, at))))
         }
       }
       const finished = happened.length === entry.changes.length
@@ -272,24 +296,18 @@ export const openJournal = (vault: Vault, role: Role) =>
       )
     }
 
-    const done = (all: readonly JournalEntry[]) => all.filter((entry) => entry.state === "done")
-
     const isUndone = (all: readonly JournalEntry[], id: string) =>
       all.some((entry) => entry.state === "done" && entry.undoes === id)
-
-    /** Where Muse has since put the file that was at `path` after the entry `id`. */
-    const follow = (all: readonly JournalEntry[], id: string, path: string) =>
-      done(all)
-        .filter((entry) => entry.id > id)
-        .flatMap(({ changes }) => changes.filter(isMove))
-        .reduce((at, { move }) => (move.from === at ? move.to : at), path)
 
     const isUndoable = (all: readonly JournalEntry[], entry: JournalEntry) =>
       entry.state === "done" &&
       entry.action !== "undo" &&
       !isUndone(all, entry.id) &&
-      // A file that has moved on is put back by undoing that move first.
-      entry.changes.filter(isMove).every(({ move }) => follow(all, entry.id, move.to) === move.to)
+      // A file that has moved on is put back by undoing that move first. Tags count too: a Processed
+      // track's name and Required fields came from them.
+      entry.changes.filter(isMove).every(({ move }) => follow(all, entry.id, move.to) === move.to) &&
+      (entry.changes.some(isMove) ||
+        entry.changes.filter(isTags).every(({ tags }) => follow(all, entry.id, tags.path) === tags.path))
 
     const toHistory = (all: readonly JournalEntry[], entry: JournalEntry): readonly HistoryEntry[] => {
       if (entry.action === "undo" || entry.state === "started") return []

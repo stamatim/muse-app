@@ -1,7 +1,7 @@
 import { Toast } from "@base-ui/react/toast"
 import { useAtomSet } from "@effect/atom-react"
 import { Cause, Exit } from "effect"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
 import {
   type InboxTrack,
   MAX_COVER_BYTES,
@@ -24,7 +24,7 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
   const editTags = useAtomSet(editTagsAtom, { mode: "promiseExit" })
   const resolveCard = useAtomSet(resolveCardAtom, { mode: "promiseExit" })
   const setCover = useAtomSet(setCoverAtom, { mode: "promiseExit" })
-  const [busy, setBusy] = useState(false)
+  const [running, setRunning] = useState(0)
 
   const say = (description: string) => toasts.add({ description, priority: "high" })
   const complain = (cause: Cause.Cause<unknown>) => say(errorText(Cause.squash(cause)))
@@ -44,50 +44,46 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
       },
     })
 
-  /** One change at a time. Null when it failed, which has been said. */
-  const run = async <A, E>(change: () => Promise<Exit.Exit<A, E>>): Promise<A | null> => {
-    setBusy(true)
-    const exit = await change()
-    setBusy(false)
-    if (Exit.isSuccess(exit)) return exit.value
-    complain(exit.cause)
-    return null
+  /** Says so when it fails. */
+  const run = async <A, E>(change: Promise<Exit.Exit<A, E>>): Promise<Exit.Exit<A, E>> => {
+    setRunning((n) => n + 1)
+    const exit = await change
+    setRunning((n) => n - 1)
+    if (Exit.isFailure(exit)) complain(exit.cause)
+    return exit
   }
 
   return {
-    busy,
+    busy: running > 0,
     say,
     approve: async (track: InboxTrack): Promise<boolean> => {
-      const moved = await run(() => approve({ payload: { path: track.path } }))
-      if (!moved) return false
+      const exit = await run(approve({ payload: { path: track.path } }))
+      if (Exit.isFailure(exit)) return false
       offerUndo(
-        moved.entry,
-        `${fileName(moved.path)} moved to the Library${track.keeper ? ", the old Keeper to Cold storage" : ""}`,
+        exit.value.entry,
+        `${fileName(exit.value.path)} moved to the Library${track.keeper ? ", the old Keeper to Cold storage" : ""}`,
       )
       return true
     },
     approveAll: async (tracks: readonly InboxTrack[]) => {
-      const result = await run(() => approveAll({ payload: { paths: tracks.map(({ path }) => path) } }))
-      if (!result) return
-      if (result.approved.length > 0) offerUndo(result.batch, approvedAllText(result.approved))
-      if (result.refused.length > 0) say(refusedText(result.refused))
+      const exit = await run(approveAll({ payload: { paths: tracks.map(({ path }) => path) } }))
+      if (Exit.isFailure(exit)) return
+      const { batch, approved, refused } = exit.value
+      if (approved.length > 0) offerUndo(batch, approvedAllText(approved))
+      if (refused.length > 0) say(refusedText(refused))
     },
     /** Whether the edits are kept. */
-    edit: async (path: string, edits: TagEdits): Promise<boolean> => {
-      setBusy(true)
-      const exit = await editTags({ payload: { path, edits } })
-      setBusy(false)
-      if (Exit.isFailure(exit)) complain(exit.cause)
-      return Exit.isSuccess(exit)
-    },
+    edit: async (path: string, edits: TagEdits): Promise<boolean> =>
+      Exit.isSuccess(await run(editTags({ payload: { path, edits } }))),
     resolve: async (track: InboxTrack, choice: SwapChoice) => {
       const { keeper, path } = track
       if (!keeper) return
-      const moved = await run(() => resolveCard({ payload: { path, choice, keeper } }))
-      if (!moved) return
+      const exit = await run(resolveCard({ payload: { path, choice, keeper } }))
+      if (Exit.isFailure(exit)) return
+      const { entry, path: to } = exit.value
       // Relinking is still to be done, so that one stays longer.
-      if (choice === "swap") offerUndo(moved.entry, swappedText(track, moved.path), 30_000)
-      else offerUndo(moved.entry, `${fileName(path)} moved to Cold storage`)
+      if (choice === "swap") offerUndo(entry, swappedText(track, to), 30_000)
+      else offerUndo(entry, `${fileName(path)} moved to Cold storage`)
     },
     setCover: async (path: string, file: File) => {
       // Checked here as well, so a huge file is never sent.
@@ -102,6 +98,9 @@ export type Filter = "all" | "ready" | "attention"
 
 /** What has been typed so far for one track, and not saved yet. */
 type Draft = { readonly path: string; readonly tags: Partial<Record<TagField, string>> }
+
+const isRow = (element: Element | null, path: string): boolean =>
+  element instanceof HTMLElement && element.role === "option" && element.dataset.track === path
 
 /** The Inbox's lanes, selection and unsaved edits. Kept while another room is open. */
 export const useTriage = ({
@@ -123,6 +122,8 @@ export const useTriage = ({
   const [picked, setPicked] = useState<string | null>(null)
   const [place, setPlace] = useState(0)
   const [draft, setDraft] = useState<Draft | null>(null)
+  /** The save under way. A click can ask for the same one twice. */
+  const saving = useRef<Promise<boolean> | null>(null)
 
   const tracks = source ? all.filter((track) => track.source === source) : all
   const needsYou = tracks.filter((track) => track.lane === "attention")
@@ -141,15 +142,18 @@ export const useTriage = ({
   const selected = order[index >= 0 ? index : Math.min(place, order.length - 1)] ?? null
   const isEditing = draft !== null && draft.path === selected?.path
 
+  const focusSelected = () => {
+    const path = list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.dataset.track
+    if (path !== undefined) focusRow(path)
+  }
+
   const focusRow = (path: string) => {
     const row = list.current?.querySelector<HTMLElement>(`[data-track="${CSS.escape(path)}"]`)
     row?.focus({ preventScroll: true })
     row?.scrollIntoView({ block: "nearest" })
   }
 
-  /** Whether there is nothing left unsaved. */
-  const save = async (): Promise<boolean> => {
-    if (!draft) return true
+  const saveDraft = async (draft: Draft): Promise<boolean> => {
     const track = all.find(({ path }) => path === draft.path)
     const edits = Object.fromEntries(
       TAG_FIELDS.flatMap((field) => {
@@ -158,9 +162,19 @@ export const useTriage = ({
       }),
     )
     const hasEdits = track !== undefined && Object.keys(edits).length > 0
-    if (hasEdits && (actions.busy || !(await actions.edit(draft.path, edits)))) return false
+    if (hasEdits && !(await actions.edit(draft.path, edits))) return false
+    // Whatever was typed while that was being saved is still to be saved.
     setDraft((now) => (now === draft ? null : now))
     return true
+  }
+
+  /** Whether there is nothing left unsaved. */
+  const save = (): Promise<boolean> => {
+    if (!draft) return Promise.resolve(true)
+    saving.current ??= saveDraft(draft).finally(() => {
+      saving.current = null
+    })
+    return saving.current
   }
 
   /** Leaving a track saves what was typed for it. One that won't save is gone back to. */
@@ -194,8 +208,15 @@ export const useTriage = ({
 
   const approve = async () => {
     if (!can.approve || !selected) return
+    const { path } = selected
     const next = order[order.indexOf(selected) + 1] ?? order[order.indexOf(selected) - 1]
-    if ((await actions.approve(selected)) && next) select(next.path)
+    setPicked(path)
+    if (!(await actions.approve(selected)) || !next) return
+    // Unless the user has moved on by then.
+    setPicked((now) => (now === path ? next.path : now))
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body || isRow(document.activeElement, path)) focusSelected()
+    })
   }
 
   const approveAll = async () => {
@@ -204,25 +225,40 @@ export const useTriage = ({
 
   const startEditing = () => {
     if (!can.edit || !selected) return
-    setPicked(selected.path)
-    if (!draft) setDraft({ path: selected.path, tags: {} })
+    const { path } = selected
+    void save().then((isSaved) => {
+      // Something else was typed, and can't be kept as it is.
+      if (!isSaved && draft) setFilter("all")
+      setPicked(isSaved || !draft ? path : draft.path)
+      if (isSaved) setDraft({ path, tags: {} })
+    })
   }
 
   const stopEditing = (path: string) => {
     setPicked(path)
-    requestAnimationFrame(() => focusRow(path))
+    requestAnimationFrame(focusSelected)
   }
 
   // A track that has left the Inbox takes its unsaved edits with it.
   const isOrphan = draft !== null && !all.some(({ path }) => path === draft.path)
+  const dropOrphan = useEffectEvent(() => {
+    if (!draft) return
+    if (Object.keys(draft.tags).length > 0 && !saving.current) {
+      actions.say(`${fileName(draft.path)} left the Inbox, so what you typed wasn’t saved.`)
+    }
+    setDraft(null)
+  })
   useEffect(() => {
-    if (isOrphan) setDraft(null)
+    if (isOrphan) dropOrphan()
   }, [isOrphan])
 
   return {
     source,
     filter,
-    setFilter,
+    setFilter: (next: Filter) =>
+      void save().then((isSaved) => {
+        if (isSaved) setFilter(next)
+      }),
     counts: { all: tracks.length, needsYou: needsYou.length, ready: ready.length, reading: reading.length },
     shown,
     isEmpty: order.length === 0,
@@ -251,10 +287,10 @@ export const useTriage = ({
     save: async () => {
       if (draft && (await save())) stopEditing(draft.path)
     },
-    /** Saves whatever is unsaved before going elsewhere. */
-    leave: () => void save(),
+    /** Saves whatever is unsaved. False when that failed, and going elsewhere would hide it. */
+    leave: save,
     cancel: () => {
-      if (!draft) return
+      if (!draft || saving.current) return
       setDraft(null)
       stopEditing(draft.path)
     },
