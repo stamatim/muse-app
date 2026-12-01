@@ -168,7 +168,7 @@ export const rekordboxText = ({ state, machines }: RekordboxUse): string =>
 /** When a Mac last said what its rekordbox has. */
 export const macText = ({ thisMac, isReadable, lastCheckIn }: RekordboxMac, now: number): string => {
   const when = thisMac ? "This Mac" : lastCheckIn ? `Last checked in ${ago(lastCheckIn, now)}` : "Never checked in"
-  return isReadable ? when : `${when}. Its database can’t be read`
+  return isReadable ? when : `${when}. Its rekordbox status can’t be read`
 }
 
 /** What can't be told, when a Mac's rekordbox can't be read. */
