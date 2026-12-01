@@ -12,6 +12,9 @@ export const REKORDBOX_MILLIS = 30_000
 
 const STATUS_FILE = /^(?!.*\.sync-conflict-)[^.].*\.yaml$/
 
+/** What follows the machine's name. */
+const NAME_END = /(-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})?\.yaml$/
+
 const Status = Schema.Struct({
   machine: Schema.String,
   /** `paths` is what was last known when the database couldn't be read. */
@@ -22,6 +25,9 @@ const Status = Schema.Struct({
 type Status = typeof Status.Type
 
 const decodeStatus = Schema.decodeUnknownEffect(Status)
+
+/** A folder, and where in the vault it is. */
+type Root = { readonly at: string; readonly prefix: string }
 
 /** What one Mac said, with its paths ready to look up. */
 type Machine = Pick<Status, "machine" | "state"> & { readonly keys: ReadonlySet<string> }
@@ -74,7 +80,7 @@ export const openRekordbox = (vault: Vault) =>
     let own: Status | null = null
     /** Null when the file doesn't hold `own` yet. */
     let written: Status | null = null
-    const others = new Map<string, { readonly info: FileInfo; readonly machine: Machine }>()
+    const others = new Map<string, { readonly info: FileInfo | null; readonly machine: Machine }>()
 
     const readStatus = (name: string) =>
       fs.readText(join(dir, name)).pipe(
@@ -83,36 +89,35 @@ export const openRekordbox = (vault: Vault) =>
       )
 
     /** Null for a path outside the vault. */
-    const within = (roots: readonly string[], path: string): string | null => {
+    const within = (roots: readonly Root[], path: string): string | null => {
       const parts = path.split("/")
-      for (const root of roots) {
-        const depth = root.split("/").length
-        if (parts.length > depth && keyOf(parts.slice(0, depth).join("/")) === keyOf(root)) {
-          return parts.slice(depth).join("/").normalize("NFC")
+      for (const { at, prefix } of roots) {
+        const depth = at.split("/").length
+        if (parts.length > depth && keyOf(parts.slice(0, depth).join("/")) === keyOf(at)) {
+          return (prefix + parts.slice(depth).join("/")).normalize("NFC")
         }
       }
       return null
     }
 
+    const real = (path: string) => fs.realPath(path).pipe(Effect.catch(() => Effect.succeed(path)))
+
     const toVaultPaths = Effect.fnUntraced(function* (paths: readonly string[]) {
-      const realRoot = yield* fs.realPath(vault.root).pipe(Effect.catch(() => Effect.succeed(vault.root)))
-      const roots = unique([vault.root, realRoot])
+      const roots: readonly Root[] = [
+        { at: vault.root, prefix: "" },
+        { at: yield* real(vault.root), prefix: "" },
+        { at: yield* real(vault.library), prefix: `${basename(vault.library)}/` },
+      ]
       // A folder elsewhere may be a link into the vault.
       const elsewhere = unique(paths.filter((path) => within(roots, path) === null).map((path) => dirname(path)))
-      const real = new Map(
-        yield* Effect.forEach(
-          elsewhere,
-          (folder) =>
-            fs.realPath(folder).pipe(
-              Effect.catch(() => Effect.succeed(folder)),
-              Effect.map((found) => [folder, found] as const),
-            ),
-          { concurrency: 8 },
-        ),
+      const links = new Map(
+        yield* Effect.forEach(elsewhere, (folder) => Effect.map(real(folder), (found) => [folder, found] as const), {
+          concurrency: 8,
+        }),
       )
       return unique(
         paths.flatMap((path) => {
-          const folder = real.get(dirname(path))
+          const folder = links.get(dirname(path))
           return within(roots, folder === undefined ? path : join(folder, basename(path))) ?? []
         }),
       )
@@ -158,21 +163,22 @@ export const openRekordbox = (vault: Vault) =>
       for (const name of names) {
         const info = yield* fs.stat(join(dir, name))
         const known = others.get(name)
-        if (known && known.info.size === info.size && known.info.mtimeMs === info.mtimeMs) continue
-        const machine = yield* readStatus(name).pipe(
+        if (known?.info && known.info.size === info.size && known.info.mtimeMs === info.mtimeMs) continue
+        const said = yield* readStatus(name).pipe(
           Effect.map(toMachine),
           Effect.tapError((error) => Effect.logWarning(`rekordbox status ${name}`, error)),
-          // Whatever it said last still counts.
-          Effect.catch(() =>
-            Effect.succeed({
-              machine:
-                known?.machine.machine ?? name.replace(/(-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})?\.yaml$/, ""),
-              state: "unreadable" as const,
-              keys: known?.machine.keys ?? new Set<string>(),
-            }),
-          ),
+          Effect.catch(() => Effect.succeed(null)),
         )
-        others.set(name, { info, machine })
+        others.set(name, {
+          // One that couldn't be read is tried again.
+          info: said && info,
+          machine: said ?? {
+            machine: known?.machine.machine ?? name.replace(NAME_END, ""),
+            state: "unreadable",
+            // Whatever it said last still counts.
+            keys: known?.machine.keys ?? new Set(),
+          },
+        })
       }
     })
 

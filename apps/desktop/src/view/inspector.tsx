@@ -1,4 +1,4 @@
-import type { InboxTrack } from "@muse/contract"
+import type { InboxTrack, SwapChoice } from "@muse/contract"
 
 import { Cover } from "./cover.tsx"
 import { Button, Kbd } from "./ui.tsx"
@@ -32,7 +32,7 @@ export const Inspector = ({
   libraryRead: boolean
   dropping: boolean
   onApprove: () => void
-  onResolve: (choice: "swap" | "keep") => void
+  onResolve: (choice: SwapChoice) => void
 }) => (
   <aside
     aria-label="Inspector"
@@ -88,11 +88,9 @@ export const Inspector = ({
         ? "Muse can’t decode this file."
         : track.missing.length > 0
           ? `Still needs ${missingSentence(track.missing)}.`
-          : track.swap
+          : track.swap || track.lane === "ready"
             ? "Has every Required field."
-            : track.lane === "ready"
-              ? "Has every Required field."
-              : "Reading the file."}
+            : "Reading the file."}
       {track.state === "read" && !readOnly && " Drop or paste an image to change the cover."}
     </p>
 

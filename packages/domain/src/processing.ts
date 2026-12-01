@@ -10,6 +10,7 @@ import {
   NotReady,
   NotWriter,
   type RekordboxUse,
+  type SwapChoice,
 } from "@muse/contract"
 
 import { isAudioFile } from "./audio.ts"
@@ -283,7 +284,7 @@ export const openProcessing = (
       )
 
     /** The user's answer to a swap that Muse won't make on its own. */
-    const resolveCard = (path: string, choice: "swap" | "keep") =>
+    const resolveCard = (path: string, choice: SwapChoice) =>
       asOneChange(
         Effect.gen(function* () {
           const found = yield* current(path)
@@ -448,6 +449,15 @@ export const openProcessing = (
             return yield* new NotReady({ path: "", reason })
           }
           const { entry, shown, now } = found
+          // ⌘Z names no file, so it must not take one from rekordbox by surprise.
+          const added = entry.changes.filter(isMove).at(-1)?.move.to
+          if (wanted === null && shown.replaced !== null && added) {
+            yield* rekordbox.check
+            const use = yield* rekordbox.useOf([added])
+            if (use.state !== "clear") {
+              return yield* new NotReady({ path: added, reason: `${askFirst(use)} Undo it in History if you’re sure.` })
+            }
+          }
           const id = yield* journal.newId
 
           const covers = yield* Effect.forEach(entry.changes.filter(isCover), (change) =>
@@ -522,7 +532,8 @@ export type Processing = Effect.Success<ReturnType<typeof openProcessing>>
 const roomName = (folder: string): string => (folder === "Library" ? "the Library" : folder)
 
 const askFirst = (use: RekordboxUse): string => {
-  if (use.state === "imported") return `rekordbox has this track’s Keeper on ${use.machines.join(" and ")}.`
+  if (use.state === "imported")
+    return `rekordbox has this track’s Keeper on ${new Intl.ListFormat("en").format(use.machines)}.`
   return use.state === "unknown"
     ? "Muse can’t tell whether rekordbox has this track’s Keeper."
     : "Muse is still checking whether rekordbox has this track’s Keeper."

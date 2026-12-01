@@ -2,7 +2,7 @@ import { Toast } from "@base-ui/react/toast"
 import { useAtomSet } from "@effect/atom-react"
 import { Cause, Exit } from "effect"
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react"
-import { type InboxTrack, MAX_COVER_BYTES, type Source } from "@muse/contract"
+import { type InboxTrack, MAX_COVER_BYTES, type Source, type SwapChoice } from "@muse/contract"
 
 import { approveAtom, resolveCardAtom, setCoverAtom } from "./client.ts"
 import { Cover } from "./cover.tsx"
@@ -61,7 +61,7 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
       })
       return true
     },
-    resolve: async (track: InboxTrack, choice: "swap" | "keep") => {
+    resolve: async (track: InboxTrack, choice: SwapChoice) => {
       setBusy(true)
       const exit = await resolveCard({ payload: { path: track.path, choice } })
       setBusy(false)

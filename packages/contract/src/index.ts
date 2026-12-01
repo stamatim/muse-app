@@ -185,6 +185,9 @@ export const HistoryEntry = Schema.Struct({
 })
 export type HistoryEntry = typeof HistoryEntry.Type
 
+export const SwapChoice = Schema.Literals(["swap", "keep"])
+export type SwapChoice = typeof SwapChoice.Type
+
 /** What a move did: the file's new path, and the Journal entry that undoes it. */
 export const Moved = Schema.Struct({ path: Schema.String, entry: Schema.String })
 
@@ -225,7 +228,7 @@ export class MuseRpcs extends RpcGroup.make(
   }),
   /** Answers whether to swap a Keeper that may be in rekordbox. Keeping it moves the Inbox file to Cold storage. */
   Rpc.make("ResolveCard", {
-    payload: { path: Schema.String, choice: Schema.Literals(["swap", "keep"]) },
+    payload: { path: Schema.String, choice: SwapChoice },
     success: Moved,
     error: Schema.Union([NotReady, NotWriter, NameTaken, ChangeFailed]),
   }),

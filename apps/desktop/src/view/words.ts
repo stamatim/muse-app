@@ -113,31 +113,41 @@ const LIST = new Intl.ListFormat("en")
 export const swapBadge = (swap: NonNullable<InboxTrack["swap"]>): string =>
   swap === "upgrade" ? "Upgrade available" : "Already in the Library"
 
+type InboxKeeper = NonNullable<InboxTrack["keeper"]>
+
+/** The files that rekordbox has, or may have. */
+const oldFiles = ({ path, rekordbox }: InboxKeeper): readonly string[] =>
+  rekordbox.paths.length > 0 ? rekordbox.paths : [path]
+
+/** A file that takes over the old one's name needs no relinking. */
+const keepsName = (keeper: InboxKeeper, name: string | null): boolean =>
+  oldFiles(keeper).every((path) => path === `Library/${name}`)
+
 /** Why Muse asks before it swaps a Keeper. */
 export const swapSentence = ({ keeper }: InboxTrack): string | null => {
   if (!keeper) return null
   const { state, machines, unreadable } = keeper.rekordbox
-  const file = fileName(keeper.path)
+  const files = oldFiles(keeper)
+  const file = LIST.format(files.map(fileName))
   return state === "imported"
-    ? `${file} is in rekordbox on ${LIST.format(machines)}, so swapping it can lose its cues.`
+    ? `${file} ${files.length > 1 ? "are" : "is"} in rekordbox on ${LIST.format(machines)}, so a swap can lose its cues.`
     : `${unreadableText(unreadable)}, so ${file} may have cues there.`
 }
 
 /** What to do in rekordbox around a swap, in order. */
 export const relinkSteps = ({ keeper, targetName }: InboxTrack): readonly string[] => {
   if (!keeper) return []
-  const { state, machines, paths } = keeper.rekordbox
+  const { state, machines } = keeper.rekordbox
   const where = state === "imported" ? `On ${LIST.format(machines)}` : "On each Mac that has it in rekordbox"
   const check =
     "Check the cues and beat grid. rekordbox may not reuse them for another file. Undo puts the old one back."
-  const old = paths.length > 0 ? paths : [keeper.path]
-  if (old.every((path) => path === `Library/${targetName}`)) {
+  if (keepsName(keeper, targetName)) {
     return ["Swap here. The new file gets the old one’s name, so there is nothing to relink.", `${where}: ${check}`]
   }
   return [
     "Swap here. The old file moves to Cold storage, so rekordbox shows the track as missing. Don’t import the new file.",
     `${where}, wait for Syncthing, then choose File > Display All Missing Files in rekordbox.`,
-    `Select ${LIST.format(old.map(fileName))}, click Relocate and choose ${targetName} in the Library.`,
+    `Select ${LIST.format(oldFiles(keeper).map(fileName))}, click Relocate and choose ${targetName} in the Library.`,
     check,
   ]
 }
@@ -145,6 +155,8 @@ export const relinkSteps = ({ keeper, targetName }: InboxTrack): readonly string
 export const swappedText = (track: InboxTrack, path: string): string => {
   const use = track.keeper?.rekordbox
   const where = use?.state === "imported" ? ` on ${LIST.format(use.machines)}` : " where it has the old file"
+  if (track.keeper && keepsName(track.keeper, fileName(path)))
+    return `${fileName(path)} is the Keeper now. Check its cues in rekordbox.`
   return `${fileName(path)} is the Keeper now. Relink it in rekordbox${where}.`
 }
 

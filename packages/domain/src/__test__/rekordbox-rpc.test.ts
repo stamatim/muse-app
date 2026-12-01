@@ -150,6 +150,27 @@ describe("a better file for a Keeper that is in rekordbox", () => {
     ),
   )
 
+  it.effect("once it took the Keeper’s place and is in rekordbox itself, leaves only by name", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        muse.setRekordbox([])
+        yield* withKeeper(muse)
+        yield* libraryWhen(muse, KEEPER, "clear")
+        yield* put(muse, ARRIVAL)
+        yield* filesBecome(muse, [BETTER, REPLACED])
+        muse.setRekordbox([BETTER])
+        expect(yield* Effect.flip(muse.client.Undo({ entry: null }))).toMatchObject({
+          _tag: "NotReady",
+          reason: "rekordbox has this track’s Keeper on Studio. Undo it in History if you’re sure.",
+        })
+        expect(files(muse)).toEqual([REPLACED, BETTER].sort())
+        const [swap] = yield* muse.history
+        yield* muse.client.Undo({ entry: swap!.id })
+        yield* staysSo(muse, [KEEPER, ARRIVAL])
+      }),
+    ),
+  )
+
   it.effect("of which a second copy arrives leaves one card", () =>
     withHarness((muse) =>
       Effect.gen(function* () {
@@ -534,6 +555,19 @@ describe("spelling", () => {
         mkdirSync(muse.abs("Library"))
         symlinkSync(muse.abs("Library"), join(muse.root, "Music"))
         muse.setRekordbox([join(muse.root, "Music/Noor Hask - Oxbow.mp3")])
+        yield* withKeeper(muse)
+        yield* libraryWhen(muse, KEEPER, "imported")
+      }),
+    ),
+  )
+
+  it.effect("the Library may be a link itself", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        const real = join(muse.root, "Real library")
+        mkdirSync(real)
+        symlinkSync(real, muse.abs("Library"))
+        muse.setRekordbox([join(real, "Noor Hask - Oxbow.mp3")])
         yield* withKeeper(muse)
         yield* libraryWhen(muse, KEEPER, "imported")
       }),
