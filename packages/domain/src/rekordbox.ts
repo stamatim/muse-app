@@ -209,7 +209,10 @@ export const openRekordbox = (vault: Vault) =>
           Effect.map((status) =>
             toMachine(name, status, status.checkedIn === null ? null : Math.min(Date.parse(status.checkedIn), now)),
           ),
-          Effect.tapError((error) => Effect.logWarning(`rekordbox status ${name}`, error)),
+          // It is looked at every turn until it can be read; once is enough to say so.
+          Effect.tapError((error) =>
+            known && !known.info ? Effect.void : Effect.logWarning(`rekordbox status ${name}`, error),
+          ),
           Effect.catch(() => Effect.succeed(null)),
         )
         others.set(name, {
