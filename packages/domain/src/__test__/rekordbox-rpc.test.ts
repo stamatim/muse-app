@@ -56,6 +56,14 @@ const libraryWhen = (muse: Harness, path: string, state: string) =>
     Effect.map((tracks) => tracks.find((t) => t.path === path)!.rekordbox),
   )
 
+/** Muse has read what the Mini shared. */
+const listed = (muse: Harness) =>
+  until(
+    muse,
+    "the Mini is listed",
+    Effect.map(macs(muse), (found) => found.some(({ name }) => name === "Mini")),
+  )
+
 describe("a better file for a Keeper that is in rekordbox", () => {
   it.effect("is an Upgrade available card, and nothing is swapped", () =>
     withHarness((muse) =>
@@ -528,6 +536,7 @@ describe("the status file", () => {
       Effect.gen(function* () {
         yield* withKeeper(muse)
         mini(muse, [])
+        yield* listed(muse)
         yield* libraryWhen(muse, KEEPER, "clear")
         mini(muse, [KEEPER])
         expect((yield* libraryWhen(muse, KEEPER, "imported")).machines).toEqual(["Mini"])
@@ -608,6 +617,7 @@ describe("a Mac that hasn’t checked in since the Keeper came", () => {
         yield* withKeeper(muse)
         yield* muse.pass(60_000)
         mini(muse, [], { at: 30_000 })
+        yield* listed(muse)
         yield* libraryWhen(muse, KEEPER, "clear")
         yield* muse.restart
         yield* libraryWhen(muse, KEEPER, "clear")
@@ -626,6 +636,7 @@ describe("a Mac that hasn’t checked in since the Keeper came", () => {
         yield* withKeeper(muse)
         yield* muse.pass(60_000)
         mini(muse, [], { at: 30_000 })
+        yield* listed(muse)
         yield* libraryWhen(muse, KEEPER, "clear")
         yield* muse.stop
         const cache = new Database(muse.abs(".muse/cache.sqlite"))
@@ -643,7 +654,7 @@ describe("a Mac that hasn’t checked in since the Keeper came", () => {
         muse.setRekordbox([])
         yield* withKeeper(muse)
         mini(muse, [], { at: 5_000 })
-        yield* muse.pass(10_000)
+        yield* listed(muse)
         yield* libraryWhen(muse, KEEPER, "clear")
         utimesSync(muse.abs(KEEPER), 5, 5)
         muse.emit(KEEPER)
@@ -659,7 +670,7 @@ describe("a Mac that hasn’t checked in since the Keeper came", () => {
         muse.setRekordbox([])
         yield* withKeeper(muse)
         mini(muse, [], { at: 5_000 })
-        yield* muse.pass(10_000)
+        yield* listed(muse)
         yield* libraryWhen(muse, KEEPER, "clear")
         muse.move(KEEPER, "Elsewhere/x.mp3")
         yield* until(
