@@ -45,7 +45,7 @@ The state of a Keeper that is in rekordbox, or may be, when a better-format file
 The tags a track must have before it can be Processed. Title, Artist, and Cover always; ISRC and Label too when the Source is Beatport or Downtify; never for a WIP.
 
 **Enrichment**:
-Filling in a track's tags from its Source's catalog (Beatport for label, catalog number and related fields; Spotify for Downtify tracks), then confirmed by the user rather than typed.
+Filling in a track's tags from its Source's catalog (Beatport for label, catalog number and related fields, for Beatport and Downtify tracks; Spotify for Downtify tracks too), then confirmed by the user rather than typed. Only the tracks of those two Sources are enriched.
 _Avoid_: auto-tag, lookup, scraping
 
 **Processed**:

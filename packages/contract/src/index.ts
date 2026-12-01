@@ -67,9 +67,9 @@ export const MAX_CANDIDATES = 3
 export const Match = Schema.Struct({
   /**
    * `waiting` until it has been looked up, `pick` is the Pick a match card and `none` the No match
-   * card. `kept` is the user saying that nothing there is this track.
+   * card. `declined` is the user saying that nothing there is this track.
    */
-  state: Schema.Literals(["waiting", "matched", "pick", "none", "kept"]),
+  state: Schema.Literals(["waiting", "matched", "pick", "none", "declined"]),
   track: Schema.NullOr(MatchCandidate),
   /** What made it this one. */
   by: Schema.NullOr(Schema.Literals(["track ID", "ISRC", "search", "you"])),
@@ -143,7 +143,7 @@ export const InboxTrack = Schema.Struct({
   match: Schema.NullOr(Match),
   /** Changes whenever the file does, so a cover is only fetched again when it might differ. */
   revision: Schema.String,
-  /** Null while the file is being read or looked up. */
+  /** Null while the file is being read or enriched. */
   lane: Schema.NullOr(Schema.Literals(["ready", "attention"])),
   /** The Required fields still missing. Never empty on a Missing field card, which no other card is. */
   missing: Schema.Array(MissingField),
@@ -413,7 +413,10 @@ export class MuseRpcs extends RpcGroup.make(
     success: Schema.NullOr(Schema.Struct({ entry: Schema.String })),
     error: Schema.Union([NotReady, NotWriter, ChangeFailed]),
   }),
-  /** Answers a Pick a match or No match card. Null for none of them: the track keeps its own tags. */
+  /**
+   * Answers a Pick a match or No match card. Null for none of them: the track keeps the match it has, or else its own
+   * tags. Off a card, null drops the match.
+   */
   Rpc.make("ResolveMatch", {
     payload: { path: Schema.String, id: Schema.NullOr(Schema.String) },
     success: Schema.Struct({ entry: Schema.String }),

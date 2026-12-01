@@ -2,6 +2,7 @@ import { Effect } from "effect"
 import { basename } from "node:path"
 import { type Match, MAX_CANDIDATES, type Source, type TrackTags } from "@muse/contract"
 
+import type { CatalogRecord } from "./catalog-record.ts"
 import { splitArtists } from "./filename.ts"
 import type { Beatport, CatalogTrack } from "./ports.ts"
 
@@ -12,7 +13,7 @@ export const TOLERANCE_SECS = 2
 const MIN_TITLE_LIKENESS = 0.5
 const MIN_ARTIST_LIKENESS = 0.3
 
-/** What a track is looked up by. */
+/** What Beatport is asked about a track. */
 export type Query = {
   readonly beatportId: string | null
   readonly isrc: string | null
@@ -21,7 +22,7 @@ export type Query = {
   readonly durationSecs: number
 }
 
-export type LookedUp =
+export type FoundMatch =
   | { readonly match: CatalogTrack; readonly by: NonNullable<Match["by"]> }
   | { readonly match: null; readonly candidates: readonly CatalogTrack[] }
 
@@ -47,6 +48,19 @@ export const queryFor = (source: Source, path: string, tags: TrackTags, duration
 export const keyOf = ({ beatportId, isrc, artist, title }: Query): string =>
   [beatportId, isrc, artist, title].map((part) => part ?? "").join(" | ")
 
+/** How sure each way of matching is. The user is surest. */
+const CERTAINTY = { search: 1, ISRC: 2, "track ID": 3, you: 4 } as const
+
+/** Whether what one track asked leaves room for a surer answer to this query. */
+export const isSurer = (by: NonNullable<Match["by"]>, than: NonNullable<Match["by"]> | null): boolean =>
+  than === null || CERTAINTY[by] > CERTAINTY[than]
+
+/** Whether Beatport should be asked. Files of one Work share a record, and each may know something the others don't. */
+export const isUnasked = (query: Query, record: CatalogRecord): boolean =>
+  !record.declined &&
+  !record.asked.includes(keyOf(query)) &&
+  isSurer(query.beatportId ? "track ID" : query.isrc ? "ISRC" : "search", record.match?.by ?? null)
+
 const wordsOf = (text: string): readonly string[] =>
   text
     .normalize("NFKD")
@@ -59,9 +73,11 @@ const wordsOf = (text: string): readonly string[] =>
 
 const plain = (text: string): string => wordsOf(text).join(" ")
 
+/** `(feat. A)`, or `feat. A` up to a mix or the end. */
+const FEATURED = /[([]?\b(?:feat\.?|ft\.?|featuring)\s([^()[\]]*?)(?:[)\]]|(?=\s-\s|\s*[([]|$))/gi
+
 /** A mix that isn't named is the original one. Featured artists belong with the artists. */
-const plainTitle = (title: string): string =>
-  plain(title.replace(/[([](?:feat\.?|ft\.?|featuring)\s[^)\]]*[)\]]/gi, " ")).replace(/ original( mix)?$/, "")
+const plainTitle = (title: string): string => plain(title.replace(FEATURED, " ")).replace(/ original( mix)?$/, "")
 
 /** Without the mix. */
 const baseTitle = (title: string): string =>
@@ -93,7 +109,7 @@ const isSameTrack = (query: Query, track: CatalogTrack): boolean => {
   const theirs = namesIn(track.artists)
   const others = namesIn(track.remixers)
   const mine = namesIn([query.artist])
-  const featured = namesIn([/[([](?:feat\.?|ft\.?|featuring)\s([^)\]]*)/i.exec(query.title)?.[1] ?? ""])
+  const featured = namesIn([...query.title.matchAll(FEATURED)].map(([, names]) => names ?? ""))
   return (
     theirs.size > 0 &&
     [...theirs].every((name) => mine.has(name) || featured.has(name)) &&
@@ -137,16 +153,16 @@ const inFull = (catalog: Catalog, tracks: readonly CatalogTrack[]) =>
   Effect.forEach(tracks, (track) => Effect.map(catalog.track(track.id), (found) => found ?? track))
 
 /** By track ID, then ISRC, then artist, title and length. Only a certain answer is a match. */
-export const lookUp = Effect.fnUntraced(function* (catalog: Catalog, query: Query, album: string | null) {
+export const findMatch = Effect.fnUntraced(function* (catalog: Catalog, query: Query, album: string | null) {
   if (query.beatportId) {
     const match = yield* catalog.track(query.beatportId)
-    if (match) return { match, by: "track ID" } satisfies LookedUp
+    if (match) return { match, by: "track ID" } satisfies FoundMatch
   }
   if (query.isrc) {
     const match = bestRelease(query, album, yield* catalog.byIsrc(query.isrc))
-    if (match) return { match, by: "ISRC" } satisfies LookedUp
+    if (match) return { match, by: "ISRC" } satisfies FoundMatch
   }
-  if (!query.title) return { match: null, candidates: [] } satisfies LookedUp
+  if (!query.title) return { match: null, candidates: [] } satisfies FoundMatch
   const text = [splitArtists(query.artist ?? "").join(" "), query.title].join(" ").trim()
   const close = (yield* catalog.search(text))
     .flatMap((track) => {
@@ -160,9 +176,9 @@ export const lookUp = Effect.fnUntraced(function* (catalog: Catalog, query: Quer
   )
   const recordings = new Set(same.map(({ id, tags }) => tags.isrc?.toUpperCase() ?? id))
   const match = recordings.size === 1 ? bestRelease(query, album, same) : undefined
-  if (match) return { match, by: "search" } satisfies LookedUp
+  if (match) return { match, by: "search" } satisfies FoundMatch
   const candidates = close.slice(0, MAX_CANDIDATES).map(({ track }) => track)
-  return { match: null, candidates: yield* inFull(catalog, candidates) } satisfies LookedUp
+  return { match: null, candidates: yield* inFull(catalog, candidates) } satisfies FoundMatch
 })
 
 /** What the user searched for themselves, in the catalog's own order. */

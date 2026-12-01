@@ -63,6 +63,7 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
   let catalog: readonly CatalogTrack[] = []
   let searchResults: readonly CatalogTrack[] | null = null
   let isBeatportDown = false
+  let areCoversDown = false
   const asked: string[] = []
   const covers = new Map<string, Uint8Array>()
   const beatportStatus = yield* SubscriptionRef.make<BeatportStatus>({
@@ -110,7 +111,7 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
       cover: (url) =>
         Effect.suspend(() => {
           asked.push(`cover ${url}`)
-          return isBeatportDown
+          return isBeatportDown || areCoversDown
             ? Effect.fail(new CatalogUnreachable({ cause: "test" }))
             : Effect.succeed(covers.get(url) ?? null)
         }),
@@ -312,6 +313,9 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
       cover: (url: string, bytes: Uint8Array) => void covers.set(url, bytes),
       goDown: (isDown: boolean) => {
         isBeatportDown = isDown
+      },
+      coversDown: (isDown: boolean) => {
+        areCoversDown = isDown
       },
       /** Runs before each answer. */
       onAsk: (hook: Effect.Effect<void>) => {

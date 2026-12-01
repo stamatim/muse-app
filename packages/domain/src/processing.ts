@@ -22,7 +22,7 @@ import {
 } from "@muse/contract"
 
 import { formatFromPath, isAudioFile } from "./audio.ts"
-import { type CatalogRecord, type KeptTrack, NO_RECORD, withAsked } from "./catalog-record.ts"
+import { type CatalogRecord, type RecordedTrack, NO_RECORD, withAsked } from "./catalog-record.ts"
 import { normaliseCover, thumbnail } from "./cover.ts"
 import { MuseFs } from "./fs.ts"
 import { isEnriched } from "./enrichment-rules.ts"
@@ -131,10 +131,8 @@ export const openProcessing = (
     const catalogCover = Effect.fnUntraced(function* ({ track: { path }, coverUrl }: Found) {
       if (!coverUrl) return null
       const gone = new NotReady({ path, reason: "Its cover can’t be downloaded from Beatport right now." })
-      const bytes =
-        (yield* tracks.cover(coverUrl)) ?? (yield* beatport.cover(coverUrl).pipe(Effect.mapError(() => gone)))
+      const bytes = yield* tracks.cover(coverUrl)
       if (!bytes) return yield* gone
-      yield* tracks.keepCover(coverUrl, bytes)
       return (yield* normaliseCover(bytes).pipe(Effect.mapError(() => gone))) ?? bytes
     })
 
@@ -275,6 +273,19 @@ export const openProcessing = (
         toVaultPath(vault, target),
       )
 
+    /** Downloads a cover that has left the cache. Not part of a change, so nothing waits for the network. */
+    const fetchCover = Effect.fnUntraced(
+      function* (path: string) {
+        const found = yield* inbox.find(path)
+        if (!found) return
+        const { coverUrl } = yield* inbox.seeNow(found.read, found.track.source)
+        if (!coverUrl || (yield* tracks.hasCover(coverUrl))) return
+        const bytes = yield* beatport.cover(coverUrl)
+        if (bytes) yield* tracks.keepCover(coverUrl, bytes)
+      },
+      (effect) => Effect.ignore(effect),
+    )
+
     /** Renames and moves a Ready track into the Library. What it replaces goes to Cold storage. */
     const admit = Effect.fnUntraced(function* (
       found: Found,
@@ -375,21 +386,24 @@ export const openProcessing = (
     })
 
     const approve = (path: string, batch: string | null = null, admitted: ReadonlySet<string> = new Set()) =>
-      asOneChange(
-        Effect.gen(function* () {
-          const found = yield* current(path)
-          const copies = yield* keepersOf(found.read)
-          const sibling = copies.find((copy) => admitted.has(copy.path))
-          if (sibling) {
-            const reason = `${basename(sibling.path)} is the same recording and was approved instead.`
-            return yield* new NotReady({ path, reason })
-          }
-          if (copies.length > 0 && !(yield* isClear(copies))) {
-            const use = yield* useOf(copies)
-            return yield* new NotReady({ path, reason: askFirst(use) })
-          }
-          return yield* admit(found, copies, "approve", batch)
-        }),
+      Effect.andThen(
+        fetchCover(path),
+        asOneChange(
+          Effect.gen(function* () {
+            const found = yield* current(path)
+            const copies = yield* keepersOf(found.read)
+            const sibling = copies.find((copy) => admitted.has(copy.path))
+            if (sibling) {
+              const reason = `${basename(sibling.path)} is the same recording and was approved instead.`
+              return yield* new NotReady({ path, reason })
+            }
+            if (copies.length > 0 && !(yield* isClear(copies))) {
+              const use = yield* useOf(copies)
+              return yield* new NotReady({ path, reason: askFirst(use) })
+            }
+            return yield* admit(found, copies, "approve", batch)
+          }),
+        ),
       )
 
     /** Best format first, so of two files of one Work it is the better that gets in. */
@@ -414,29 +428,32 @@ export const openProcessing = (
 
     /** The user's answer to a swap that Muse won't make on its own. */
     const resolveCard = (path: string, choice: SwapChoice, shown: InboxKeeper) =>
-      asOneChange(
-        Effect.gen(function* () {
-          const found = yield* current(path)
-          const copies = yield* keepersOf(found.read)
-          if (copies.length === 0) {
-            return yield* new NotReady({ path, reason: "The Library doesn’t have this track any more." })
-          }
-          if (choice === "swap") {
-            yield* rekordbox.check
-            const keeper = yield* keeperOf(copies)
-            if (!Bun.deepEquals(keeper, shown)) {
-              return yield* new NotReady({
-                path,
-                reason: "The Keeper changed since you saw the card. Look at it again.",
-              })
+      Effect.andThen(
+        choice === "swap" ? fetchCover(path) : Effect.void,
+        asOneChange(
+          Effect.gen(function* () {
+            const found = yield* current(path)
+            const copies = yield* keepersOf(found.read)
+            if (copies.length === 0) {
+              return yield* new NotReady({ path, reason: "The Library doesn’t have this track any more." })
             }
-            return yield* admit(found, copies, "approve")
-          }
-          const id = yield* journal.newId
-          const to = yield* toDuplicates(found.read, id, "keep")
-          yield* noLongerLeftAlone(found.read)
-          return { path: to, entry: id }
-        }),
+            if (choice === "swap") {
+              yield* rekordbox.check
+              const keeper = yield* keeperOf(copies)
+              if (!Bun.deepEquals(keeper, shown)) {
+                return yield* new NotReady({
+                  path,
+                  reason: "The Keeper changed since you saw the card. Look at it again.",
+                })
+              }
+              return yield* admit(found, copies, "approve")
+            }
+            const id = yield* journal.newId
+            const to = yield* toDuplicates(found.read, id, "keep")
+            yield* noLongerLeftAlone(found.read)
+            return { path: to, entry: id }
+          }),
+        ),
       )
 
     const toDuplicates = Effect.fnUntraced(function* (read: CachedRead, id: string, action: "duplicate" | "keep") {
@@ -621,31 +638,41 @@ export const openProcessing = (
         failed(read.path),
       )
 
+    const changeMatch = Effect.fnUntraced(function* (
+      read: CachedRead,
+      before: CatalogRecord | null,
+      after: CatalogRecord,
+    ) {
+      const { path } = read
+      const change: MatchChange = { match: { path, identity: read.identity, before, after } }
+      const id = yield* journal.newId
+      yield* journaled(
+        path,
+        id,
+        { action: "match", changes: [change] },
+        Effect.andThen(journal.keepMatch(change).pipe(failed(path)), showEdited(read)),
+      )
+      return { entry: id }
+    })
+
     const resolveMatch = (path: string, pick: string | null) =>
       asOneChange(
         Effect.gen(function* () {
           const { read, track, work } = yield* editable(path)
-          if (!track.match) return yield* new NotReady({ path, reason: "That track isn’t looked up on Beatport." })
+          if (!track.match) return yield* new NotReady({ path, reason: "Muse doesn’t enrich that track." })
           const before = work.beatport
+          const stays = before && before.candidates.length > 0 ? before.match : null
           const picked = before?.candidates.find(({ id }) => id === pick)
           if (pick !== null && !picked) {
             return yield* new NotReady({ path, reason: "The matches changed. Look at them again." })
           }
           const after: CatalogRecord = {
             ...(before ?? NO_RECORD),
-            match: picked ? { ...picked, by: "you" } : null,
+            match: picked ? { ...picked, by: "you" } : stays,
             candidates: [],
-            kept: !picked,
+            declined: !picked && !stays,
           }
-          const change: MatchChange = { match: { path, identity: read.identity, before, after } }
-          const id = yield* journal.newId
-          yield* journaled(
-            path,
-            id,
-            { action: "match", changes: [change] },
-            Effect.andThen(journal.keepMatch(change).pipe(failed(path)), showEdited(read)),
-          )
-          return { entry: id }
+          return yield* changeMatch(read, before, after)
         }),
       )
 
@@ -653,28 +680,23 @@ export const openProcessing = (
     const mayMatch = Effect.fnUntraced(function* (path: string) {
       const found = yield* inbox.find(path)
       if (found?.track.state === "read" && isEnriched(found.track.source)) return
-      return yield* new NotReady({ path, reason: "That track isn’t looked up on Beatport." })
+      return yield* new NotReady({ path, reason: "Muse doesn’t enrich that track." })
     })
 
     /** Offers what the user searched for, in place of whatever was offered before. */
-    const offerMatches = (path: string, candidates: readonly KeptTrack[]) =>
+    const offerMatches = (path: string, candidates: readonly RecordedTrack[]) =>
       asOneChange(
         Effect.gen(function* () {
           yield* mayMatch(path)
           const { read, track, work } = yield* editable(path)
           const now = work.beatport ?? NO_RECORD
           const key = keyOf(inbox.queryOf(read, track.source, work))
-          const record = { ...now, asked: withAsked(now.asked, key), candidates }
-          yield* setBeatport(vault.settings, read.identity, record).pipe(
-            Effect.provideService(MuseFs, fs),
-            failed(path),
-          )
-          yield* showEdited(read)
+          yield* changeMatch(read, work.beatport, { ...now, asked: withAsked(now.asked, key), candidates })
         }),
       )
 
     /** Records what Enrichment found, unless the user has said something since. */
-    const recordLookup = (read: CachedRead, key: string, next: (record: CatalogRecord) => CatalogRecord | null) =>
+    const recordMatch = (read: CachedRead, key: string, next: (record: CatalogRecord) => CatalogRecord | null) =>
       asOneChange(
         Effect.gen(function* () {
           const found = yield* inbox.find(read.path)
@@ -749,7 +771,7 @@ export const openProcessing = (
       return { read, isBack, change }
     })
 
-    /** What puts an earlier decision about matches back. What has been looked up since stays known. */
+    /** What puts an earlier decision about matches back. What has been asked since stays known. */
     const matchUndo = Effect.fnUntraced(function* ({ match }: MatchChange, path: string) {
       const read = yield* left(path, match.identity)
       const now = yield* readRecord(read)
@@ -906,7 +928,7 @@ export const openProcessing = (
       resolveMatch,
       mayMatch,
       offerMatches,
-      recordLookup,
+      recordMatch,
       undo,
       getCover,
     }
@@ -926,8 +948,8 @@ const askFirst = (use: RekordboxUse): string => {
 const notReadyReason = (track: InboxTrack): string =>
   track.state === "unplayable"
     ? "Muse can’t play that file."
-    : track.match?.state === "waiting"
-      ? "Muse hasn’t looked it up on Beatport yet."
+    : track.lane === null
+      ? "Muse is still asking Beatport about it."
       : track.match?.state === "pick"
         ? "Pick a match first."
         : track.missing.length === 0

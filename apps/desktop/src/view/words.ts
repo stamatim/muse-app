@@ -127,6 +127,13 @@ export const cardSentence = (track: InboxTrack): string | null => {
 export const candidateDetail = ({ label, date, durationSecs }: MatchCandidate): string =>
   [label, date?.slice(0, 4), durationSecs === null ? null : duration(durationSecs)].filter(Boolean).join(" · ")
 
+/** What turning down everything Beatport has comes to. Null when there is nothing to turn down. */
+export const declineLabel = ({ match, state }: InboxTrack): string | null => {
+  if (!match || state !== "read" || match.state === "declined") return null
+  if (match.state === "pick") return match.track ? "Keep the match it has" : "None of these"
+  return match.state === "matched" ? "Drop the match" : "Keep its own tags"
+}
+
 const FOUND_BY = {
   "track ID": "by its track ID",
   ISRC: "by ISRC",
@@ -138,10 +145,10 @@ export const matchText = ({ match, state }: InboxTrack): string | null => {
   if (!match || state !== "read") return null
   if (match.state === "matched") return match.by && `Matched ${FOUND_BY[match.by]}`
   return {
-    waiting: "Waiting to be looked up",
+    waiting: "Waiting for Enrichment",
     pick: "Pick one",
     none: "No match",
-    kept: "Its own tags, without a match",
+    declined: "Its own tags, without a match",
   }[match.state]
 }
 
@@ -175,7 +182,7 @@ const ATTEMPTS = {
   unprocess: "Move back to the Inbox",
   "set cover": "Change cover",
   edit: "Edit tags",
-  match: "Choose a match",
+  match: "Change the match",
   duplicate: "Move Duplicate to Cold storage",
   replace: "Replace the Keeper",
   restore: "Restore from Cold storage",
@@ -186,7 +193,7 @@ const ACTIONS = {
   unprocess: "Moved back to the Inbox",
   "set cover": "Cover changed",
   edit: "Tags edited",
-  match: "Match chosen",
+  match: "Match changed",
   duplicate: "Duplicate moved to Cold storage",
   replace: "Replaced the Keeper",
   restore: "Restored from Cold storage",

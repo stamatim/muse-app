@@ -6,6 +6,7 @@ import { Button, inputClass, Kbd } from "./ui.tsx"
 import type { TriageState } from "./use-triage.ts"
 import {
   candidateDetail,
+  declineLabel,
   FIELD_NAMES,
   keeperSentence,
   matchText,
@@ -154,9 +155,9 @@ const Details = ({ track, triage }: { track: InboxTrack; triage: TriageState }) 
             {track.match.state === "matched" ? "Find another match" : "Search Beatport"} <Kbd>F</Kbd>
           </Button>
         )}
-        {track.match && ["pick", "none", "waiting"].includes(track.match.state) && (
-          <Button disabled={!can.keepTags} onClick={triage.keepTags}>
-            {track.match.state === "pick" ? "None of these" : "Keep its own tags"} <Kbd>0</Kbd>
+        {declineLabel(track) && (
+          <Button disabled={!can.decline} onClick={triage.decline}>
+            {declineLabel(track)} <Kbd>0</Kbd>
           </Button>
         )}
         {track.swap ? (

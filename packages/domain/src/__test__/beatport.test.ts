@@ -289,6 +289,24 @@ describe("Beatport’s catalog", () => {
     }),
   )
 
+  it.effect.each([
+    ["/catalog/tracks/23011269/", { status: 200, body: `{"track":1}` }],
+    ["/catalog/tracks/", { status: 200, body: `[]` }],
+    ["/catalog/search/", { status: 200, body: `{"tracks":[{"track_name":"x"}]}` }],
+    ["/catalog/search/", { status: 400, body: `{}` }],
+  ] as const)("an answer Muse can’t read isn’t taken for nothing found: %s %j", ([path, reply]) =>
+    Effect.gen(function* () {
+      const { beatport, replies } = yield* signedIn
+      replies[`GET ${API}${path}`] = () => reply
+      const ask = {
+        "/catalog/tracks/23011269/": Effect.asVoid(beatport.track("23011269")),
+        "/catalog/tracks/": Effect.asVoid(beatport.byIsrc("x")),
+        "/catalog/search/": Effect.asVoid(beatport.search("x")),
+      }[path]
+      expect((yield* Effect.flip(ask))._tag).toBe("CatalogUnreachable")
+    }),
+  )
+
   it.effect("covers come from Beatport and nowhere else, and never with a token", () =>
     Effect.gen(function* () {
       const { beatport, replies, requests } = yield* signedIn

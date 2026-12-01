@@ -26,7 +26,7 @@ const HINTS = [
   [["E"], "edit tags"],
   [["1", "2", "3"], "pick a match"],
   [["F"], "find a match"],
-  [["0"], "keep its own tags"],
+  [["0"], "no match"],
   [["⌘K"], "everything else"],
 ] as const
 
@@ -65,7 +65,7 @@ export const Triage = ({ triage, paused }: { triage: TriageState; paused: boolea
       event.preventDefault()
       // A held key must not answer the next card too.
       if (event.repeat) return
-      if (key === "0") triage.keepTags()
+      if (key === "0") triage.decline()
       else triage.pickMatch(Number(key))
     }
   })
@@ -123,7 +123,7 @@ export const Triage = ({ triage, paused }: { triage: TriageState; paused: boolea
             <h1 className="text-heading-lg">{source ?? "Inbox"}</h1>
             <p role="status" className="text-fg-secondary tabular-nums">
               {counts.ready} ready · {counts.needsYou} {counts.needsYou === 1 ? "needs" : "need"} you
-              {counts.reading > 0 && ` · reading or looking up ${counts.reading}`}
+              {counts.reading > 0 && ` · reading or enriching ${counts.reading}`}
               {libraryLeft !== null &&
                 libraryLeft > 0 &&
                 ` · checking the Library for duplicates, ${libraryLeft.toLocaleString("en")} to go`}
@@ -203,7 +203,7 @@ export const Triage = ({ triage, paused }: { triage: TriageState; paused: boolea
               </Lane>
             )}
             {shown.reading.length > 0 && (
-              <Lane title="Reading and looking up" count={shown.reading.length}>
+              <Lane title="Reading and enriching" count={shown.reading.length}>
                 <div className="overflow-hidden rounded-2xl bg-card shadow-sm">
                   {shown.reading.map((track) => (
                     <div
@@ -213,9 +213,7 @@ export const Triage = ({ triage, paused }: { triage: TriageState; paused: boolea
                         track === selected ? "bg-sunken" : ""
                       }`}
                     >
-                      {track.match?.state === "waiting"
-                        ? `${trackName(track)} · looking up on Beatport`
-                        : track.fileName}
+                      {track.state === "read" ? `${trackName(track)} · asking Beatport` : track.fileName}
                     </div>
                   ))}
                 </div>

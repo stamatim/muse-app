@@ -16,7 +16,7 @@ import {
 
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
-import { keptTrack } from "./catalog-record.ts"
+import { recordedTrack } from "./catalog-record.ts"
 import { besideKeeper, openDuplicates } from "./duplicates.ts"
 import { isEnriching, openEnrichment } from "./enrichment.ts"
 import { openInbox } from "./inbox.ts"
@@ -257,7 +257,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
         Effect.catchTag("CatalogUnreachable", () => new CatalogFailed({ reason: "unreachable" })),
         Effect.catchTag("CatalogSignedOut", () => new CatalogFailed({ reason: "signed out" })),
       )
-      if (found.length > 0) yield* processing.offerMatches(path, found.map(keptTrack))
+      if (found.length > 0) yield* processing.offerMatches(path, found.map(recordedTrack))
       return found.length
     })
 

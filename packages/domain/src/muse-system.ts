@@ -219,12 +219,18 @@ export type WorkSaid = {
   readonly ownCovers: readonly string[]
 }
 
+/** A year written by hand is a number, and no reason to lose the rest of the record. */
+const withTextTags = (record: unknown): unknown =>
+  JSON.parse(JSON.stringify(record), function (this: unknown, key, value: unknown) {
+    return TAG_FIELDS.includes(key as TagField) && typeof value === "number" ? String(value) : value
+  })
+
 export const readSaid = (settings: ResolvedSettings, identity: string) =>
   Effect.gen(function* () {
     const { document } = yield* openWork(settings, identity)
     const { beatport } = (document.toJS() ?? {}) as { beatport?: unknown }
     const record = beatport
-      ? yield* decodeRecord(beatport).pipe(
+      ? yield* decodeRecord(withTextTags(beatport)).pipe(
           Effect.tapError((error) => Effect.logWarning(`What Beatport said of ${identity}`, error)),
           Effect.catch(() => Effect.succeed(null)),
         )

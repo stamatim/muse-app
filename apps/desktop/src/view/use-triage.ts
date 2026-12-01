@@ -25,7 +25,7 @@ import {
 } from "./client.ts"
 import { useBeatport } from "./beatport.tsx"
 import { useIsWriter } from "./writer.tsx"
-import { approvedAllText, errorText, fileName, refusedText, swappedText } from "./words.ts"
+import { approvedAllText, declineLabel, errorText, fileName, refusedText, swappedText } from "./words.ts"
 
 /** Every command that changes an Inbox track, and what is said afterwards. */
 const useActions = (undo: (entry: string) => Promise<void>) => {
@@ -105,7 +105,9 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
       const picked = track.match?.candidates.find((candidate) => candidate.id === id)
       offerUndo(
         exit.value.entry,
-        picked ? `Matched to ${picked.artist} - ${picked.title}` : `${fileName(track.path)} keeps its own tags`,
+        picked
+          ? `Matched to ${picked.artist} - ${picked.title}`
+          : `${fileName(track.path)} keeps ${track.match?.state === "pick" && track.match.track ? "its match" : "its own tags"}`,
       )
     },
     /** Whether it found anything. */
@@ -241,7 +243,7 @@ export const useTriage = ({
     setCover: canChange && selected?.state === "read",
     resolve: canApprove && Boolean(selected?.swap) && !isEditing,
     pick: canChange && selected?.match?.state === "pick" && !isEditing,
-    keepTags: canChange && ["pick", "none", "waiting"].includes(selected?.match?.state ?? "") && !isEditing,
+    decline: canChange && selected !== null && declineLabel(selected) !== null && !isEditing,
     search:
       canChange &&
       selected?.state === "read" &&
@@ -329,8 +331,8 @@ export const useTriage = ({
       const candidate = selected?.match?.candidates[place - 1]
       if (selected && candidate && can.pick) void actions.resolveMatch(selected, candidate.id)
     },
-    keepTags: () => {
-      if (selected && can.keepTags) void actions.resolveMatch(selected, null)
+    decline: () => {
+      if (selected && can.decline) void actions.resolveMatch(selected, null)
     },
     searching: isSearching ? searchFor.text : null,
     startSearch: () => {

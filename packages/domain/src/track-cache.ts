@@ -80,7 +80,7 @@ const attempt = (filename: string) =>
     )
   })
 
-/** A catalog's cover that nothing has used for this long is downloaded again if it is ever needed. */
+/** A catalog's cover this old is downloaded again if it is still needed. */
 const COVERS_KEPT_MILLIS = 14 * 24 * 60 * 60 * 1000
 
 /** Never fails to open: a cache that can't be read is deleted, and one that can't be written lives in memory. */
@@ -123,6 +123,11 @@ export const openTrackCache = (path: string) =>
             ([row]): Uint8Array | null => (row ? new Uint8Array(row.bytes) : null),
           ),
           null,
+        ),
+      hasCover: (url: string) =>
+        forgiving(
+          Effect.map(sql`SELECT 1 FROM covers WHERE url = ${url}`, (rows) => rows.length > 0),
+          false,
         ),
       keepCover: (url: string, bytes: Uint8Array) =>
         Effect.flatMap(Clock.currentTimeMillis, (at) =>

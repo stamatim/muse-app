@@ -214,6 +214,24 @@ describe("looking a track up", () => {
       "matched",
     ],
     ["a featured artist in the title", "Oxbow (feat. Saule)", "Noor Hask", "Oxbow", "Noor Hask, Saule", [], "matched"],
+    [
+      "a featured artist without brackets",
+      "Oxbow feat. Saule",
+      "Noor Hask",
+      "Oxbow (Original Mix)",
+      "Noor Hask, Saule",
+      [],
+      "matched",
+    ],
+    [
+      "one featured on both",
+      "Oxbow (feat. Saule)",
+      "Noor Hask",
+      "Oxbow feat. Saule (Original Mix)",
+      "Noor Hask",
+      [],
+      "matched",
+    ],
     ["an artist short", "Oxbow", "Noor Hask", "Oxbow", "Noor Hask, Saule", [], "pick"],
     ["another artist too many", "Oxbow", "Noor Hask & Saule", "Oxbow", "Noor Hask", [], "pick"],
     ["another title", "Oxbow", "Noor Hask", "Night Ferry", "Noor Hask", [], "none"],
@@ -305,6 +323,52 @@ describe("looking a track up", () => {
     ),
   )
 
+  it.effect("a file that knows something surer asks too, unless the user has picked", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        muse.beatport.has([OXBOW, beatportTrack("10123", { label: "By ID" }, { durationSecs: 300 })])
+        yield* enriched(muse)
+        const bought = "Inbox/Beatport/10123_Oxbow.aiff"
+        muse.place(bought, { freq: 440 })
+        muse.emit(bought)
+        const track = yield* trackWhen(muse, (t) => t.match?.by === "track ID", bought)
+        expect(track.tags.label).toBe("By ID")
+
+        const other = "Inbox/Downtify/other.mp3"
+        yield* place(muse, {}, { path: other, freq: 500 })
+        yield* trackWhen(muse, (t) => t.match?.state === "matched", other)
+        yield* muse.client.FindMatches({ path: other, text: "oxbow" })
+        yield* muse.client.ResolveMatch({ path: other, id: "101" })
+        const copy = "Inbox/Beatport/10123_Other.aiff"
+        muse.place(copy, { freq: 500 })
+        muse.emit(copy)
+        yield* trackWhen(muse, settled, copy)
+        yield* muse.pass(3_000)
+        expect((yield* now(muse, copy)).match).toMatchObject({ by: "you", track: { id: "101" } })
+      }),
+    ),
+  )
+
+  it.effect("a file that finds nothing doesn’t take another’s candidates away", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        muse.beatport.has([{ ...OXBOW, durationSecs: 300 }])
+        expect((yield* enriched(muse)).match?.state).toBe("pick")
+        const other = "Inbox/Beatport/10999_Oxbow.aiff"
+        muse.beatport.has([])
+        muse.place(other, { freq: 440 })
+        muse.emit(other)
+        yield* until(
+          muse,
+          "asked by ID",
+          Effect.sync(() => muse.beatport.asked.includes("id 10999")),
+        )
+        yield* muse.pass(3_000)
+        expect((yield* now(muse)).match).toMatchObject({ state: "pick", candidates: [{ id: "101" }] })
+      }),
+    ),
+  )
+
   it.effect("two files of one recording don’t keep asking in turn", () =>
     withHarness((muse) =>
       Effect.gen(function* () {
@@ -352,7 +416,7 @@ describe("looking a track up", () => {
         yield* place(muse, { isrc: ISRC, label: "Undertow" })
         yield* trackWhen(muse, (t) => t.match?.state === "waiting")
         yield* muse.client.ResolveMatch({ path: PATH, id: null })
-        expect(yield* trackWhen(muse, (t) => t.match?.state === "kept")).toMatchObject({ lane: "ready" })
+        expect(yield* trackWhen(muse, (t) => t.match?.state === "declined")).toMatchObject({ lane: "ready" })
       }),
     ),
   )
@@ -517,10 +581,10 @@ describe("Origins", () => {
         yield* enriched(muse, { isrc: ISRC })
         yield* muse.stop
         const file = muse.abs(`.muse/works/${readdirSync(muse.abs(".muse/works"))[0]!}`)
-        writeFileSync(file, readFileSync(file, "utf8").replace(/ {2}kept: false/, "  kept: perhaps"))
+        writeFileSync(file, readFileSync(file, "utf8").replace(/ {2}declined: false/, "  declined: perhaps"))
         yield* muse.restart
         yield* trackWhen(muse, (t) => t.match?.state === "matched")
-        expect(readFileSync(file, "utf8")).toContain("kept: false")
+        expect(readFileSync(file, "utf8")).toContain("declined: false")
       }),
     ),
   )
@@ -607,10 +671,10 @@ describe("a Pick a match card", () => {
       Effect.gen(function* () {
         yield* asked(muse)
         yield* pick(muse, null)
-        expect(yield* now(muse)).toMatchObject({ lane: "ready", match: { state: "kept" }, tags: { label: "File" } })
+        expect(yield* now(muse)).toMatchObject({ lane: "ready", match: { state: "declined" }, tags: { label: "File" } })
         yield* muse.restart
         yield* muse.pass(5_000)
-        expect(yield* trackWhen(muse, settled)).toMatchObject({ match: { state: "kept" } })
+        expect(yield* trackWhen(muse, settled)).toMatchObject({ match: { state: "declined" } })
       }),
     ),
   )
@@ -692,9 +756,19 @@ describe("a No match card", () => {
         const track = yield* enriched(muse, FULL)
         expect(track).toMatchObject({ lane: "attention", missing: [], match: { state: "none", candidates: [] } })
         yield* muse.client.ResolveMatch({ path: PATH, id: null })
-        expect(yield* now(muse)).toMatchObject({ lane: "ready", match: { state: "kept" } })
+        expect(yield* now(muse)).toMatchObject({ lane: "ready", match: { state: "declined" } })
         yield* muse.client.Undo({ entry: null })
         expect(yield* now(muse)).toEqual(track)
+      }),
+    ),
+  )
+
+  it.effect("an edit to something that isn’t Required doesn’t settle it", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        yield* enriched(muse, FULL)
+        yield* muse.client.EditTags({ path: PATH, edits: { genres: "House" } })
+        expect(yield* now(muse)).toMatchObject({ lane: "attention", missing: [], match: { state: "none" } })
       }),
     ),
   )
@@ -748,10 +822,77 @@ describe("a No match card", () => {
         muse.beatport.has([OXBOW])
         yield* enriched(muse, { isrc: ISRC })
         muse.beatport.has([beatportTrack("9", { label: "Right" })])
-        yield* muse.client.FindMatches({ path: PATH, text: "oxbow" })
+        const before = yield* now(muse)
+        const search = muse.client.FindMatches({ path: PATH, text: "oxbow" })
+        yield* search
         expect((yield* now(muse)).match?.state).toBe("pick")
+        yield* muse.client.ResolveMatch({ path: PATH, id: null })
+        expect(yield* now(muse)).toEqual(before)
+        yield* search
+        yield* muse.client.Undo({ entry: null })
+        expect(yield* now(muse)).toEqual(before)
+        yield* search
         yield* muse.client.ResolveMatch({ path: PATH, id: "9" })
         expect((yield* now(muse)).tags.label).toBe("Right")
+      }),
+    ),
+  )
+})
+
+describe("a match that is wrong", () => {
+  it.effect("can be dropped, also offline, and undo brings it back", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        muse.beatport.has([OXBOW])
+        const before = yield* enriched(muse, { isrc: ISRC, label: "File" })
+        muse.beatport.goDown(true)
+        yield* muse.client.ResolveMatch({ path: PATH, id: null })
+        yield* muse.pass(3_000)
+        expect(yield* now(muse)).toMatchObject({
+          lane: "ready",
+          tags: { label: "File" },
+          match: { state: "declined", track: null },
+        })
+        yield* muse.client.Undo({ entry: null })
+        expect(yield* now(muse)).toEqual(before)
+      }),
+    ),
+  )
+
+  it.effect("a search made meanwhile isn’t overwritten by what Enrichment finds", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        muse.beatport.has([OXBOW])
+        yield* muse.open
+        yield* muse.beatport.signIn
+        let searched = false
+        muse.beatport.onAsk(
+          Effect.suspend(() => {
+            if (searched) return Effect.void
+            searched = true
+            return Effect.ignore(muse.client.FindMatches({ path: PATH, text: "oxbow" }))
+          }),
+        )
+        yield* place(muse, { isrc: ISRC })
+        yield* trackWhen(muse, (t) => t.match?.state === "pick")
+        yield* muse.pass(5_000)
+        expect((yield* now(muse)).match?.state).toBe("pick")
+      }),
+    ),
+  )
+
+  it.effect("a year written by hand doesn’t lose the rest of the record", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        muse.beatport.has([OXBOW])
+        yield* enriched(muse, { isrc: ISRC })
+        yield* muse.stop
+        const file = muse.abs(`.muse/works/${readdirSync(muse.abs(".muse/works"))[0]!}`)
+        writeFileSync(file, readFileSync(file, "utf8").replace("date: 2025-03-01", "date: 2019"))
+        muse.beatport.has([])
+        yield* muse.restart
+        const track = yield* trackWhen(muse, (t) => t.state === "read")
+        expect(track).toMatchObject({ match: { state: "matched" }, tags: { date: "2019" } })
       }),
     ),
   )
@@ -787,6 +928,26 @@ describe("a match’s cover", () => {
         yield* muse.client.Undo({ entry: null })
         expect(yield* embedded(muse)).toBe(own)
         expect(yield* trackWhen(muse, (t) => t.state === "read")).toMatchObject({ coverOrigin: "Beatport" })
+      }),
+    ),
+  )
+
+  it.effect("is waited for, so the file’s own never goes to the Library instead", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        const bytes = yield* picture("jpeg", 1400, 1400)
+        muse.beatport.cover(COVER, bytes)
+        muse.beatport.has([{ ...OXBOW, cover: COVER }])
+        yield* muse.open
+        yield* muse.beatport.signIn
+        muse.beatport.coversDown(true)
+        yield* place(muse, { isrc: ISRC, label: "File" })
+        const waiting = yield* trackWhen(muse, (t) => t.match?.state === "matched")
+        expect(waiting).toMatchObject({ lane: null, coverOrigin: "File" })
+        expect((yield* Effect.flip(muse.client.Approve({ path: PATH })))._tag).toBe("NotReady")
+        muse.beatport.coversDown(false)
+        yield* muse.pass(60_000)
+        expect(yield* trackWhen(muse, (t) => t.lane === "ready")).toMatchObject({ coverOrigin: "Beatport" })
       }),
     ),
   )

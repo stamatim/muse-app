@@ -276,9 +276,11 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
           const before = yield* fresh()
           let response = yield* ask(url, before)
           if (response.status === 401) {
-            response = yield* ask(url, yield* fresh(before.accessToken))
+            const after = yield* fresh(before.accessToken)
+            response = yield* ask(url, after)
             if (response.status === 401) {
-              yield* update({ state: "expired" })
+              // Unless the user has signed in or out since.
+              if (session === after) yield* update({ state: "expired" })
               return yield* new CatalogSignedOut()
             }
           }
@@ -293,18 +295,27 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
         ),
       )
 
-      /** One that Muse can't read is left out. */
-      const tracksIn = (list: unknown) =>
-        Effect.map(
-          Effect.forEach(Array.isArray(list) ? list : [], (item) =>
+      const strange = new CatalogUnreachable({ cause: "an answer Muse can’t read" })
+
+      /**
+       * One that Muse can't read is left out. When there is nothing it can read, that is no answer: taken for
+       * "not found", it would never be asked again.
+       */
+      const tracksIn = Effect.fnUntraced(
+        function* (list: unknown) {
+          if (!Array.isArray(list)) return yield* strange
+          const found = yield* Effect.forEach(list, (item) =>
             decodeTrack(item).pipe(
               Effect.map((track) => [toTrack(track)]),
               Effect.tapError((error) => Effect.logWarning("A Beatport track", error)),
               Effect.catch(() => Effect.succeed([])),
             ),
-          ),
-          (found) => found.flat(),
-        )
+          )
+          if (list.length > 0 && found.flat().length === 0) return yield* strange
+          return found.flat()
+        },
+        Effect.tapErrorTag("CatalogUnreachable", () => update({ unreachable: true })),
+      )
 
       const fieldOf = (value: unknown, field: string): unknown =>
         value !== null && typeof value === "object" ? (value as Record<string, unknown>)[field] : undefined
@@ -320,7 +331,7 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
           ),
         byIsrc: (isrc) =>
           get("/catalog/tracks/", { isrc, per_page: String(PER_PAGE) }).pipe(
-            Effect.flatMap((found) => tracksIn(fieldOf(found, "results"))),
+            Effect.flatMap((found) => tracksIn(found === null ? [] : fieldOf(found, "results"))),
             // In case the filter is ever ignored: these are trusted without asking.
             Effect.map((tracks) => tracks.filter(({ tags }) => tags.isrc?.toUpperCase() === isrc.toUpperCase())),
           ),
@@ -335,7 +346,7 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
             if (!response.ok) return null
             const bytes = new Uint8Array(yield* read(() => response.arrayBuffer()))
             return bytes.byteLength > MAX_COVER_BYTES ? null : bytes
-          }),
+          }).pipe(Effect.tapErrorTag("CatalogUnreachable", () => update({ unreachable: true }))),
       }
     }),
   )

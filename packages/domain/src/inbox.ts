@@ -10,11 +10,11 @@ import { libraryFilename } from "./filename.ts"
 import { MuseFs, type FileInfo } from "./fs.ts"
 import { isArrival, isIgnoredPath, sourceFromFolder } from "./inbox-files.ts"
 import { isEnriched } from "./enrichment-rules.ts"
-import { keyOf, queryFor } from "./matching.ts"
+import { isUnasked, queryFor } from "./matching.ts"
 import { readSaid, readSources, rememberSource, type WorkSaid } from "./muse-system.ts"
 import { mergeTags, type Said } from "./origins.ts"
 import { VaultWatcher } from "./ports.ts"
-import { missingFields } from "./required-fields.ts"
+import { missingFields, REQUIRED_TAGS } from "./required-fields.ts"
 import type { Role } from "./role.ts"
 import type { CachedRead } from "./track-cache.ts"
 import { sameFile, type Tracks } from "./tracks.ts"
@@ -36,7 +36,7 @@ export const openInbox = (
   vault: Vault,
   role: Role,
   files: Tracks,
-  /** Whether tracks are being looked up, so that one that hasn't been has to wait. */
+  /** Whether tracks are being enriched, so that one that hasn't been has to wait. */
   isEnriching: Effect.Effect<boolean>,
 ) =>
   Effect.gen(function* () {
@@ -101,10 +101,11 @@ export const openInbox = (
         read.playable &&
         read.identity !== "" &&
         isEnriched(source) &&
-        !(record ?? NO_RECORD).asked.includes(keyOf(queryOf(read, source, work)))
+        isUnasked(queryOf(read, source, work), record ?? NO_RECORD)
+      const isCoverDue = isEnriching && !isOwnCover && Boolean(record?.match?.cover) && found === null
       const match = read.playable ? toMatch(record, isWaiting) : null
       // Filling in a No match card by hand settles it.
-      const isByHand = missing.length === 0 && Object.keys(work.edits).length > 0
+      const isByHand = missing.length === 0 && REQUIRED_TAGS.some((field) => work.edits[field])
       const isAsking = match?.state === "pick" || (match?.state === "none" && !isByHand)
       const stamp = `${read.size}-${read.mtimeMs}`
       const track: InboxTrack = {
@@ -119,7 +120,8 @@ export const openInbox = (
         match,
         revision: coverUrl ? `${stamp}-${createHash("sha256").update(coverUrl).digest("hex").slice(0, 8)}` : stamp,
         lane:
-          match?.state === "waiting"
+          // A match is Ready only with its cover, or the file's own would go to the Library instead.
+          match?.state !== "pick" && (isWaiting || isCoverDue)
             ? null
             : read.playable && missing.length === 0 && !isAsking
               ? "ready"
@@ -293,7 +295,7 @@ export const openInbox = (
       /** A track as it would look now. Fails when the Work's file can't be read. */
       seeNow,
       queryOf,
-      /** Shows every track again, as whether tracks are looked up has changed. */
+      /** Shows every track again, as whether tracks are enriched has changed. */
       refresh: Effect.flatMap(SubscriptionRef.get(tracks), (current) =>
         Effect.forEach(current.keys(), (path) => look(fromVaultPath(vault, path)), { discard: true }),
       ),

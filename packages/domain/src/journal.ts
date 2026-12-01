@@ -116,7 +116,7 @@ const pathOf = (change: JournalChange): string =>
 
 /** The part of a record that the user decides. */
 const decided = (record: CatalogRecord | null) =>
-  record && [record.match?.id ?? null, record.kept, record.candidates.map(({ id }) => id)]
+  record && [record.match?.id ?? null, record.declined, record.candidates.map(({ id }) => id)]
 
 export const isSameDecision = (a: CatalogRecord | null, b: CatalogRecord | null): boolean =>
   Bun.deepEquals(decided(a), decided(b))
@@ -261,7 +261,7 @@ export const openJournal = (vault: Vault, role: Role) =>
             Effect.catch((error) => Effect.logWarning(`Edits of ${change.tags.path}`, error)),
           )
         }
-        if (isCover(change)) {
+        if (isCover(change) && (hasHappened || (yield* fs.exists(path)))) {
           yield* keepOwnCover(change, hasHappened ? "after" : "before").pipe(
             Effect.catch((error) => Effect.logWarning(`Cover of ${change.cover.path}`, error)),
           )

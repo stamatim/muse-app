@@ -162,6 +162,7 @@ export const openTracks = (vault: Vault) =>
       }),
       fingerprint: cache.fingerprint,
       cover: cache.cover,
+      hasCover: cache.hasCover,
       keepCover: cache.keepCover,
     }
   })

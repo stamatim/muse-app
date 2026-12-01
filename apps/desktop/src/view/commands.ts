@@ -8,7 +8,7 @@ import type { CommandGroup } from "./palette.tsx"
 import type { Place } from "./places.ts"
 import type { TriageState } from "./use-triage.ts"
 import { useWriter } from "./writer.tsx"
-import { actionText, FIELD_NAMES, fileName, storedName, trackName } from "./words.ts"
+import { actionText, declineLabel, FIELD_NAMES, fileName, storedName, trackName } from "./words.ts"
 
 const listOf = <A>(result: AsyncResult.AsyncResult<readonly A[], unknown>): readonly A[] =>
   AsyncResult.isSuccess(result) ? result.value : []
@@ -71,7 +71,13 @@ export const useCommands = ({
           disabled: !can.search,
           run: inbox(triage.startSearch),
         },
-        { id: "keep-tags", label: "Keep its own tags", keys: "0", disabled: !can.keepTags, run: triage.keepTags },
+        {
+          id: "keep-tags",
+          label: (selected && declineLabel(selected)) ?? "Keep its own tags",
+          keys: "0",
+          disabled: !can.decline,
+          run: triage.decline,
+        },
         { id: "swap", label: "Swap the Keeper", disabled: !can.resolve, run: () => triage.resolve("swap") },
         { id: "keep", label: "Keep the current file", disabled: !can.resolve, run: () => triage.resolve("keep") },
       ],

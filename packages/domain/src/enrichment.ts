@@ -2,11 +2,11 @@ import { Effect, Queue, Stream, SubscriptionRef } from "effect"
 import type { BeatportStatus, InboxTrack } from "@muse/contract"
 
 import { formatFromPath } from "./audio.ts"
-import { keptTrack, withAsked } from "./catalog-record.ts"
+import { NO_RECORD, recordedTrack, withAsked } from "./catalog-record.ts"
 import { inspectCover, normaliseCover } from "./cover.ts"
 import { isEnriched } from "./enrichment-rules.ts"
 import type { Inbox } from "./inbox.ts"
-import { keyOf, lookUp } from "./matching.ts"
+import { findMatch, isSurer, isUnasked, keyOf } from "./matching.ts"
 import type { Beatport } from "./ports.ts"
 import type { Processing } from "./processing.ts"
 import type { Role } from "./role.ts"
@@ -19,7 +19,7 @@ const PAUSE_MILLIS = 500
 /** How long to leave a catalog alone that can't be reached. */
 const RETRY_MILLIS = 60_000
 
-/** Whether tracks are looked up. After a sign-in that ran out they wait, rather than go without. */
+/** Whether tracks are enriched. After a sign-in that ran out they wait, rather than go without. */
 export const isEnriching = (role: Role, status: BeatportStatus): boolean =>
   role === "writer" && status.state !== "signed out"
 
@@ -37,24 +37,22 @@ export const openEnrichment = (
   Effect.gen(function* () {
     if (role === "reader") return
 
-    const lookUpTrack = Effect.fnUntraced(function* (track: InboxTrack, read: CachedRead) {
+    const enrich = Effect.fnUntraced(function* (track: InboxTrack, read: CachedRead) {
       const { work } = yield* inbox.seeNow(read, track.source)
       const query = inbox.queryOf(read, track.source, work)
+      if (!isUnasked(query, work.beatport ?? NO_RECORD)) return
       const key = keyOf(query)
-      const record = work.beatport
-      if (!record?.match && !record?.kept && !record?.asked.includes(key)) {
-        const found = yield* lookUp(beatport, query, read.tags.album)
-        yield* processing.recordLookup(read, key, (now) =>
-          now.match || now.kept
-            ? null
-            : {
-                ...now,
-                asked: withAsked(now.asked, key),
-                match: found.match && { ...keptTrack(found.match), by: found.by },
-                candidates: found.match ? [] : found.candidates.map(keptTrack),
-              },
-        )
-      }
+      const found = yield* findMatch(beatport, query, read.tags.album)
+      yield* processing.recordMatch(read, key, (now) => {
+        if (!isUnasked(query, now)) return null
+        const asked = withAsked(now.asked, key)
+        if (found.match && isSurer(found.by, now.match?.by ?? null)) {
+          return { ...now, asked, match: { ...recordedTrack(found.match), by: found.by }, candidates: [] }
+        }
+        // Another file of the Work may have found some.
+        const isBetter = !now.match && !found.match && found.candidates.length > 0
+        return { ...now, asked, candidates: isBetter ? found.candidates.map(recordedTrack) : now.candidates }
+      })
     })
 
     /** Downloads a match's cover, to see what it is. */
@@ -63,7 +61,7 @@ export const openEnrichment = (
       const url = work.beatport?.match?.cover
       if (!url || work.ownCovers.includes(formatFromPath(read.path))) return
       const isSeen = work.beatport?.cover?.url === url
-      if (isSeen && (work.beatport?.cover?.side === null || (yield* tracks.cover(url)))) return
+      if (isSeen && (work.beatport?.cover?.side === null || (yield* tracks.hasCover(url)))) return
       const bytes = yield* beatport.cover(url)
       const side = bytes
         ? yield* normaliseCover(bytes).pipe(
@@ -74,7 +72,7 @@ export const openEnrichment = (
         : null
       if (bytes && side !== null) yield* tracks.keepCover(url, bytes)
       const key = keyOf(inbox.queryOf(read, track.source, work))
-      yield* processing.recordLookup(read, key, (now) =>
+      yield* processing.recordMatch(read, key, (now) =>
         now.match?.cover === url ? { ...now, cover: { url, side } } : null,
       )
     })
@@ -82,11 +80,17 @@ export const openEnrichment = (
     /** Tracks that couldn't be asked about. They go last, so one that never can be doesn't hold up the rest. */
     const failed = new Set<string>()
 
+    /** Tracks with nothing left to ask, as they were shown then. A track that changes is shown anew. */
+    const settled = new WeakSet<InboxTrack>()
+
     const sweep = Effect.gen(function* () {
-      const list = (yield* inbox.list).filter(({ track, read }) => isEnriched(track.source) && read.identity !== "")
+      const list = (yield* inbox.list).filter(
+        ({ track, read }) => isEnriched(track.source) && read.identity !== "" && !settled.has(track),
+      )
       const isLater = ({ track }: (typeof list)[number]) => (failed.has(track.path) ? 1 : 0)
       for (const { track, read } of list.toSorted((a, b) => isLater(a) - isLater(b))) {
-        yield* Effect.andThen(lookUpTrack(track, read), fetchCover(track, read)).pipe(
+        yield* Effect.andThen(enrich(track, read), fetchCover(track, read)).pipe(
+          Effect.tap(() => Effect.sync(() => settled.add(track))),
           Effect.catchTag(["ChangeFailed", "FileIoFailed"], (error) =>
             Effect.logWarning(`Enrichment of ${track.path}`, error),
           ),
