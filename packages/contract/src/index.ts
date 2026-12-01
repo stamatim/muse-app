@@ -39,6 +39,19 @@ export type MissingField = typeof MissingField.Type
 export const Keeper = Schema.Struct({ path: Schema.String, format: Schema.String })
 export type Keeper = typeof Keeper.Type
 
+/** Whether rekordbox has a file, on any Mac. */
+export const RekordboxUse = Schema.Struct({
+  /** `unknown` when no Mac is known to have it, but one couldn't read its database. */
+  state: Schema.Literals(["checking", "clear", "imported", "unknown"]),
+  /** The Macs that have it. */
+  machines: Schema.Array(Schema.String),
+  /** The Macs that couldn't read their database. They may be in `machines` too, from before. */
+  unreadable: Schema.Array(Schema.String),
+  /** The files they have, when there are several of the Work. */
+  paths: Schema.Array(Schema.String),
+})
+export type RekordboxUse = typeof RekordboxUse.Type
+
 export const InboxTrack = Schema.Struct({
   /** Relative to the vault root, with `/` separators (ADR-0020). */
   path: Schema.String,
@@ -61,7 +74,12 @@ export const InboxTrack = Schema.Struct({
   format: Schema.String,
   durationSecs: Schema.NullOr(Schema.Number),
   /** The Library's file of this Work. Approving moves it to Cold storage. */
-  keeper: Schema.NullOr(Keeper),
+  keeper: Schema.NullOr(Schema.Struct({ ...Keeper.fields, rekordbox: RekordboxUse })),
+  /**
+   * Set when the Keeper may be in rekordbox, so only `ResolveCard` may swap it. `upgrade` is the
+   * Upgrade available card; `replace` is the same question about a file that is no better.
+   */
+  swap: Schema.NullOr(Schema.Literals(["upgrade", "replace"])),
 })
 export type InboxTrack = typeof InboxTrack.Type
 
@@ -93,6 +111,16 @@ export const ColdTrack = Schema.Struct({
   keeper: Schema.NullOr(Keeper),
 })
 export type ColdTrack = typeof ColdTrack.Type
+
+export const LibraryTrack = Schema.Struct({
+  path: Schema.String,
+  title: Text,
+  artist: Text,
+  format: Schema.String,
+  durationSecs: Schema.NullOr(Schema.Number),
+  rekordbox: RekordboxUse,
+})
+export type LibraryTrack = typeof LibraryTrack.Type
 
 export class VaultUnavailable extends Schema.TaggedError<VaultUnavailable>()("VaultUnavailable", {
   path: Schema.String,
@@ -135,8 +163,8 @@ export const Cover = Schema.Struct({ mime: Schema.String, bytes: Schema.Uint8Arr
 /** Largest image file the UI may send for a cover. */
 export const MAX_COVER_BYTES = 25_000_000
 
-/** `duplicate` and `replace` are Muse's own doing. */
-export const Action = Schema.Literals(["approve", "unprocess", "set cover", "duplicate", "replace", "restore"])
+/** `duplicate` and `replace` are Muse's own doing. `keep` is the user turning a swap down. */
+export const Action = Schema.Literals(["approve", "unprocess", "set cover", "duplicate", "replace", "restore", "keep"])
 export type Action = typeof Action.Type
 
 /** One thing Muse did, as History shows it. */
@@ -195,6 +223,12 @@ export class MuseRpcs extends RpcGroup.make(
     success: Moved,
     error: Schema.Union([NotReady, NotWriter, NameTaken, ChangeFailed]),
   }),
+  /** Answers whether to swap a Keeper that may be in rekordbox. Keeping it moves the Inbox file to Cold storage. */
+  Rpc.make("ResolveCard", {
+    payload: { path: Schema.String, choice: Schema.Literals(["swap", "keep"]) },
+    success: Moved,
+    error: Schema.Union([NotReady, NotWriter, NameTaken, ChangeFailed]),
+  }),
   /** Moves a Library track back to its Source's Inbox folder. */
   Rpc.make("Unprocess", {
     payload: { path: Schema.String },
@@ -209,6 +243,8 @@ export class MuseRpcs extends RpcGroup.make(
   }),
   /** Everything in Cold storage, then again after every change. */
   Rpc.make("WatchColdStorage", { success: Schema.Array(ColdTrack), stream: true }),
+  /** Every file in the Library that has been read, then again after every change. */
+  Rpc.make("WatchLibrary", { success: Schema.Array(LibraryTrack), stream: true }),
   /** Makes an image the cover of an Inbox track. */
   Rpc.make("SetCover", {
     payload: { path: Schema.String, image: Schema.Uint8Array },

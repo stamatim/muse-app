@@ -37,7 +37,7 @@ A second file with the same audio as an existing file. In the same format it is 
 _Avoid_: copy, dupe
 
 **Upgrade available**:
-The state of a Keeper that is already in rekordbox when a better-format file of the same audio arrives. Muse never swaps such a Keeper silently.
+The state of a Keeper that is in rekordbox, or may be, when a better-format file of the same audio arrives. Muse never swaps such a Keeper silently.
 
 ### Processing
 

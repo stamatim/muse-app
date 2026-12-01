@@ -13,5 +13,6 @@ The previous app had Rust and TypeScript implementations of the same vault logic
 ## Consequences
 
 - The napi boundary is narrow and uses plain data: paths in, tags, identities, and rekordbox rows out. No library rules live in Rust.
-- Reading `master.db` relies on a reverse-engineered SQLCipher key. If it fails, Muse reports "rekordbox status unknown" and asks before any swap. Muse never writes to rekordbox's database.
+- Reading `master.db` relies on a reverse-engineered SQLCipher key. If it fails, Muse reports "rekordbox status unknown" and asks before any swap. Muse never writes to rekordbox's database: it opens a private copy of it, because even a read-only SQLite connection can create a `-shm` file and take locks.
+- `rbox` is pinned to 0.1.5, the last release under MIT or Apache-2.0. Later ones are GPL-3.0, which would reach Muse itself as soon as a build is shared.
 - The player crates (`crates/player`, `native/player`) are set aside with the player (ADR-0016), not deleted.

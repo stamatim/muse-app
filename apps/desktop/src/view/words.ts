@@ -3,6 +3,7 @@ import {
   type HistoryEntry,
   type InboxTrack,
   type MissingField,
+  type RekordboxUse,
   SOURCES,
   type WriterStatus,
 } from "@muse/contract"
@@ -72,6 +73,7 @@ const ATTEMPTS = {
   duplicate: "Move Duplicate to Cold storage",
   replace: "Replace the Keeper",
   restore: "Restore from Cold storage",
+  keep: "Keep the current file",
 }
 const ACTIONS = {
   approve: "Approved",
@@ -80,6 +82,7 @@ const ACTIONS = {
   duplicate: "Duplicate moved to Cold storage",
   replace: "Replaced the Keeper",
   restore: "Restored from Cold storage",
+  keep: "Moved to Cold storage, kept the Keeper",
 }
 
 export const actionText = ({ action, state }: HistoryEntry): string => (state === "failed" ? ATTEMPTS : ACTIONS)[action]
@@ -100,9 +103,57 @@ export const undoneText = ({ action, from, replaced }: HistoryEntry): string => 
 }
 
 /** The Keeper a track has already, and what becomes of it. */
-export const keeperSentence = ({ keeper }: InboxTrack): string | null =>
-  keeper &&
-  `The same recording is in the Library as ${fileName(keeper.path)}. Once this one is approved, that file goes to Cold storage.`
+export const keeperSentence = ({ keeper, swap }: InboxTrack): string | null =>
+  keeper && !swap
+    ? `The same recording is in the Library as ${fileName(keeper.path)}. Once this one is approved, that file goes to Cold storage.`
+    : null
+
+const LIST = new Intl.ListFormat("en")
+
+export const swapBadge = (swap: NonNullable<InboxTrack["swap"]>): string =>
+  swap === "upgrade" ? "Upgrade available" : "Already in the Library"
+
+/** Why Muse asks before it swaps a Keeper. */
+export const swapSentence = ({ keeper }: InboxTrack): string | null => {
+  if (!keeper) return null
+  const { state, machines, unreadable } = keeper.rekordbox
+  const file = fileName(keeper.path)
+  return state === "imported"
+    ? `${file} is in rekordbox on ${LIST.format(machines)}, so swapping it can lose its cues.`
+    : `${unreadableText(unreadable)}, so ${file} may have cues there.`
+}
+
+/** What to do in rekordbox around a swap, in order. */
+export const relinkSteps = ({ keeper, targetName }: InboxTrack): readonly string[] => {
+  if (!keeper) return []
+  const { state, machines, paths } = keeper.rekordbox
+  const where = state === "imported" ? `On ${LIST.format(machines)}` : "On each Mac that has it in rekordbox"
+  const check =
+    "Check the cues and beat grid. rekordbox may not reuse them for another file. Undo puts the old one back."
+  const old = paths.length > 0 ? paths : [keeper.path]
+  if (old.every((path) => path === `Library/${targetName}`)) {
+    return ["Swap here. The new file gets the old one’s name, so there is nothing to relink.", `${where}: ${check}`]
+  }
+  return [
+    "Swap here. The old file moves to Cold storage, so rekordbox shows the track as missing. Don’t import the new file.",
+    `${where}, wait for Syncthing, then choose File > Display All Missing Files in rekordbox.`,
+    `Select ${LIST.format(old.map(fileName))}, click Relocate and choose ${targetName} in the Library.`,
+    check,
+  ]
+}
+
+export const swappedText = (track: InboxTrack, path: string): string => {
+  const use = track.keeper?.rekordbox
+  const where = use?.state === "imported" ? ` on ${LIST.format(use.machines)}` : " where it has the old file"
+  return `${fileName(path)} is the Keeper now. Relink it in rekordbox${where}.`
+}
+
+export const rekordboxText = ({ state, machines }: RekordboxUse): string =>
+  ({ imported: LIST.format(machines), clear: "", unknown: "unknown", checking: "checking" })[state]
+
+/** What can't be told, when a Mac's rekordbox can't be read. */
+export const unreadableText = (machines: readonly string[]): string =>
+  `rekordbox’s database can’t be read on ${LIST.format(machines)}`
 
 export const coldSentence = ({ reason, keeper }: ColdTrack): string => {
   if (keeper) return `${reason === "replaced" ? "Replaced by" : "Same recording as"} ${keeper.path}`
@@ -110,7 +161,7 @@ export const coldSentence = ({ reason, keeper }: ColdTrack): string => {
   return reason === "replaced" ? "What replaced it isn’t in the Library now" : "Not moved here by Muse"
 }
 
-export const coldName = (track: ColdTrack): string =>
+export const storedName = (track: Pick<ColdTrack, "title" | "artist" | "fileName">): string =>
   track.title ? [track.artist, track.title].filter(Boolean).join(" - ") : track.fileName
 
 const DAY = new Intl.DateTimeFormat("en", { weekday: "long", day: "numeric", month: "long", year: "numeric" })

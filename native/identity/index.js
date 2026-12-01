@@ -704,6 +704,7 @@ module.exports.fingerprintSimilarity = nativeBinding.fingerprintSimilarity
 module.exports.probe = nativeBinding.probe
 module.exports.probeAsync = nativeBinding.probeAsync
 module.exports.readCover = nativeBinding.readCover
+module.exports.readRekordbox = nativeBinding.readRekordbox
 module.exports.readTags = nativeBinding.readTags
 module.exports.removeCover = nativeBinding.removeCover
 module.exports.sameRecording = nativeBinding.sameRecording

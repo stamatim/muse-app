@@ -8,6 +8,7 @@ import {
   MuseFsLive,
   MuseServerLayer,
   NativeIdentityLive,
+  RekordboxReaderLive,
   Shell,
   VaultWatcherLive,
 } from "@muse/domain"
@@ -20,6 +21,7 @@ const edges = Layer.mergeAll(
   Layer.succeed(Shell, { chooseFolder: Effect.promise(chooseFolder) }),
   VaultWatcherLive,
   NativeIdentityLive,
+  RekordboxReaderLive,
   // MUSE_STATE_FILE points a development run at a throwaway vault.
   machineStateLayer(process.env.MUSE_STATE_FILE ?? join(userDataDir(), "machine.json")).pipe(
     Layer.provideMerge(MuseFsLive),

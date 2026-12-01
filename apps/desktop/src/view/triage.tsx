@@ -4,12 +4,24 @@ import { Cause, Exit } from "effect"
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react"
 import { type InboxTrack, MAX_COVER_BYTES, type Source } from "@muse/contract"
 
-import { approveAtom, setCoverAtom } from "./client.ts"
+import { approveAtom, resolveCardAtom, setCoverAtom } from "./client.ts"
 import { Cover } from "./cover.tsx"
 import { Inspector } from "./inspector.tsx"
 import { Badge, SectionTitle } from "./ui.tsx"
 import { useIsWriter } from "./writer.tsx"
-import { duration, errorText, missingBadge, missingSentence, placeInInbox, trackName } from "./words.ts"
+import {
+  duration,
+  errorText,
+  fileName,
+  missingBadge,
+  missingSentence,
+  placeInInbox,
+  relinkSteps,
+  swapBadge,
+  swappedText,
+  swapSentence,
+  trackName,
+} from "./words.ts"
 
 const imageIn = (data: DataTransfer | null): File | undefined =>
   [...(data?.files ?? [])].find((file) => file.type.startsWith("image/"))
@@ -18,6 +30,7 @@ const imageIn = (data: DataTransfer | null): File | undefined =>
 const useActions = (undo: (entry: string) => Promise<void>) => {
   const toasts = Toast.useToastManager()
   const approve = useAtomSet(approveAtom, { mode: "promiseExit" })
+  const resolveCard = useAtomSet(resolveCardAtom, { mode: "promiseExit" })
   const setCover = useAtomSet(setCoverAtom, { mode: "promiseExit" })
   const [busy, setBusy] = useState(false)
 
@@ -47,6 +60,29 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
         },
       })
       return true
+    },
+    resolve: async (track: InboxTrack, choice: "swap" | "keep") => {
+      setBusy(true)
+      const exit = await resolveCard({ payload: { path: track.path, choice } })
+      setBusy(false)
+      if (Exit.isFailure(exit)) {
+        complain(exit.cause)
+        return
+      }
+      const { path, entry } = exit.value
+      toasts.add({
+        id: entry,
+        description: choice === "swap" ? swappedText(track, path) : `${fileName(track.path)} moved to Cold storage`,
+        // Relinking is still to be done, so that one stays longer.
+        ...(choice === "swap" ? { timeout: 30_000 } : {}),
+        actionProps: {
+          children: "Undo",
+          onClick: () => {
+            toasts.close(entry)
+            void undo(entry)
+          },
+        },
+      })
     },
     setCover: async (path: string, file: File) => {
       // Checked here as well, so a huge file is never sent.
@@ -188,7 +224,7 @@ export const Triage = ({
                     <div
                       key={track.path}
                       {...itemProps(track)}
-                      className={`flex flex-col items-start gap-2 rounded-2xl bg-card p-4 ${
+                      className={`flex flex-col items-start gap-2 rounded-2xl bg-card p-4 ${track.swap ? "col-span-full" : ""} ${
                         track === selected ? "shadow-[0_0_0_2px_var(--brand-solid)]" : "shadow-sm"
                       } ${ring(track)}`}
                     >
@@ -243,6 +279,7 @@ export const Triage = ({
           libraryRead={libraryLeft === 0}
           dropping={dropOn === selected.path}
           onApprove={() => void approve(selected)}
+          onResolve={(choice) => void actions.resolve(selected, choice)}
         />
       )}
     </>
@@ -263,13 +300,24 @@ const Card = ({ track }: { track: InboxTrack }) => (
     {track.state === "unplayable" ? (
       <Badge tone="danger">Unplayable</Badge>
     ) : (
-      <Badge tone="warning">{missingBadge(track.missing)}</Badge>
+      <Badge tone="warning">{track.swap ? swapBadge(track.swap) : missingBadge(track.missing)}</Badge>
     )}
     <div className="w-full min-w-0">
       <div className="truncate text-heading-sm">{trackName(track)}</div>
       <div className="text-body-sm text-fg-secondary">
-        {track.state === "unplayable" ? "Muse can’t decode this file." : `Needs ${missingSentence(track.missing)}.`}
+        {track.state === "unplayable"
+          ? "Muse can’t decode this file."
+          : track.swap
+            ? swapSentence(track)
+            : `Needs ${missingSentence(track.missing)}.`}
       </div>
+      {track.swap && (
+        <ol className="my-2 flex max-w-prose list-decimal flex-col gap-1 pl-5 text-body-sm marker:text-fg-tertiary">
+          {relinkSteps(track).map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      )}
       <div className="truncate font-mono text-caption leading-[18px] text-fg-tertiary">
         {track.source} · {placeInInbox(track)}
       </div>

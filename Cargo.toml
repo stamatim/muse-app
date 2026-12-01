@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/identity", "native/identity"]
+members = ["crates/identity", "crates/rekordbox", "native/identity"]
 # Set aside with the player (ADR-0016). See crates/player/README.md.
 exclude = ["crates/player", "native/player"]
 resolver = "2"

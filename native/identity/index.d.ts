@@ -43,12 +43,24 @@ export interface JsProbeResult {
   tags: JsAudioTags
 }
 
+/**
+ * What rekordbox has. `paths` is null when nothing has changed since `stamp`, and `stamp` when
+ * rekordbox was never set up.
+ */
+export interface JsRekordboxReading {
+  stamp?: string
+  paths?: Array<string>
+}
+
 export declare function probe(path: string): JsProbeResult
 
 /** `probe` on a worker thread. Decoding a whole track would otherwise block every other message. */
 export declare function probeAsync(path: string): Promise<JsProbeResult>
 
 export declare function readCover(path: string): JsCoverArt | null
+
+/** Never writes to, or locks, anything of rekordbox's. Rejects when its database can't be read. */
+export declare function readRekordbox(home: string, since?: string | undefined | null): Promise<JsRekordboxReading>
 
 export declare function readTags(path: string): JsAudioTags
 

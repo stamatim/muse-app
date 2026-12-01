@@ -3,70 +3,17 @@ import { Effect } from "effect"
 import { copyFileSync, linkSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { convertWavToAiff } from "@muse/identity"
-import type { InboxState } from "@muse/contract"
 import { parse, stringify } from "yaml"
 
 import { FileMoveFailed } from "../errors.ts"
 import { sha256 } from "../journal.ts"
 import { type Harness, withHarness } from "./harness.ts"
+import { BETTER, files, filesBecome, KEEPER, libraryRead, put, seen, staysSo, until, withKeeper } from "./keepers.ts"
 import { picture } from "./pictures.ts"
 
 const FIXTURES = new URL("../../../../crates/identity/tests/fixtures/", import.meta.url)
 
-type Options = { readonly freq?: number; readonly title?: string; readonly cover?: number | null }
-
-/** Puts a file in any room. The fake native module keys tags by audio, so every copy has the same ones. */
-const put = (muse: Harness, path: string, { freq = 440, title = "Oxbow", cover = 800 }: Options = {}) =>
-  Effect.gen(function* () {
-    muse.place(path, { freq })
-    yield* muse.engine.writeTags(muse.abs(path), { title, artist: "Noor Hask", hasCover: false })
-    if (cover) yield* muse.engine.writeCover(muse.abs(path), "image/jpeg", yield* picture("jpeg", cover, cover))
-    muse.emit(path)
-  })
-
-const files = (muse: Harness): string[] =>
-  ["Inbox", "Library", "Cold storage"]
-    .flatMap((room) =>
-      readdirSync(muse.abs(room), { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile())
-        .map((entry) => join(entry.parentPath, entry.name).slice(muse.vault.length + 1)),
-    )
-    .sort()
-
 const bytes = (muse: Harness, path: string) => sha256(readFileSync(muse.abs(path)))
-
-/** Lets time pass until something is so. */
-const until = <E>(muse: Harness, what: string, check: Effect.Effect<boolean, E>) =>
-  Effect.gen(function* () {
-    for (let turn = 0; turn < 150; turn++) {
-      if (yield* check) return
-      yield* muse.pass(500)
-    }
-    throw new Error(`Never happened: ${what}. Files: ${files(muse).join(", ")}`)
-  })
-
-const filesBecome = (muse: Harness, expected: readonly string[]) =>
-  until(
-    muse,
-    expected.join(", "),
-    Effect.sync(() => JSON.stringify(files(muse)) === JSON.stringify([...expected].sort())),
-  ).pipe(
-    // Whatever Muse does, it has finished doing it.
-    Effect.andThen(muse.pass(1_000)),
-  )
-
-const staysSo = (muse: Harness, expected: readonly string[]) =>
-  Effect.gen(function* () {
-    for (let turn = 0; turn < 12; turn++) yield* muse.pass(500)
-    expect(files(muse)).toEqual([...expected].sort())
-  })
-
-const seen = (muse: Harness, path: string, check: (track: InboxState["tracks"][number]) => boolean = () => true) =>
-  muse
-    .inboxWhen((s) => s.tracks.some((t) => t.path === path && t.state === "read" && check(t)))
-    .pipe(Effect.map((s) => s.tracks.find((t) => t.path === path)!))
-
-const libraryRead = (muse: Harness) => muse.inboxWhen((s) => s.libraryLeft === 0)
 
 const summary = (muse: Harness) =>
   Effect.map(muse.history, (entries) => entries.map(({ action, state, undoable }) => [action, state, undoable]))
@@ -77,17 +24,6 @@ const coldWhen = (muse: Harness, check: (path: readonly string[]) => boolean) =>
     "Cold storage listing",
     Effect.map(muse.coldStorage, (tracks) => check(tracks.map(({ path }) => path))),
   ).pipe(Effect.andThen(muse.coldStorage))
-
-const KEEPER = "Library/Noor Hask - Oxbow.mp3"
-const BETTER = "Library/Noor Hask - Oxbow.aiff"
-
-/** A vault with one Keeper in it. */
-const withKeeper = (muse: Harness, path = KEEPER, options?: Options) =>
-  Effect.gen(function* () {
-    yield* put(muse, path, options)
-    yield* muse.open
-    yield* libraryRead(muse)
-  })
 
 describe("a Duplicate in the same format", () => {
   it.effect("goes to Cold storage on its own, and the Keeper is untouched", () =>
@@ -655,7 +591,7 @@ describe("undoing", () => {
         yield* filesBecome(muse, [KEEPER, "Cold storage/Duplicates/x.mp3"])
         expect(yield* muse.client.Undo({ entry: null })).toMatchObject({ action: "duplicate", state: "undone" })
         yield* staysSo(muse, [path, KEEPER])
-        expect((yield* seen(muse, path)).keeper).toEqual({ path: KEEPER, format: "mp3" })
+        expect((yield* seen(muse, path)).keeper).toMatchObject({ path: KEEPER, format: "mp3" })
         yield* muse.restart
         yield* seen(muse, path)
         yield* staysSo(muse, [path, KEEPER])
@@ -1129,6 +1065,8 @@ describe("no recording is ever lost", () => {
             const entry = entries[pick(Math.max(1, entries.length))]?.id ?? null
             const commands: readonly Effect.Effect<unknown, unknown>[] = [
               muse.client.Approve({ path }),
+              muse.client.ResolveCard({ path, choice: "swap" }),
+              muse.client.ResolveCard({ path, choice: "keep" }),
               muse.client.Unprocess({ path }),
               muse.client.Restore({ path }),
               muse.client.Undo({ entry: null }),

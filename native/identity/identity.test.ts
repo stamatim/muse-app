@@ -1,9 +1,9 @@
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, test } from "bun:test"
 
-import { convertWavToAiff, probe, probeAsync, readCover, readTags, sameWork, writeCover, writeTags } from "./index.js"
+import { convertWavToAiff, probe, probeAsync, readCover, readRekordbox, readTags, sameWork, writeCover, writeTags } from "./index.js"
 
 const writeSineWav = (path: string, freq: number) => {
   const sampleRate = 44100
@@ -100,5 +100,20 @@ describe("native identity", () => {
     await Bun.sleep(1)
     expect(ticked).toBe(true)
     expect((await probeAsync(join(path, "missing.wav"))).playable).toBe(false)
+  })
+})
+
+describe("rekordbox", () => {
+  const home = () => mkdtempSync(join(tmpdir(), "muse-home-"))
+
+  test("a home without it has no stamp and no files", async () => {
+    expect(await readRekordbox(home(), null)).toEqual({ paths: [] })
+  })
+
+  test("a database that can't be read is a rejection, not an empty list", async () => {
+    const dir = join(home(), "Library/Pioneer/rekordbox")
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, "master.db"), "not a database")
+    expect(readRekordbox(join(dir, "../../.."), null)).rejects.toThrow("can’t be read")
   })
 })

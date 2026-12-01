@@ -1,16 +1,17 @@
 import { Effect, Queue, Stream, SubscriptionRef } from "effect"
 import { basename } from "node:path"
-import type { ColdReason, ColdTrack, InboxTrack, Keeper } from "@muse/contract"
+import type { ColdReason, ColdTrack, InboxTrack, Keeper, LibraryTrack } from "@muse/contract"
 
 import { formatFromPath } from "./audio.ts"
 import type { Inbox } from "./inbox.ts"
 import { COLD_FOLDERS, type Processing } from "./processing.ts"
+import type { Rekordbox } from "./rekordbox.ts"
 import type { Role } from "./role.ts"
 import type { Stored } from "./stored.ts"
 import type { CachedRead } from "./track-cache.ts"
 import type { Tracks } from "./tracks.ts"
 import type { Vault } from "./vault.ts"
-import { bestOf, type Works } from "./works.ts"
+import { bestOf, formatRank, type Works } from "./works.ts"
 
 /** Changes come in bursts; one look covers them all. */
 const PAUSE_MILLIS = 500
@@ -26,6 +27,17 @@ const keeperOf = (copies: readonly CachedRead[]): Keeper | null => {
   return best && { path: best.path, format: best.format }
 }
 
+type InboxKeeper = NonNullable<InboxTrack["keeper"]>
+
+/** The track with its Keeper. One that rekordbox may have turns Ready into a question. */
+export const besideKeeper = (track: InboxTrack, keeper: InboxKeeper | null): InboxTrack => {
+  const isAsking =
+    track.lane === "ready" && (keeper?.rekordbox.state === "imported" || keeper?.rekordbox.state === "unknown")
+  if (!keeper || !isAsking) return { ...track, keeper }
+  const isBetter = formatRank(track.format) > formatRank(keeper.format)
+  return { ...track, keeper, lane: "attention", swap: isBetter ? "upgrade" : "replace" }
+}
+
 /** Finds every file's Keeper and, on the Writer, makes the moves that need no one's say-so. */
 export const openDuplicates = (
   vault: Vault,
@@ -35,10 +47,12 @@ export const openDuplicates = (
   inbox: Inbox,
   works: Works,
   processing: Processing,
+  rekordbox: Rekordbox,
 ) =>
   Effect.gen(function* () {
-    const keepers = yield* SubscriptionRef.make<ReadonlyMap<string, Keeper>>(new Map())
+    const keepers = yield* SubscriptionRef.make<ReadonlyMap<string, InboxKeeper>>(new Map())
     const cold = yield* SubscriptionRef.make<readonly ColdTrack[]>([])
+    const library = yield* SubscriptionRef.make<readonly LibraryTrack[]>([])
     const libraryLeft = yield* SubscriptionRef.make<number | null>(null)
     /** Moves that failed, to the revision they failed for. Not tried again until the file changes. */
     const failed = new Map<string, string>()
@@ -74,12 +88,30 @@ export const openDuplicates = (
       yield* show(libraryLeft, stored.libraryLeft())
       const list = yield* inbox.list
       const inLibrary = works.inLibrary()
-      const found = new Map<string, Keeper>()
+      const found = new Map<string, InboxKeeper>()
       for (const { track, read } of list) {
-        const keeper = keeperOf(yield* inLibrary(read))
-        if (keeper) found.set(track.path, keeper)
+        const copies = yield* inLibrary(read)
+        const keeper = keeperOf(copies)
+        if (!keeper) continue
+        found.set(track.path, { ...keeper, rekordbox: yield* rekordbox.useOf(copies.map(({ path }) => path)) })
       }
       yield* show(keepers, found)
+
+      const inRoom = [...tracks.reads.values()].filter(({ path }) => path.startsWith(`${basename(vault.library)}/`))
+      const shelved = yield* Effect.forEach(inRoom, (read) =>
+        Effect.map(rekordbox.useOf([read.path]), (use): LibraryTrack => ({
+          path: read.path,
+          title: read.tags.title,
+          artist: read.tags.artist,
+          format: read.format,
+          durationSecs: read.playable ? read.durationSecs : null,
+          rekordbox: use,
+        })),
+      )
+      yield* show(
+        library,
+        shelved.sort((a, b) => (a.path < b.path ? -1 : 1)),
+      )
 
       const prefix = `${basename(vault.coldStorage)}/`
       const inCold = [...tracks.reads.values()].filter(({ path }) => path.startsWith(prefix))
@@ -102,7 +134,7 @@ export const openDuplicates = (
     })
 
     const wake = yield* Queue.sliding<void>(1)
-    yield* Stream.merge(SubscriptionRef.changes(tracks.version), inbox.changes).pipe(
+    yield* Stream.merge(Stream.merge(SubscriptionRef.changes(tracks.version), inbox.changes), rekordbox.changes).pipe(
       Stream.runForEach(() => Queue.offer(wake, undefined)),
       Effect.forkScoped,
     )
@@ -117,6 +149,7 @@ export const openDuplicates = (
 
     return {
       keepers: SubscriptionRef.changes(keepers),
+      library: SubscriptionRef.changes(library),
       coldStorage: SubscriptionRef.changes(cold),
       libraryLeft: SubscriptionRef.changes(libraryLeft),
     }

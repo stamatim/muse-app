@@ -7,6 +7,7 @@ import {
   open as openFile,
   readdir,
   readFile,
+  realpath,
   rename,
   rm,
   stat,
@@ -42,6 +43,8 @@ export class MuseFs extends Context.Service<
     mkdirp(path: string): Effect.Effect<void, FileIoFailed>
     readDir(path: string): Effect.Effect<string[], FileIoFailed>
     stat(path: string): Effect.Effect<FileInfo, FileIoFailed>
+    /** With every symbolic link followed. */
+    realPath(path: string): Effect.Effect<string, FileIoFailed>
     readText(path: string): Effect.Effect<string, FileIoFailed>
     writeText(path: string, text: string): Effect.Effect<void, FileIoFailed>
     /** Readers, Syncthing and a crash see the old contents or the new, never half of them. */
@@ -99,6 +102,11 @@ export const makeNodeFs = (options: NodeFsOptions = {}): MuseFs["Service"] => ({
         return { mtimeMs: info.mtimeMs, size: info.size, isDirectory: info.isDirectory() }
       },
       catch: (cause) => ioFail("stat", path, cause),
+    }),
+  realPath: (path: string) =>
+    Effect.tryPromise({
+      try: () => realpath(path),
+      catch: (cause) => ioFail("realpath", path, cause),
     }),
   readText: (path: string) =>
     Effect.tryPromise({

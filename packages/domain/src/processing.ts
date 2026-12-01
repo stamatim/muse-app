@@ -9,6 +9,7 @@ import {
   NameTaken,
   NotReady,
   NotWriter,
+  type RekordboxUse,
 } from "@muse/contract"
 
 import { isAudioFile } from "./audio.ts"
@@ -19,6 +20,7 @@ import type { Inbox } from "./inbox.ts"
 import { isIgnoredPath } from "./inbox-files.ts"
 import { type CoverChange, isCover, isMove, type Journal, type JournalChange, partialCopy, sha256 } from "./journal.ts"
 import { readLeaveAlone, readSources, setLeaveAlone } from "./muse-system.ts"
+import type { Rekordbox } from "./rekordbox.ts"
 import type { Stored } from "./stored.ts"
 import type { CachedRead } from "./track-cache.ts"
 import type { Tracks } from "./tracks.ts"
@@ -51,6 +53,7 @@ export const openProcessing = (
   inbox: Inbox,
   works: Works,
   journal: Journal,
+  rekordbox: Rekordbox,
   /** Asked before each change. */
   mayChange: Effect.Effect<void, NotWriter>,
 ) =>
@@ -257,13 +260,51 @@ export const openProcessing = (
       )
     })
 
+    const useOf = (copies: readonly CachedRead[]) => rekordbox.useOf(copies.map((copy) => copy.path))
+
+    /** Whether rekordbox has none of these, on any Mac, right now. */
+    const isClear = Effect.fnUntraced(function* (copies: readonly CachedRead[]) {
+      if ((yield* useOf(copies)).state !== "clear") return false
+      yield* rekordbox.check
+      return (yield* useOf(copies)).state === "clear"
+    })
+
     const approve = (path: string) =>
       asOneChange(
         Effect.gen(function* () {
           const found = yield* current(path)
-          return yield* admit(found, yield* keepersOf(found.read), "approve")
+          const copies = yield* keepersOf(found.read)
+          if (copies.length > 0 && !(yield* isClear(copies))) {
+            const use = yield* useOf(copies)
+            return yield* new NotReady({ path, reason: askFirst(use) })
+          }
+          return yield* admit(found, copies, "approve")
         }),
       )
+
+    /** The user's answer to a swap that Muse won't make on its own. */
+    const resolveCard = (path: string, choice: "swap" | "keep") =>
+      asOneChange(
+        Effect.gen(function* () {
+          const found = yield* current(path)
+          const copies = yield* keepersOf(found.read)
+          if (copies.length === 0) {
+            return yield* new NotReady({ path, reason: "The Library doesn’t have this track any more." })
+          }
+          if (choice === "swap") return yield* admit(found, copies, "approve")
+          const id = yield* journal.newId
+          const to = yield* toDuplicates(found.read, id, "keep")
+          yield* noLongerLeftAlone(found.read)
+          return { path: to, entry: id }
+        }),
+      )
+
+    const toDuplicates = Effect.fnUntraced(function* (read: CachedRead, id: string, action: "duplicate" | "keep") {
+      const to = yield* coldPlace("duplicate", read.path)
+      const plan = { action, changes: [{ move: { from: read.path, to, identity: read.identity } }] } as const
+      yield* journaled(read.path, id, plan, moveTrack(read, to))
+      return to
+    })
 
     /** Whether another Inbox file of the same Work and format is the one to keep. */
     const hasBetterTwin = Effect.fnUntraced(function* (mine: Found) {
@@ -290,18 +331,12 @@ export const openProcessing = (
           if (track.state !== "read" || (yield* isLeftAlone(read))) return
           const copies = yield* keepersOf(read)
           const keeper = bestOf(copies)
-          if (keeper && formatRank(read.format) > formatRank(keeper.format)) {
+          const isBetter = !keeper || formatRank(read.format) > formatRank(keeper.format)
+          if (keeper && isBetter && (yield* isClear(copies))) {
             return yield* Effect.asVoid(admit(found, copies, "replace"))
           }
-          if (!keeper && !(yield* hasBetterTwin(found))) return
-
-          const to = yield* coldPlace("duplicate", path)
-          yield* journaled(
-            path,
-            yield* journal.newId,
-            { action: "duplicate", changes: [{ move: { from: path, to, identity: read.identity } }] },
-            moveTrack(read, to),
-          )
+          if (isBetter && !(yield* hasBetterTwin(found))) return
+          yield* toDuplicates(read, yield* journal.newId, "duplicate")
         }),
       )
 
@@ -479,12 +514,19 @@ export const openProcessing = (
       Effect.catch(() => Effect.succeed(null)),
     )
 
-    return { approve, unprocess, restore, resolve, setCover, undo, getCover }
+    return { approve, resolveCard, unprocess, restore, resolve, setCover, undo, getCover }
   })
 
 export type Processing = Effect.Success<ReturnType<typeof openProcessing>>
 
 const roomName = (folder: string): string => (folder === "Library" ? "the Library" : folder)
+
+const askFirst = (use: RekordboxUse): string => {
+  if (use.state === "imported") return `rekordbox has this track’s Keeper on ${use.machines.join(" and ")}.`
+  return use.state === "unknown"
+    ? "Muse can’t tell whether rekordbox has this track’s Keeper."
+    : "Muse is still checking whether rekordbox has this track’s Keeper."
+}
 
 const notReadyReason = (track: InboxTrack): string =>
   track.state === "unplayable"

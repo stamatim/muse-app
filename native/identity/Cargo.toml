@@ -10,6 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 muse-identity = { path = "../../crates/identity" }
+muse-rekordbox = { path = "../../crates/rekordbox" }
 napi = "3"
 napi-derive = "3"
 

@@ -142,6 +142,46 @@ pub fn convert_wav_to_aiff(source: String, dest: String) -> Result<()> {
     muse_identity::convert_wav_to_aiff(&source, &dest).map_err(|err| Error::from_reason(err.to_string()))
 }
 
+/// What rekordbox has. `paths` is null when nothing has changed since `stamp`, and `stamp` when
+/// rekordbox was never set up.
+#[napi(object)]
+pub struct JsRekordboxReading {
+    pub stamp: Option<String>,
+    pub paths: Option<Vec<String>>,
+}
+
+pub struct RekordboxTask {
+    home: String,
+    since: Option<String>,
+}
+
+#[napi]
+impl Task for RekordboxTask {
+    type Output = JsRekordboxReading;
+    type JsValue = JsRekordboxReading;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        use muse_rekordbox::Reading;
+        let reading = muse_rekordbox::read(std::path::Path::new(&self.home), self.since.as_deref())
+            .map_err(|err| Error::from_reason(err.to_string()))?;
+        Ok(match reading {
+            Reading::Absent => JsRekordboxReading { stamp: None, paths: Some(Vec::new()) },
+            Reading::Unchanged => JsRekordboxReading { stamp: self.since.take(), paths: None },
+            Reading::Read { stamp, paths } => JsRekordboxReading { stamp: Some(stamp), paths: Some(paths) },
+        })
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(output)
+    }
+}
+
+/// Never writes to, or locks, anything of rekordbox's. Rejects when its database can't be read.
+#[napi]
+pub fn read_rekordbox(home: String, since: Option<String>) -> AsyncTask<RekordboxTask> {
+    AsyncTask::new(RekordboxTask { home, since })
+}
+
 fn to_js_tags(tags: muse_identity::AudioTags) -> JsAudioTags {
     JsAudioTags {
         title: tags.title,

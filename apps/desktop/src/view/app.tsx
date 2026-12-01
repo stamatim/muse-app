@@ -12,6 +12,7 @@ import { onUndo } from "./channel-electrobun.ts"
 import { chooseVaultAtom, coldStorageAtom, inboxAtom, openVaultAtom } from "./client.ts"
 import { ColdStorage } from "./cold-storage.tsx"
 import { History } from "./history.tsx"
+import { Library } from "./library.tsx"
 import { Triage } from "./triage.tsx"
 import { Toasts } from "./toasts.tsx"
 import { Button } from "./ui.tsx"
@@ -85,7 +86,7 @@ const Welcome = ({ unavailable }: { unavailable: InboxState["unavailable"] }) =>
   )
 }
 
-type Place = Source | "All" | "Cold storage" | "History"
+type Place = Source | "All" | "Library" | "Cold storage" | "History"
 
 const Rooms = ({
   vault,
@@ -117,6 +118,8 @@ const Rooms = ({
           <div className="flex min-h-0 flex-1">
             {place === "History" ? (
               <History onUndo={undo} />
+            ) : place === "Library" ? (
+              <Library />
             ) : place === "Cold storage" ? (
               <ColdStorage onUndo={undo} />
             ) : (
@@ -174,6 +177,7 @@ const Sidebar = ({
           />
         ))}
         <div className="h-4" />
+        <PlaceToggle value="Library" label="Library" />
         <PlaceToggle
           value="Cold storage"
           label="Cold storage"

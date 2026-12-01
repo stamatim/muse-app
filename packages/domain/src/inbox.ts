@@ -58,6 +58,7 @@ export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
       format: formatFromPath(path),
       durationSecs: null,
       keeper: null,
+      swap: null,
     })
 
     const readTrack = (read: CachedRead, source: Source): InboxTrack => {

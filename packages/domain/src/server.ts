@@ -5,6 +5,7 @@ import {
   type ColdTrack,
   type HistoryEntry,
   type InboxState,
+  type LibraryTrack,
   MuseRpcs,
   NotReady,
   NotWriter,
@@ -13,11 +14,12 @@ import {
 
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
-import { openDuplicates } from "./duplicates.ts"
+import { besideKeeper, openDuplicates } from "./duplicates.ts"
 import { openInbox } from "./inbox.ts"
 import { openJournal } from "./journal.ts"
-import { MachineState, Shell, VaultWatcher } from "./ports.ts"
+import { MachineState, RekordboxReader, Shell, VaultWatcher } from "./ports.ts"
 import { openProcessing } from "./processing.ts"
+import { openRekordbox, type Rekordbox } from "./rekordbox.ts"
 import type { Role } from "./role.ts"
 import { openStored } from "./stored.ts"
 import { openTracks } from "./tracks.ts"
@@ -79,11 +81,12 @@ export const MuseServerLayer = MuseRpcs.toLayer(
   Effect.gen(function* () {
     const machine = yield* MachineState
     const shell = yield* Shell
-    const context = yield* Effect.context<MuseFs | IdentityEngine | VaultWatcher | MachineState>()
+    const context = yield* Effect.context<MuseFs | IdentityEngine | VaultWatcher | MachineState | RekordboxReader>()
     const appScope = yield* Effect.scope
     const state = yield* SubscriptionRef.make(NO_VAULT)
     const history = yield* SubscriptionRef.make<readonly HistoryEntry[]>([])
     const cold = yield* SubscriptionRef.make<readonly ColdTrack[]>([])
+    const library = yield* SubscriptionRef.make<readonly LibraryTrack[]>([])
     const writerStatus = yield* SubscriptionRef.make<WriterStatus | null>(null)
     const oneAtATime = yield* Semaphore.make(1)
 
@@ -91,11 +94,18 @@ export const MuseServerLayer = MuseRpcs.toLayer(
       readonly vault: Vault
       readonly scope: Scope.Closeable
       readonly writer: Writer
+      readonly rekordbox: Rekordbox
       rooms: Rooms
     } | null = null
 
     /** What one role sees of a vault. Opened afresh when the role changes. */
-    const openRooms = Effect.fnUntraced(function* (vault: Vault, vaultScope: Scope.Scope, writer: Writer, role: Role) {
+    const openRooms = Effect.fnUntraced(function* (
+      vault: Vault,
+      vaultScope: Scope.Scope,
+      writer: Writer,
+      rekordbox: Rekordbox,
+      role: Role,
+    ) {
       const scope = yield* Scope.fork(vaultScope)
       return yield* Effect.gen(function* () {
         if (role === "writer") yield* prepareVault(vault)
@@ -105,8 +115,8 @@ export const MuseServerLayer = MuseRpcs.toLayer(
         const inbox = yield* openInbox(vault, role, tracks)
         const stored = yield* openStored(vault, tracks)
         const works = yield* openWorks(vault, tracks)
-        const processing = yield* openProcessing(vault, tracks, stored, inbox, works, journal, writer.ensure)
-        const duplicates = yield* openDuplicates(vault, role, tracks, stored, inbox, works, processing)
+        const processing = yield* openProcessing(vault, tracks, stored, inbox, works, journal, rekordbox, writer.ensure)
+        const duplicates = yield* openDuplicates(vault, role, tracks, stored, inbox, works, processing, rekordbox)
         return { role, scope, inbox, journal, processing, duplicates }
       }).pipe(
         Scope.provide(scope),
@@ -121,10 +131,14 @@ export const MuseServerLayer = MuseRpcs.toLayer(
           SubscriptionRef.set(state, {
             vault: vaultInfo(vault),
             unavailable: null,
-            tracks: tracks.map((track) => ({ ...track, keeper: keepers.get(track.path) ?? null })),
+            tracks: tracks.map((track) => besideKeeper(track, keepers.get(track.path) ?? null)),
             libraryLeft,
           }),
         ),
+        Effect.forkIn(scope),
+      )
+      yield* duplicates.library.pipe(
+        Stream.runForEach((tracks) => SubscriptionRef.set(library, tracks)),
         Effect.forkIn(scope),
       )
       yield* duplicates.coldStorage.pipe(
@@ -145,7 +159,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
         const role = yield* now.writer.role
         if (role === now.rooms.role) return
         const before = now.rooms
-        const next = yield* openRooms(now.vault, now.scope, now.writer, role)
+        const next = yield* openRooms(now.vault, now.scope, now.writer, now.rekordbox, role)
         now.rooms = next
         yield* Scope.close(before.scope, Exit.void)
         yield* show(now.vault, next)
@@ -175,15 +189,18 @@ export const MuseServerLayer = MuseRpcs.toLayer(
 
           const previous = open
           const scope = yield* Scope.fork(appScope)
-          const [writer, rooms] = yield* Effect.gen(function* () {
+          const [writer, rekordbox, rooms] = yield* Effect.gen(function* () {
             yield* ignoreCache(vault)
             const writer = yield* openWriter(vault)
-            return [writer, yield* openRooms(vault, scope, writer, yield* writer.role)] as const
+            // For the whole time the vault is open: a reader reports what its rekordbox has, too.
+            const rekordbox = yield* openRekordbox(vault)
+            const rooms = yield* openRooms(vault, scope, writer, rekordbox, yield* writer.role)
+            return [writer, rekordbox, rooms] as const
           }).pipe(
             Scope.provide(scope),
             Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
           )
-          open = { vault, scope, writer, rooms }
+          open = { vault, scope, writer, rekordbox, rooms }
           if (previous) yield* Scope.close(previous.scope, Exit.void)
           yield* SubscriptionRef.set(state, { vault: info, unavailable: null, tracks: [], libraryLeft: null })
           yield* show(vault, rooms)
@@ -219,9 +236,11 @@ export const MuseServerLayer = MuseRpcs.toLayer(
 
     return {
       Approve: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.approve(path)),
+      ResolveCard: ({ path, choice }) => Effect.flatMap(asWriter(path), (open) => open.resolveCard(path, choice)),
       Unprocess: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.unprocess(path)),
       Restore: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.restore(path)),
       WatchColdStorage: () => SubscriptionRef.changes(cold).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
+      WatchLibrary: () => SubscriptionRef.changes(library).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
       SetCover: ({ path, image }) => Effect.flatMap(asWriter(path), (open) => open.setCover(path, image)),
       Undo: ({ entry }) => Effect.flatMap(asWriter(""), (open) => open.undo(entry)),
       WatchHistory: () => SubscriptionRef.changes(history).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
