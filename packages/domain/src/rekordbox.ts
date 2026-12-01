@@ -1,14 +1,17 @@
-import { Effect, Schema, Semaphore, SubscriptionRef } from "effect"
+import { Clock, Effect, Schema, Semaphore, Stream, SubscriptionRef } from "effect"
 import { basename, dirname, join } from "node:path"
-import type { RekordboxUse } from "@muse/contract"
+import { ChangeFailed, NotReady, type RekordboxMac, type RekordboxUse } from "@muse/contract"
 import { parse, stringify } from "yaml"
 
 import { MuseFs, type FileInfo } from "./fs.ts"
 import { MachineState, RekordboxReader } from "./ports.ts"
-import type { Vault } from "./vault.ts"
+import { type Vault, withoutRoot } from "./vault.ts"
 
 /** How often this Mac's rekordbox, and the other Macs' files, are looked at. */
 export const REKORDBOX_MILLIS = 30_000
+
+/** How often a Mac whose rekordbox didn't change says so. */
+export const CHECK_IN_MILLIS = 10 * 60_000
 
 const STATUS_FILE = /^(?!.*\.sync-conflict-)[^.].*\.yaml$/
 
@@ -19,6 +22,8 @@ const Status = Schema.Struct({
   machine: Schema.String,
   /** `paths` is what was last known when the database couldn't be read. */
   state: Schema.Literals(["read", "unreadable"]),
+  /** When the database was last read. In this file, so it never arrives before the paths that go with it. */
+  checkedIn: Schema.NullOr(Schema.String.check(Schema.makeFilter((at: string) => !Number.isNaN(Date.parse(at))))),
   /** Relative to the vault root (ADR-0020). */
   paths: Schema.Array(Schema.String),
 })
@@ -26,11 +31,22 @@ type Status = typeof Status.Type
 
 const decodeStatus = Schema.decodeUnknownEffect(Status)
 
+const saysTheSame = (a: Status, b: Status): boolean =>
+  a.machine === b.machine && a.state === b.state && Bun.deepEquals(a.paths, b.paths)
+
 /** A folder, and where in the vault it is. */
 type Root = { readonly at: string; readonly prefix: string }
 
 /** What one Mac said, with its paths ready to look up. */
-type Machine = Pick<Status, "machine" | "state"> & { readonly keys: ReadonlySet<string> }
+type Machine = Pick<Status, "machine" | "state"> & {
+  readonly id: string
+  /** Null when never, Infinity for this Mac, which is looked at before every swap. */
+  readonly checkedIn: number | null
+  readonly keys: ReadonlySet<string>
+}
+
+/** A Library path, and when this machine first saw a file there. */
+type Place = { readonly path: string; readonly since: number }
 
 type Seen = {
   /** False until this Mac's rekordbox has been looked at once. */
@@ -41,22 +57,30 @@ type Seen = {
 /** The disk finds a file however its name is cased or composed, so rekordbox may spell it differently. */
 const keyOf = (path: string): string => path.normalize("NFC").toLowerCase()
 
-const toMachine = ({ machine, state, paths }: Status): Machine => ({
+const toMachine = (id: string, { machine, state, paths }: Status, checkedIn: number | null): Machine => ({
+  id,
   machine,
   state,
+  checkedIn,
   keys: new Set(paths.map(keyOf)),
 })
 
 const unique = (names: readonly string[]): string[] => [...new Set(names)].sort()
 
-const useIn = ({ isChecked, machines }: Seen, paths: readonly string[]): RekordboxUse => {
+const useIn = ({ isChecked, machines }: Seen, places: readonly Place[]): RekordboxUse => {
+  const paths = places.map(({ path }) => path)
   const owners = machines.filter(({ keys }) => paths.some((path) => keys.has(keyOf(path))))
   const unreadable = unique(machines.filter(({ state }) => state === "unreadable").map(({ machine }) => machine))
-  const isUnsure = unreadable.length > 0 ? "unknown" : "clear"
+  // It may have imported the file after it last said what it has.
+  const isBehind = ({ checkedIn, keys }: Machine) =>
+    places.some(({ path, since }) => (checkedIn ?? -1) <= since && checkedIn !== Infinity && !keys.has(keyOf(path)))
+  const behind = unique(machines.filter((mac) => mac.state === "read" && isBehind(mac)).map(({ machine }) => machine))
+  const isUnsure = unreadable.length > 0 || behind.length > 0 ? "unknown" : "clear"
   return {
     state: owners.length > 0 ? "imported" : isChecked ? isUnsure : "checking",
     machines: unique(owners.map(({ machine }) => machine)),
     unreadable,
+    behind,
     paths: paths.filter((path) => owners.some(({ keys }) => keys.has(keyOf(path)))),
   }
 }
@@ -78,7 +102,7 @@ export const openRekordbox = (vault: Vault) =>
 
     let stamp: string | null = null
     let own: Status | null = null
-    /** Null when the file doesn't hold `own` yet. */
+    /** What this Mac's file holds. */
     let written: Status | null = null
     const others = new Map<string, { readonly info: FileInfo | null; readonly machine: Machine }>()
 
@@ -127,24 +151,39 @@ export const openRekordbox = (vault: Vault) =>
       const saved = own ?? (yield* readStatus(ownName).pipe(Effect.catch(() => Effect.succeed(null))))
       if (!own) written = saved
       const machine = me.name
+      // Before reading: what is imported meanwhile may be missing from it.
+      const checkedIn = new Date(yield* Clock.currentTimeMillis).toISOString()
       const next = yield* reader.read(stamp).pipe(
         Effect.flatMap((reading) =>
           Effect.gen(function* () {
-            if (reading.state === "unchanged") return { machine, state: "read" as const, paths: saved?.paths ?? [] }
+            if (reading.state === "unchanged")
+              return { machine, state: "read" as const, checkedIn, paths: saved?.paths ?? [] }
             const paths = reading.state === "read" ? yield* toVaultPaths(reading.paths) : []
             stamp = reading.state === "read" ? reading.stamp : null
-            return { machine, state: "read" as const, paths }
+            return { machine, state: "read" as const, checkedIn, paths }
           }),
         ),
         Effect.tapError((error) => Effect.logWarning("rekordbox", error)),
-        Effect.catch(() => Effect.succeed({ machine, state: "unreadable" as const, paths: saved?.paths ?? [] })),
+        Effect.catch(() =>
+          Effect.succeed({
+            machine,
+            state: "unreadable" as const,
+            checkedIn: saved?.checkedIn ?? null,
+            paths: saved?.paths ?? [],
+          }),
+        ),
       )
-      if (!own || !Bun.deepEquals(own, next)) own = next
+      own = next
     })
 
     const share = Effect.fnUntraced(function* () {
       if (!own) return
-      if (written && Bun.deepEquals(own, written) && (yield* fs.exists(join(dir, ownName)))) return
+      const isDue =
+        !written ||
+        !saysTheSame(own, written) ||
+        // Either way round, in case the clock was set back.
+        Math.abs(Date.parse(own.checkedIn ?? "") - Date.parse(written.checkedIn ?? "")) >= CHECK_IN_MILLIS
+      if (!isDue && (yield* fs.exists(join(dir, ownName)))) return
       // A machine without rekordbox has nothing to say.
       if (!written && stamp === null && own.state === "read") return
       // An unplugged drive must not be recreated as a folder.
@@ -164,8 +203,12 @@ export const openRekordbox = (vault: Vault) =>
         const info = yield* fs.stat(join(dir, name))
         const known = others.get(name)
         if (known?.info && known.info.size === info.size && known.info.mtimeMs === info.mtimeMs) continue
+        const now = yield* Clock.currentTimeMillis
         const said = yield* readStatus(name).pipe(
-          Effect.map(toMachine),
+          // A clock that is ahead must not vouch for what comes later.
+          Effect.map((status) =>
+            toMachine(name, status, status.checkedIn === null ? null : Math.min(Date.parse(status.checkedIn), now)),
+          ),
           Effect.tapError((error) => Effect.logWarning(`rekordbox status ${name}`, error)),
           Effect.catch(() => Effect.succeed(null)),
         )
@@ -173,6 +216,8 @@ export const openRekordbox = (vault: Vault) =>
           // One that couldn't be read is tried again.
           info: said && info,
           machine: said ?? {
+            id: name,
+            checkedIn: known?.machine.checkedIn ?? null,
             machine: known?.machine.machine ?? name.replace(NAME_END, ""),
             state: "unreadable",
             // Whatever it said last still counts.
@@ -193,9 +238,12 @@ export const openRekordbox = (vault: Vault) =>
           Effect.tapError((error) => Effect.logWarning("rekordbox status", error)),
           Effect.catch(() => Effect.succeed(false)),
         )
-        if (own && shownOwn?.status !== own) shownOwn = { status: own, machine: toMachine(own) }
+        if (own && !(shownOwn && saysTheSame(own, shownOwn.status))) {
+          shownOwn = { status: own, machine: toMachine(ownName, own, Infinity) }
+        }
         const machines = [shownOwn!.machine, ...[...others.values()].map(({ machine }) => machine)]
-        if (!hadOthers) machines.push({ machine: "another Mac", state: "unreadable", keys: new Set() })
+        if (!hadOthers)
+          machines.push({ id: "", checkedIn: null, machine: "another Mac", state: "unreadable", keys: new Set() })
         const before = yield* SubscriptionRef.get(seen)
         const same =
           before.isChecked &&
@@ -216,7 +264,26 @@ export const openRekordbox = (vault: Vault) =>
     return {
       /** Looks again now, instead of at the next turn. */
       check,
-      useOf: (paths: readonly string[]) => Effect.map(SubscriptionRef.get(seen), (now) => useIn(now, paths)),
+      useOf: (places: readonly Place[]) => Effect.map(SubscriptionRef.get(seen), (now) => useIn(now, places)),
+      macs: Stream.map(SubscriptionRef.changes(seen), ({ machines }): readonly RekordboxMac[] =>
+        machines
+          // This Mac only when it has rekordbox.
+          .filter(({ id }) => id !== "" && (id !== ownName || written !== null))
+          .map(({ id, machine, state, checkedIn }) => ({
+            id,
+            name: machine,
+            thisMac: id === ownName,
+            isReadable: state === "read",
+            lastCheckIn: checkedIn === null || checkedIn === Infinity ? null : new Date(checkedIn).toISOString(),
+          })),
+      ),
+      forget: Effect.fnUntraced(function* (id: string) {
+        if (!others.has(id)) return yield* new NotReady({ path: "", reason: "Muse doesn’t know that Mac any more." })
+        yield* fs
+          .remove(join(dir, id))
+          .pipe(Effect.mapError(({ cause }) => new ChangeFailed({ path: "", reason: withoutRoot(vault, cause) })))
+        yield* check
+      }),
       changes: SubscriptionRef.changes(seen),
     }
   })

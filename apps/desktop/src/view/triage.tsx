@@ -62,8 +62,9 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
       return true
     },
     resolve: async (track: InboxTrack, choice: SwapChoice) => {
+      if (!track.keeper) return
       setBusy(true)
-      const exit = await resolveCard({ payload: { path: track.path, choice } })
+      const exit = await resolveCard({ payload: { path: track.path, choice, keeper: track.keeper } })
       setBusy(false)
       if (Exit.isFailure(exit)) {
         complain(exit.cause)

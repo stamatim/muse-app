@@ -9,6 +9,7 @@ import {
   MuseRpcs,
   NotReady,
   NotWriter,
+  type RekordboxMac,
   type WriterStatus,
 } from "@muse/contract"
 
@@ -87,6 +88,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     const history = yield* SubscriptionRef.make<readonly HistoryEntry[]>([])
     const cold = yield* SubscriptionRef.make<readonly ColdTrack[]>([])
     const library = yield* SubscriptionRef.make<readonly LibraryTrack[]>([])
+    const macs = yield* SubscriptionRef.make<readonly RekordboxMac[]>([])
     const writerStatus = yield* SubscriptionRef.make<WriterStatus | null>(null)
     const oneAtATime = yield* Semaphore.make(1)
 
@@ -214,6 +216,10 @@ export const MuseServerLayer = MuseRpcs.toLayer(
             ),
             Effect.forkIn(scope),
           )
+          yield* rekordbox.macs.pipe(
+            Stream.runForEach((found) => SubscriptionRef.set(macs, found)),
+            Effect.forkIn(scope),
+          )
           yield* machine.rememberVault(vault.root)
           return info
         }).pipe(Effect.provideContext(context)),
@@ -223,6 +229,12 @@ export const MuseServerLayer = MuseRpcs.toLayer(
       if (!open) return yield* noVault("")
       yield* open.writer.takeOver
       yield* followRole
+    })
+
+    const forgetMac = Effect.fnUntraced(function* (id: string) {
+      if (!open) return yield* noVault("")
+      yield* open.writer.ensure
+      yield* open.rekordbox.forget(id)
     })
 
     const last = yield* machine.lastVault
@@ -236,7 +248,10 @@ export const MuseServerLayer = MuseRpcs.toLayer(
 
     return {
       Approve: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.approve(path)),
-      ResolveCard: ({ path, choice }) => Effect.flatMap(asWriter(path), (open) => open.resolveCard(path, choice)),
+      ResolveCard: ({ path, choice, keeper }) =>
+        Effect.flatMap(asWriter(path), (open) => open.resolveCard(path, choice, keeper)),
+      WatchRekordboxMacs: () => SubscriptionRef.changes(macs).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
+      ForgetMac: ({ id }) => forgetMac(id),
       Unprocess: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.unprocess(path)),
       Restore: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.restore(path)),
       WatchColdStorage: () => SubscriptionRef.changes(cold).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),

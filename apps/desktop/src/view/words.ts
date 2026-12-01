@@ -1,8 +1,10 @@
 import {
   type ColdTrack,
   type HistoryEntry,
+  type InboxKeeper,
   type InboxTrack,
   type MissingField,
+  type RekordboxMac,
   type RekordboxUse,
   SOURCES,
   type WriterStatus,
@@ -113,8 +115,6 @@ const LIST = new Intl.ListFormat("en")
 export const swapBadge = (swap: NonNullable<InboxTrack["swap"]>): string =>
   swap === "upgrade" ? "Upgrade available" : "Already in the Library"
 
-type InboxKeeper = NonNullable<InboxTrack["keeper"]>
-
 /** The files that rekordbox has, or may have. */
 const oldFiles = ({ path, rekordbox }: InboxKeeper): readonly string[] =>
   rekordbox.paths.length > 0 ? rekordbox.paths : [path]
@@ -126,12 +126,14 @@ const keepsName = (keeper: InboxKeeper, name: string | null): boolean =>
 /** Why Muse asks before it swaps a Keeper. */
 export const swapSentence = ({ keeper }: InboxTrack): string | null => {
   if (!keeper) return null
-  const { state, machines, unreadable } = keeper.rekordbox
+  const { state, machines, unreadable, behind } = keeper.rekordbox
   const files = oldFiles(keeper)
   const file = LIST.format(files.map(fileName))
   return state === "imported"
     ? `${file} ${files.length > 1 ? "are" : "is"} in rekordbox on ${LIST.format(machines)}, so a swap can lose its cues.`
-    : `${unreadableText(unreadable)}, so ${file} may have cues there.`
+    : unreadable.length > 0
+      ? `${unreadableText(unreadable)}, so ${file} may have cues there.`
+      : `${LIST.format(behind)} ${behind.length > 1 ? "haven’t" : "hasn’t"} checked in since ${file} came to the Library, so it may have cues there.`
 }
 
 /** What to do in rekordbox around a swap, in order. */
@@ -162,6 +164,12 @@ export const swappedText = (track: InboxTrack, path: string): string => {
 
 export const rekordboxText = ({ state, machines }: RekordboxUse): string =>
   ({ imported: LIST.format(machines), clear: "", unknown: "unknown", checking: "checking" })[state]
+
+/** When a Mac last said what its rekordbox has. */
+export const macText = ({ thisMac, isReadable, lastCheckIn }: RekordboxMac, now: number): string => {
+  const when = thisMac ? "This Mac" : lastCheckIn ? `Last checked in ${ago(lastCheckIn, now)}` : "Never checked in"
+  return isReadable ? when : `${when}. Its database can’t be read`
+}
 
 /** What can't be told, when a Mac's rekordbox can't be read. */
 export const unreadableText = (machines: readonly string[]): string =>

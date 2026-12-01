@@ -1,6 +1,6 @@
 import { Effect, Queue, Stream, SubscriptionRef } from "effect"
 import { basename } from "node:path"
-import type { ColdReason, ColdTrack, InboxTrack, Keeper, LibraryTrack } from "@muse/contract"
+import type { ColdReason, ColdTrack, InboxKeeper, InboxTrack, Keeper, LibraryTrack } from "@muse/contract"
 
 import { formatFromPath } from "./audio.ts"
 import type { Inbox } from "./inbox.ts"
@@ -26,8 +26,6 @@ const keeperOf = (copies: readonly CachedRead[]): Keeper | null => {
   const best = bestOf(copies)
   return best && { path: best.path, format: best.format }
 }
-
-type InboxKeeper = NonNullable<InboxTrack["keeper"]>
 
 /** The track with its Keeper. One that rekordbox may have turns Ready into a question. */
 export const besideKeeper = (track: InboxTrack, keeper: InboxKeeper | null): InboxTrack => {
@@ -91,15 +89,14 @@ export const openDuplicates = (
       const found = new Map<string, InboxKeeper>()
       for (const { track, read } of list) {
         const copies = yield* inLibrary(read)
-        const keeper = keeperOf(copies)
-        if (!keeper) continue
-        found.set(track.path, { ...keeper, rekordbox: yield* rekordbox.useOf(copies.map(({ path }) => path)) })
+        const keeper = yield* processing.keeperOf(copies)
+        if (keeper) found.set(track.path, keeper)
       }
       yield* show(keepers, found)
 
       const inRoom = [...tracks.reads.values()].filter(({ path }) => path.startsWith(`${basename(vault.library)}/`))
       const shelved = yield* Effect.forEach(inRoom, (read) =>
-        Effect.map(rekordbox.useOf([read.path]), (use): LibraryTrack => ({
+        Effect.map(rekordbox.useOf([tracks.placeOf(read)]), (use): LibraryTrack => ({
           path: read.path,
           title: read.tags.title,
           artist: read.tags.artist,

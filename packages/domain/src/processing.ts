@@ -4,6 +4,7 @@ import {
   ChangeFailed,
   type ColdReason,
   CoverRejected,
+  type InboxKeeper,
   type InboxTrack,
   MAX_COVER_BYTES,
   NameTaken,
@@ -261,7 +262,20 @@ export const openProcessing = (
       )
     })
 
-    const useOf = (copies: readonly CachedRead[]) => rekordbox.useOf(copies.map((copy) => copy.path))
+    const useOf = (copies: readonly CachedRead[]) => rekordbox.useOf(copies.map(tracks.placeOf))
+
+    /** A Work's Keeper as its card shows it, from all of its Library files. */
+    const keeperOf = Effect.fnUntraced(function* (copies: readonly CachedRead[]) {
+      const best = bestOf(copies)
+      if (!best) return null
+      const keeper: InboxKeeper = {
+        path: best.path,
+        format: best.format,
+        files: copies.map(({ path }) => path).sort(),
+        rekordbox: yield* useOf([...copies].sort((a, b) => (a.path < b.path ? -1 : 1))),
+      }
+      return keeper
+    })
 
     /** Whether rekordbox has none of these, on any Mac, right now. */
     const isClear = Effect.fnUntraced(function* (copies: readonly CachedRead[]) {
@@ -284,7 +298,7 @@ export const openProcessing = (
       )
 
     /** The user's answer to a swap that Muse won't make on its own. */
-    const resolveCard = (path: string, choice: SwapChoice) =>
+    const resolveCard = (path: string, choice: SwapChoice, shown: InboxKeeper) =>
       asOneChange(
         Effect.gen(function* () {
           const found = yield* current(path)
@@ -292,7 +306,17 @@ export const openProcessing = (
           if (copies.length === 0) {
             return yield* new NotReady({ path, reason: "The Library doesn’t have this track any more." })
           }
-          if (choice === "swap") return yield* admit(found, copies, "approve")
+          if (choice === "swap") {
+            yield* rekordbox.check
+            const keeper = yield* keeperOf(copies)
+            if (!Bun.deepEquals(keeper, shown)) {
+              return yield* new NotReady({
+                path,
+                reason: "The Keeper changed since you saw the card. Look at it again.",
+              })
+            }
+            return yield* admit(found, copies, "approve")
+          }
           const id = yield* journal.newId
           const to = yield* toDuplicates(found.read, id, "keep")
           yield* noLongerLeftAlone(found.read)
@@ -449,13 +473,20 @@ export const openProcessing = (
             return yield* new NotReady({ path: "", reason })
           }
           const { entry, shown, now } = found
-          // ⌘Z names no file, so it must not take one from rekordbox by surprise.
-          const added = entry.changes.filter(isMove).at(-1)?.move.to
-          if (wanted === null && shown.replaced !== null && added) {
+          // ⌘Z names no file, so it must not take one from rekordbox by surprise. A Mac that only hasn't
+          // checked in doesn't count, or ⌘Z would fail after every approval while that Mac is off.
+          const leaving = entry.changes
+            .filter(isMove)
+            .map(({ move }) => move.to)
+            .filter((to) => to.startsWith(`${basename(vault.library)}/`))
+          if (wanted === null && leaving.length > 0) {
             yield* rekordbox.check
-            const use = yield* rekordbox.useOf([added])
-            if (use.state !== "clear") {
-              return yield* new NotReady({ path: added, reason: `${askFirst(use)} Undo it in History if you’re sure.` })
+            const use = yield* rekordbox.useOf(leaving.map((path) => ({ path, since: 0 })))
+            if (use.state === "imported" || use.unreadable.length > 0) {
+              return yield* new NotReady({
+                path: shown.to,
+                reason: `${askFirst(use)} Undo it in History if you’re sure.`,
+              })
             }
           }
           const id = yield* journal.newId
@@ -524,7 +555,7 @@ export const openProcessing = (
       Effect.catch(() => Effect.succeed(null)),
     )
 
-    return { approve, resolveCard, unprocess, restore, resolve, setCover, undo, getCover }
+    return { keeperOf, approve, resolveCard, unprocess, restore, resolve, setCover, undo, getCover }
   })
 
 export type Processing = Effect.Success<ReturnType<typeof openProcessing>>
@@ -532,11 +563,10 @@ export type Processing = Effect.Success<ReturnType<typeof openProcessing>>
 const roomName = (folder: string): string => (folder === "Library" ? "the Library" : folder)
 
 const askFirst = (use: RekordboxUse): string => {
-  if (use.state === "imported")
-    return `rekordbox has this track’s Keeper on ${new Intl.ListFormat("en").format(use.machines)}.`
+  if (use.state === "imported") return `rekordbox has this track on ${new Intl.ListFormat("en").format(use.machines)}.`
   return use.state === "unknown"
-    ? "Muse can’t tell whether rekordbox has this track’s Keeper."
-    : "Muse is still checking whether rekordbox has this track’s Keeper."
+    ? "Muse can’t tell whether rekordbox has this track."
+    : "Muse is still checking whether rekordbox has this track."
 }
 
 const notReadyReason = (track: InboxTrack): string =>

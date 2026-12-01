@@ -1063,10 +1063,13 @@ describe("no recording is ever lost", () => {
             const path = there[pick(there.length)]!
             const entries = yield* muse.history
             const entry = entries[pick(Math.max(1, entries.length))]?.id ?? null
+            const keeper = (yield* muse.currentInbox).tracks.find((track) => track.path === path)?.keeper
+            const answer = (choice: "swap" | "keep") =>
+              keeper ? muse.client.ResolveCard({ path, choice, keeper }) : Effect.void
             const commands: readonly Effect.Effect<unknown, unknown>[] = [
               muse.client.Approve({ path }),
-              muse.client.ResolveCard({ path, choice: "swap" }),
-              muse.client.ResolveCard({ path, choice: "keep" }),
+              answer("swap"),
+              answer("keep"),
               muse.client.Unprocess({ path }),
               muse.client.Restore({ path }),
               muse.client.Undo({ entry: null }),

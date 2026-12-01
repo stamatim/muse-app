@@ -41,16 +41,37 @@ export type Keeper = typeof Keeper.Type
 
 /** Whether rekordbox has a file, on any Mac. */
 export const RekordboxUse = Schema.Struct({
-  /** `unknown` when no Mac is known to have it, but one couldn't read its database. */
+  /** `unknown` when no Mac is known to have it, but one is in `unreadable` or `behind`. */
   state: Schema.Literals(["checking", "clear", "imported", "unknown"]),
   /** The Macs that have it. */
   machines: Schema.Array(Schema.String),
   /** The Macs that couldn't read their database. They may be in `machines` too, from before. */
   unreadable: Schema.Array(Schema.String),
+  /** The Macs that haven't checked in since a file came to the Library. */
+  behind: Schema.Array(Schema.String),
   /** The files they have, when there are several of the Work. */
   paths: Schema.Array(Schema.String),
 })
 export type RekordboxUse = typeof RekordboxUse.Type
+
+/** A Keeper, with every Library file of its Work and whether rekordbox has any of them. */
+export const InboxKeeper = Schema.Struct({
+  ...Keeper.fields,
+  files: Schema.Array(Schema.String),
+  rekordbox: RekordboxUse,
+})
+export type InboxKeeper = typeof InboxKeeper.Type
+
+/** One Mac that shares what its rekordbox has. */
+export const RekordboxMac = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  thisMac: Schema.Boolean,
+  isReadable: Schema.Boolean,
+  /** ISO 8601, UTC. Null for this Mac, and for one that never read its database. */
+  lastCheckIn: Schema.NullOr(Schema.String),
+})
+export type RekordboxMac = typeof RekordboxMac.Type
 
 export const InboxTrack = Schema.Struct({
   /** Relative to the vault root, with `/` separators (ADR-0020). */
@@ -74,7 +95,7 @@ export const InboxTrack = Schema.Struct({
   format: Schema.String,
   durationSecs: Schema.NullOr(Schema.Number),
   /** The Library's file of this Work. Approving moves it to Cold storage. */
-  keeper: Schema.NullOr(Schema.Struct({ ...Keeper.fields, rekordbox: RekordboxUse })),
+  keeper: Schema.NullOr(InboxKeeper),
   /**
    * Set when the Keeper may be in rekordbox, so only `ResolveCard` may swap it. `upgrade` is the
    * Upgrade available card; `replace` is the same question about a file that is no better.
@@ -228,7 +249,8 @@ export class MuseRpcs extends RpcGroup.make(
   }),
   /** Answers whether to swap a Keeper that may be in rekordbox. Keeping it moves the Inbox file to Cold storage. */
   Rpc.make("ResolveCard", {
-    payload: { path: Schema.String, choice: SwapChoice },
+    /** `keeper` is what the card showed. A swap is refused when that has changed. */
+    payload: { path: Schema.String, choice: SwapChoice, keeper: InboxKeeper },
     success: Moved,
     error: Schema.Union([NotReady, NotWriter, NameTaken, ChangeFailed]),
   }),
@@ -248,6 +270,13 @@ export class MuseRpcs extends RpcGroup.make(
   Rpc.make("WatchColdStorage", { success: Schema.Array(ColdTrack), stream: true }),
   /** Every file in the Library that has been read, then again after every change. */
   Rpc.make("WatchLibrary", { success: Schema.Array(LibraryTrack), stream: true }),
+  /** The Macs that share their rekordbox status, then again after every change. */
+  Rpc.make("WatchRekordboxMacs", { success: Schema.Array(RekordboxMac), stream: true }),
+  /** Drops what another Mac shared. One that still runs Muse shares it again. */
+  Rpc.make("ForgetMac", {
+    payload: { id: Schema.String },
+    error: Schema.Union([NotReady, NotWriter, ChangeFailed]),
+  }),
   /** Makes an image the cover of an Inbox track. */
   Rpc.make("SetCover", {
     payload: { path: Schema.String, image: Schema.Uint8Array },
