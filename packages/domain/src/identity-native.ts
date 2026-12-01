@@ -63,6 +63,7 @@ export const NativeIdentityLive = Layer.effect(
               new IdentityFailed({ path, cause: cause instanceof Error ? cause.message : String(cause) }),
           }),
         sameWork: (a, b) => Effect.sync(() => native.sameWork(toJsProbe(a), toJsProbe(b))),
+        sameRecording: (a, b) => Effect.sync(() => native.sameRecording(a, b)),
         compare: (a, b) =>
           Effect.sync(() => {
             const left = toJsProbe(a)

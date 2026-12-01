@@ -35,6 +35,10 @@ export const MissingField = Schema.Struct({
 })
 export type MissingField = typeof MissingField.Type
 
+/** The file Muse keeps in the Library for a Work. */
+export const Keeper = Schema.Struct({ path: Schema.String, format: Schema.String })
+export type Keeper = typeof Keeper.Type
+
 export const InboxTrack = Schema.Struct({
   /** Relative to the vault root, with `/` separators (ADR-0020). */
   path: Schema.String,
@@ -56,6 +60,8 @@ export const InboxTrack = Schema.Struct({
   targetName: Schema.NullOr(Schema.String),
   format: Schema.String,
   durationSecs: Schema.NullOr(Schema.Number),
+  /** The Library's file of this Work. Approving moves it to Cold storage. */
+  keeper: Schema.NullOr(Keeper),
 })
 export type InboxTrack = typeof InboxTrack.Type
 
@@ -65,8 +71,28 @@ export const InboxState = Schema.Struct({
   /** The vault from last time, when it could not be opened again. */
   unavailable: Schema.NullOr(Schema.Struct({ path: Schema.String, reason: Schema.String })),
   tracks: Schema.Array(InboxTrack),
+  /** Library files not read yet. Nothing can be approved until it is 0. Null before Muse has counted them. */
+  libraryLeft: Schema.NullOr(Schema.Number),
 })
 export type InboxState = typeof InboxState.Type
+
+export const ColdReason = Schema.Literals(["duplicate", "replaced"])
+export type ColdReason = typeof ColdReason.Type
+
+export const ColdTrack = Schema.Struct({
+  path: Schema.String,
+  fileName: Schema.String,
+  /** Null for a file Muse didn't put there. */
+  reason: Schema.NullOr(ColdReason),
+  /** False until the native module has decoded the file once. */
+  read: Schema.Boolean,
+  title: Text,
+  artist: Text,
+  format: Schema.String,
+  durationSecs: Schema.NullOr(Schema.Number),
+  keeper: Schema.NullOr(Keeper),
+})
+export type ColdTrack = typeof ColdTrack.Type
 
 export class VaultUnavailable extends Schema.TaggedError<VaultUnavailable>()("VaultUnavailable", {
   path: Schema.String,
@@ -109,7 +135,8 @@ export const Cover = Schema.Struct({ mime: Schema.String, bytes: Schema.Uint8Arr
 /** Largest image file the UI may send for a cover. */
 export const MAX_COVER_BYTES = 25_000_000
 
-export const Action = Schema.Literals(["approve", "unprocess", "set cover"])
+/** `duplicate` and `replace` are Muse's own doing. */
+export const Action = Schema.Literals(["approve", "unprocess", "set cover", "duplicate", "replace", "restore"])
 export type Action = typeof Action.Type
 
 /** One thing Muse did, as History shows it. */
@@ -121,6 +148,8 @@ export const HistoryEntry = Schema.Struct({
   /** Where the file was, and where the action put it. The same for a tag write. */
   from: Schema.String,
   to: Schema.String,
+  /** Where the Keeper was that this sent to Cold storage. */
+  replaced: Schema.NullOr(Schema.String),
   state: Schema.Literals(["done", "undone", "failed"]),
   /** Why it failed. */
   reason: Schema.NullOr(Schema.String),
@@ -172,6 +201,14 @@ export class MuseRpcs extends RpcGroup.make(
     success: Moved,
     error: Schema.Union([NotReady, NotWriter, ChangeFailed]),
   }),
+  /** Moves a file from Cold storage to its Source's Inbox folder. */
+  Rpc.make("Restore", {
+    payload: { path: Schema.String },
+    success: Moved,
+    error: Schema.Union([NotReady, NotWriter, ChangeFailed]),
+  }),
+  /** Everything in Cold storage, then again after every change. */
+  Rpc.make("WatchColdStorage", { success: Schema.Array(ColdTrack), stream: true }),
   /** Makes an image the cover of an Inbox track. */
   Rpc.make("SetCover", {
     payload: { path: Schema.String, image: Schema.Uint8Array },

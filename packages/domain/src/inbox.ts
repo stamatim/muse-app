@@ -1,68 +1,27 @@
 import { Effect, FiberMap, Schedule, Semaphore, Stream, SubscriptionRef } from "effect"
 import { basename, dirname, extname, join, relative, sep } from "node:path"
-import type { InboxTrack, Source, TrackTags } from "@muse/contract"
+import type { InboxTrack, Source } from "@muse/contract"
 
 import { formatFromPath } from "./audio.ts"
-import { inspectCover } from "./cover.ts"
 import { libraryFilename } from "./filename.ts"
 import { MuseFs, type FileInfo } from "./fs.ts"
-import { IdentityEngine } from "./identity.ts"
 import { isArrival, isIgnoredPath, sourceFromFolder } from "./inbox-files.ts"
 import { readSources, rememberSource } from "./muse-system.ts"
 import { VaultWatcher } from "./ports.ts"
-import { type CoverState, missingFields } from "./required-fields.ts"
-import { type CachedRead, openTrackCache } from "./track-cache.ts"
-import type { AudioTags } from "./types.ts"
+import { missingFields } from "./required-fields.ts"
 import type { Role } from "./role.ts"
-import { fromVaultPath, toVaultPath, type Vault, withoutRoot } from "./vault.ts"
-
-/** A file is picked up once its size and modified time hold still for this long. */
-export const SETTLE_MILLIS = 2_000
-
-/** Decoding is heavy; more at once only makes each slower. */
-const READS_AT_ONCE = 2
-
-type FileStamp = Pick<FileInfo, "size" | "mtimeMs">
-
-const sameFile = (a: FileStamp, b: FileStamp): boolean => a.size === b.size && a.mtimeMs === b.mtimeMs
-
-const NO_TAGS: TrackTags = {
-  title: null,
-  artist: null,
-  albumArtist: null,
-  album: null,
-  date: null,
-  genres: null,
-  remixer: null,
-  label: null,
-  isrc: null,
-  catalogNumber: null,
-}
-
-const trackTags = (tags: AudioTags): TrackTags => ({
-  title: tags.title ?? null,
-  artist: tags.artist ?? null,
-  albumArtist: tags.albumArtist ?? null,
-  album: tags.album ?? null,
-  date: tags.date ?? null,
-  genres: tags.genres ?? null,
-  remixer: tags.remixer ?? null,
-  label: tags.label ?? null,
-  isrc: tags.isrc ?? null,
-  catalogNumber: tags.catalogNumber ?? null,
-})
+import type { CachedRead } from "./track-cache.ts"
+import { NO_TAGS, sameFile, type Tracks } from "./tracks.ts"
+import { fromVaultPath, toVaultPath, type Vault } from "./vault.ts"
 
 /** Watches one vault's Inbox for as long as its scope is open. A reader writes nothing but its own cache. */
-export const openInbox = (vault: Vault, role: Role) =>
+export const openInbox = (vault: Vault, role: Role, files: Tracks) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
-    const identity = yield* IdentityEngine
     const watcher = yield* VaultWatcher
-    const cache = yield* openTrackCache(vault.cachePath)
-    const reads = new Map<string, CachedRead>((yield* cache.all).map((read) => [read.path, read]))
+    const { reads } = files
     const tracks = yield* SubscriptionRef.make<ReadonlyMap<string, InboxTrack>>(new Map())
     const work = yield* FiberMap.make<string>()
-    const readLimit = yield* Semaphore.make(READS_AT_ONCE)
     const recordLimit = yield* Semaphore.make(1)
 
     const partsOf = (path: string): string[] => relative(vault.inbox, path).split(sep)
@@ -76,10 +35,7 @@ export const openInbox = (vault: Vault, role: Role) =>
           (path) => path === vaultPath || path.startsWith(`${vaultPath}/`),
         )
         if (gone.length === 0) return
-        for (const path of gone) {
-          reads.delete(path)
-          yield* cache.remove(path)
-        }
+        yield* files.forget(gone)
         yield* SubscriptionRef.update(tracks, (current) => {
           const next = new Map(current)
           for (const path of gone) next.delete(path)
@@ -101,6 +57,7 @@ export const openInbox = (vault: Vault, role: Role) =>
       targetName: null,
       format: formatFromPath(path),
       durationSecs: null,
+      keeper: null,
     })
 
     const readTrack = (read: CachedRead, source: Source): InboxTrack => {
@@ -119,64 +76,6 @@ export const openInbox = (vault: Vault, role: Role) =>
         format: read.format,
         durationSecs: read.playable ? read.durationSecs : null,
       }
-    }
-
-    /** Waits for the file to hold still. Null when it is empty or goes away. */
-    const settle = Effect.fnUntraced(function* (path: string) {
-      const look = fs.stat(path).pipe(Effect.catch(() => Effect.succeed(null)))
-      let before = yield* look
-      while (before) {
-        yield* Effect.sleep(SETTLE_MILLIS)
-        const now = yield* look
-        if (now && sameFile(before, now)) return now.size > 0 ? now : null
-        before = now
-      }
-      return null
-    })
-
-    const coverOf = (path: string, tags: AudioTags) =>
-      Effect.gen(function* () {
-        if (!tags.hasCover) return "none" as const
-        const cover = yield* identity.readCover(path).pipe(Effect.mapError(() => "unreadable" as const))
-        if (!cover) return "none" as const
-        const { width, height } = yield* inspectCover(cover.bytes)
-        return { side: Math.min(width, height) }
-      }).pipe(Effect.catch((problem): Effect.Effect<CoverState> => Effect.succeed(problem)))
-
-    /** Decodes a file without remembering anything about it. */
-    const decode = Effect.fnUntraced(function* (path: string, info: FileStamp) {
-      const probe = yield* readLimit
-        .withPermits(1)(identity.probe(path))
-        .pipe(Effect.catch((error) => Effect.succeed({ failed: error.cause } as const)))
-      const base = { path: toVaultPath(vault, path), size: info.size, mtimeMs: info.mtimeMs }
-      const result: CachedRead =
-        "failed" in probe
-          ? {
-              ...base,
-              identity: "",
-              playable: false,
-              unplayableReason: withoutRoot(vault, probe.failed),
-              format: formatFromPath(path),
-              tags: NO_TAGS,
-              cover: "none",
-              durationSecs: 0,
-            }
-          : {
-              ...base,
-              identity: probe.identityHint,
-              playable: probe.playable,
-              unplayableReason: probe.unplayableReason ? withoutRoot(vault, probe.unplayableReason) : null,
-              format: probe.format,
-              tags: trackTags(probe.tags),
-              cover: yield* coverOf(path, probe.tags),
-              durationSecs: probe.durationSecs,
-            }
-      return result
-    })
-
-    const remember = (read: CachedRead) => {
-      reads.set(read.path, read)
-      return cache.put(read)
     }
 
     /** Whether another file of this Work and format is still on disk, and so already owns the recorded Source. */
@@ -214,7 +113,7 @@ export const openInbox = (vault: Vault, role: Role) =>
       if (known && sameFile(found, known)) {
         result = known
       } else {
-        const info = yield* settle(path)
+        const info = yield* files.settle(path)
         if (!info) return
         // Muse itself may have changed the file, and read it, in the meantime.
         const since = reads.get(vaultPath)
@@ -222,8 +121,8 @@ export const openInbox = (vault: Vault, role: Role) =>
           result = since
         } else {
           yield* show(draft(path, folder ?? "Other"))
-          result = yield* decode(path, info)
-          yield* remember(result)
+          result = yield* files.decode(path, info)
+          yield* files.remember(result)
         }
       }
       yield* show(readTrack(result, yield* settleSource(result, folder)))
@@ -259,6 +158,8 @@ export const openInbox = (vault: Vault, role: Role) =>
     /** Drops what is no longer on disk, then looks at everything that is. */
     const scan = Effect.gen(function* () {
       for (const path of new Set([...reads.keys(), ...(yield* SubscriptionRef.get(tracks)).keys()])) {
+        // The other rooms are not the Inbox's to check.
+        if (!path.startsWith(`${basename(vault.inbox)}/`)) continue
         if (!(yield* fs.exists(fromVaultPath(vault, path)))) yield* forget(path)
       }
       yield* look(vault.inbox)
@@ -277,13 +178,11 @@ export const openInbox = (vault: Vault, role: Role) =>
       Effect.forkScoped,
     )
 
-    const stampOf = (path: string) => fs.stat(fromVaultPath(vault, path)).pipe(Effect.catch(() => Effect.succeed(null)))
-
     /** Shows a file Muse has just written, without waiting for it to settle. */
     const accept = Effect.fnUntraced(function* (read: CachedRead) {
-      const info = yield* stampOf(read.path)
+      const info = yield* files.stampOf(read.path)
       const fresh = info ? { ...read, size: info.size, mtimeMs: info.mtimeMs } : read
-      yield* remember(fresh)
+      yield* files.remember(fresh)
       yield* look(fromVaultPath(vault, read.path))
     })
 
@@ -294,16 +193,14 @@ export const openInbox = (vault: Vault, role: Role) =>
           const read = reads.get(path)
           return track && read ? { track, read } : null
         }),
-      /** Whether a file is still exactly what was read. */
-      isCurrent: (read: CachedRead) => Effect.map(stampOf(read.path), (info) => info !== null && sameFile(info, read)),
-      look: (path: string) => look(fromVaultPath(vault, path)),
-      decode,
-      /** What is known of a file in any room, decoding it if need be. */
-      readAt: (path: string, info: FileStamp) =>
-        Effect.suspend(() => {
-          const known = reads.get(path)
-          return known && sameFile(info, known) ? Effect.succeed(known) : decode(fromVaultPath(vault, path), info)
+      /** Every track that has been read, with the read it is based on. */
+      list: Effect.map(SubscriptionRef.get(tracks), (current) =>
+        [...current.values()].flatMap((track) => {
+          const read = reads.get(track.path)
+          return track.state === "read" && read ? [{ track, read }] : []
         }),
+      ),
+      look: (path: string) => look(fromVaultPath(vault, path)),
       accept,
       /** Muse moved a file. Into the Inbox it appears at once; out of it, it is gone. */
       moved: (from: string, read: CachedRead) =>

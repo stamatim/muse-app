@@ -91,6 +91,7 @@ const Row = ({ entry }: { entry: HistoryEntry }) => (
     ) : (
       <div className="truncate font-mono text-caption leading-[18px] text-fg-tertiary">
         {entry.from === entry.to ? entry.to : `from ${entry.from}`}
+        {entry.replaced && ` · in place of ${entry.replaced}`}
       </div>
     )}
   </div>

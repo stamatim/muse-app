@@ -20,6 +20,11 @@ export const historyAtom = MuseClient.runtime.atom(
   Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchHistory", undefined))),
 )
 
+/** Everything in Cold storage. */
+export const coldStorageAtom = MuseClient.runtime.atom(
+  Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchColdStorage", undefined))),
+)
+
 /** Whether this machine may change the vault. */
 export const writerAtom = MuseClient.runtime.atom(
   Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchWriter", undefined))),
@@ -39,6 +44,7 @@ export const chooseVaultAtom = MuseClient.runtime.fn(
 )
 
 export const approveAtom = MuseClient.mutation("Approve")
+export const restoreAtom = MuseClient.mutation("Restore")
 export const undoAtom = MuseClient.mutation("Undo")
 export const setCoverAtom = MuseClient.mutation("SetCover")
 

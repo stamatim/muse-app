@@ -115,6 +115,19 @@ export const openJournal = (vault: Vault, role: Role) =>
         Effect.catch(() => Effect.succeed(false)),
       )
 
+    /** Whether one move of an action has been made. Finishes one that was cut off halfway. */
+    const hasArrived = Effect.fnUntraced(function* (entry: JournalEntry, { move }: MoveChange) {
+      const [from, to] = [fromVaultPath(vault, move.from), fromVaultPath(vault, move.to)]
+      // A file that has to make way for this one may still be there, and look just like it.
+      const inTheWay = entry.changes.filter(isMove).find((other) => other.move.from === move.to)
+      if (inTheWay && (yield* fs.exists(from))) {
+        const aside = fromVaultPath(vault, inTheWay.move.to)
+        yield* Effect.ignore(fs.finishMove(to, aside))
+        if (!(yield* fs.exists(aside))) return false
+      }
+      return yield* fs.finishMove(from, to).pipe(Effect.catch(() => fs.exists(to)))
+    })
+
     /** Works out from the disk which changes of an action that didn't finish did happen. */
     const settle = Effect.fnUntraced(function* (entry: JournalEntry, why: string) {
       const reason = withoutRoot(vault, why)
@@ -122,11 +135,7 @@ export const openJournal = (vault: Vault, role: Role) =>
       // Changes run in order, so once a later one is found, the ones before it are known to be done.
       for (const change of entry.changes.toReversed()) {
         if (isMove(change)) {
-          const { from, to } = change.move
-          const arrived = yield* fs
-            .finishMove(fromVaultPath(vault, from), fromVaultPath(vault, to))
-            .pipe(Effect.catch(() => fs.exists(fromVaultPath(vault, to))))
-          if (arrived || happened.length > 0) happened.unshift(change)
+          if ((yield* hasArrived(entry, change)) || happened.length > 0) happened.unshift(change)
           continue
         }
         const path = fromVaultPath(vault, change.cover.path)
@@ -136,8 +145,18 @@ export const openJournal = (vault: Vault, role: Role) =>
           yield* Effect.ignore(fs.remove(partialCopy(entry.id, path)))
         }
       }
-      const [first, ...rest] = happened
       const finished = happened.length === entry.changes.length
+      // A Keeper must not stay in Cold storage when what replaces it never arrived.
+      for (const change of finished ? [] : happened.filter(isMove).toReversed()) {
+        const { from, to } = change.move
+        const isBack = yield* fs.move(fromVaultPath(vault, to), fromVaultPath(vault, from)).pipe(
+          Effect.as(true),
+          Effect.catch(() => Effect.succeed(false)),
+        )
+        if (!isBack) break
+        happened.splice(happened.indexOf(change), 1)
+      }
+      const [first, ...rest] = happened
       const { reason: _, ...planned } = entry
       if (!first || (entry.action === "undo" && !finished)) return { ...planned, state: "failed" as const, reason }
       return {
@@ -226,15 +245,18 @@ export const openJournal = (vault: Vault, role: Role) =>
 
     const toHistory = (all: readonly JournalEntry[], entry: JournalEntry): readonly HistoryEntry[] => {
       if (entry.action === "undo" || entry.state === "started") return []
-      const first = entry.changes[0]
-      const last = entry.changes[entry.changes.length - 1]!
+      // The last move is the track's own. Any before it made way for it.
+      const moves = entry.changes.filter(isMove)
+      const own = moves.at(-1)?.move
+      const path = entry.changes.find(isCover)?.cover.path ?? ""
       return [
         {
           id: entry.id,
           at: entry.at,
           action: entry.action,
-          from: isMove(first) ? first.move.from : first.cover.path,
-          to: isMove(last) ? last.move.to : last.cover.path,
+          from: own?.from ?? path,
+          to: own?.to ?? path,
+          replaced: moves.length > 1 ? moves[0]!.move.from : null,
           state: entry.state === "failed" ? "failed" : isUndone(all, entry.id) ? "undone" : "done",
           reason: entry.reason ?? null,
           undoable: isUndoable(all, entry),

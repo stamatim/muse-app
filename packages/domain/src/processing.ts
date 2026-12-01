@@ -2,6 +2,7 @@ import { Effect, Semaphore } from "effect"
 import { basename, dirname, extname, join, sep } from "node:path"
 import {
   ChangeFailed,
+  type ColdReason,
   CoverRejected,
   type InboxTrack,
   MAX_COVER_BYTES,
@@ -17,13 +18,20 @@ import { IdentityEngine } from "./identity.ts"
 import type { Inbox } from "./inbox.ts"
 import { isIgnoredPath } from "./inbox-files.ts"
 import { type CoverChange, isCover, isMove, type Journal, type JournalChange, partialCopy, sha256 } from "./journal.ts"
-import { readSources } from "./muse-system.ts"
+import { readLeaveAlone, readSources, setLeaveAlone } from "./muse-system.ts"
+import type { Stored } from "./stored.ts"
 import type { CachedRead } from "./track-cache.ts"
+import type { Tracks } from "./tracks.ts"
 import { fromVaultPath, toVaultPath, type Vault } from "./vault.ts"
+import { bestOf, formatRank, type Works } from "./works.ts"
 
 const THUMBNAIL_SIDE = 96
 
-type Changes = readonly [JournalChange, ...JournalChange[]]
+/** Cold storage's folders say why a file is there (ADR-0005). */
+export const COLD_FOLDERS: Record<ColdReason, string> = { duplicate: "Duplicates", replaced: "Replaced" }
+
+/** An Inbox track, with the read it is based on. */
+type Found = { readonly track: InboxTrack; readonly read: CachedRead }
 
 /** Null takes the cover out. */
 type NewCover = { readonly mime: string; readonly bytes: Uint8Array } | null
@@ -38,7 +46,10 @@ const whereAfter = (changes: readonly JournalChange[], change: CoverChange): str
 /** Everything that changes a track's file or place. One change at a time, and never cut off halfway. */
 export const openProcessing = (
   vault: Vault,
+  tracks: Tracks,
+  stored: Stored,
   inbox: Inbox,
+  works: Works,
   journal: Journal,
   /** Asked before each change. */
   mayChange: Effect.Effect<void, NotWriter>,
@@ -71,7 +82,7 @@ export const openProcessing = (
     const current = Effect.fnUntraced(function* (path: string) {
       const found = yield* inbox.find(path)
       if (!found) return yield* new NotReady({ path, reason: "That track isn’t in the Inbox any more." })
-      if (found.track.state === "reading" || !(yield* inbox.isCurrent(found.read))) {
+      if (found.track.state === "reading" || !(yield* tracks.isCurrent(found.read))) {
         yield* inbox.look(path)
         return yield* new NotReady({ path, reason: "The file just changed. Muse is reading it again." })
       }
@@ -91,11 +102,11 @@ export const openProcessing = (
           failed(read.path),
         )
         const info = yield* fs.stat(copy).pipe(failed(read.path))
-        const after = yield* inbox.decode(copy, info)
+        const after = yield* tracks.decode(copy, info)
         if (!after.playable || after.identity !== read.identity) {
           return yield* new ChangeFailed({ path: read.path, reason: "Writing the cover would have changed the audio." })
         }
-        if (!(yield* inbox.isCurrent(read))) {
+        if (!(yield* tracks.isCurrent(read))) {
           return yield* new ChangeFailed({ path: read.path, reason: "The file changed in the meantime." })
         }
         yield* fs.replace(copy, path).pipe(failed(read.path))
@@ -132,62 +143,180 @@ export const openProcessing = (
         .during(id, plan, run)
         .pipe(Effect.mapError((error) => ("reason" in error ? error : new ChangeFailed({ path, reason: error.cause }))))
 
-    const approve = (path: string) =>
-      asOneChange(
-        Effect.gen(function* () {
-          const { track, read } = yield* current(path)
-          if (track.lane !== "ready" || !track.targetName) {
-            return yield* new NotReady({ path, reason: notReadyReason(track) })
-          }
-          const target = join(vault.library, track.targetName)
-          const to = toVaultPath(vault, target)
-          if (yield* fs.exists(target)) return yield* new NameTaken({ path, taken: to })
-
-          const cover = yield* coverOf(path).pipe(failed(path))
-          const jpeg = cover
-            ? yield* normaliseCover(cover.bytes).pipe(
-                Effect.mapError((problem) => new NotReady({ path, reason: `The cover is ${problem}.` })),
-              )
-            : null
-
-          const id = yield* journal.newId
-          const move = { move: { from: path, to, identity: read.identity } }
-          const changes: Changes = jpeg ? [yield* coverChange(id, read, jpeg), move] : [move]
-
-          return yield* journaled(
-            path,
-            id,
-            { action: "approve", changes },
-            Effect.gen(function* () {
-              const ready = jpeg ? yield* writeCover(id, read, { mime: "image/jpeg", bytes: jpeg }) : read
-              yield* fs.move(fromVaultPath(vault, path), target).pipe(
-                failed(path),
-                // The new cover stays; show the file as it now is.
-                Effect.tapError(() => inbox.accept(ready)),
-              )
-              yield* inbox.moved(path, { ...ready, path: to })
-              return { path: to, entry: id }
-            }),
-          )
-        }),
-      )
-
     const moveTrack = Effect.fnUntraced(function* (read: CachedRead, to: string) {
       yield* fs.move(fromVaultPath(vault, read.path), fromVaultPath(vault, to)).pipe(failed(read.path))
       yield* inbox.moved(read.path, { ...read, path: to })
     })
 
-    const unprocess = (path: string) =>
+    /** Moves several files, or none of them. */
+    const moveAll = Effect.fnUntraced(function* (moves: readonly { read: CachedRead; to: string }[]) {
+      const made: (typeof moves)[number][] = []
+      yield* Effect.forEach(moves, (move) =>
+        Effect.tap(moveTrack(move.read, move.to), () => Effect.sync(() => made.unshift(move))),
+      ).pipe(
+        Effect.tapError(() =>
+          Effect.forEach(made, ({ read, to }) => Effect.ignore(moveTrack({ ...read, path: to }, read.path))),
+        ),
+      )
+    })
+
+    /** The Library's files of this Work, known to be what they were when they were compared. */
+    const keepersOf = Effect.fnUntraced(function* (read: CachedRead) {
+      const left = stored.libraryLeft()
+      if (left !== 0) {
+        const count = left === null ? "" : ` ${left} ${left === 1 ? "file" : "files"} to go.`
+        return yield* new NotReady({
+          path: read.path,
+          reason: `Muse is still reading the Library to check for duplicates.${count}`,
+        })
+      }
+      const copies = yield* works.inLibrary()(read)
+      for (const copy of copies) {
+        if (!(yield* tracks.isCurrent(copy))) {
+          return yield* new NotReady({
+            path: read.path,
+            reason: `${copy.path} just changed. Muse is reading it again.`,
+          })
+        }
+      }
+      return copies
+    })
+
+    const isLeftAlone = ({ path, identity }: CachedRead) =>
+      readLeaveAlone(vault.settings, identity).pipe(
+        Effect.map((paths) => paths.includes(path)),
+        Effect.provideService(MuseFs, fs),
+        failed(path),
+      )
+
+    /** Recorded before the file is there, so nothing can move it in between. */
+    const leaveAlone = (read: CachedRead, path: string) =>
+      read.identity && path.startsWith(`${basename(vault.inbox)}/`)
+        ? setLeaveAlone(vault.settings, read.identity, path, true).pipe(Effect.provideService(MuseFs, fs), failed(path))
+        : Effect.void
+
+    /** The file has left that place, so whatever comes there next is new. */
+    const noLongerLeftAlone = ({ path, identity }: CachedRead) =>
+      identity
+        ? setLeaveAlone(vault.settings, identity, path, false).pipe(Effect.provideService(MuseFs, fs), Effect.ignore)
+        : Effect.void
+
+    const coldPlace = (reason: ColdReason, path: string, taken: readonly string[] = []) =>
+      Effect.map(freeName(join(vault.coldStorage, COLD_FOLDERS[reason]), basename(path), taken), (target) =>
+        toVaultPath(vault, target),
+      )
+
+    /** Renames and moves a Ready track into the Library. What it replaces goes to Cold storage. */
+    const admit = Effect.fnUntraced(function* (
+      { track, read }: Found,
+      copies: readonly CachedRead[],
+      action: "approve" | "replace",
+    ) {
+      const { path } = track
+      if (track.lane !== "ready" || !track.targetName) {
+        return yield* new NotReady({ path, reason: notReadyReason(track) })
+      }
+      const target = join(vault.library, track.targetName)
+      const to = toVaultPath(vault, target)
+      const makesWay = copies.some((copy) => copy.path === to)
+      if (!makesWay && (yield* fs.exists(target))) return yield* new NameTaken({ path, taken: to })
+
+      const cover = yield* coverOf(path).pipe(failed(path))
+      const jpeg = cover
+        ? yield* normaliseCover(cover.bytes).pipe(
+            Effect.mapError((problem) => new NotReady({ path, reason: `The cover is ${problem}.` })),
+          )
+        : null
+
+      const out: { read: CachedRead; to: string }[] = []
+      for (const copy of copies) {
+        const taken = out.map((move) => fromVaultPath(vault, move.to))
+        out.push({ read: copy, to: yield* coldPlace("replaced", copy.path, taken) })
+      }
+
+      const id = yield* journal.newId
+      const moves = [
+        ...out.map(({ read, to }) => ({ move: { from: read.path, to, identity: read.identity } })),
+        { move: { from: path, to, identity: read.identity } },
+      ] as const
+      const [first, ...rest]: readonly JournalChange[] = jpeg ? [yield* coverChange(id, read, jpeg), ...moves] : moves
+
+      return yield* journaled(
+        path,
+        id,
+        { action, changes: [first!, ...rest] },
+        Effect.gen(function* () {
+          const ready = jpeg ? yield* writeCover(id, read, { mime: "image/jpeg", bytes: jpeg }) : read
+          yield* moveAll([...out, { read: ready, to }]).pipe(
+            // The new cover stays; show the file as it now is.
+            Effect.tapError(() => inbox.accept(ready)),
+          )
+          yield* noLongerLeftAlone(read)
+          return { path: to, entry: id }
+        }),
+      )
+    })
+
+    const approve = (path: string) =>
       asOneChange(
         Effect.gen(function* () {
-          const notThere = new NotReady({ path, reason: "That track isn’t in the Library." })
-          const [room, ...rest] = path.split("/")
-          if (room !== basename(vault.library) || rest.length === 0 || isIgnoredPath(rest)) return yield* notThere
+          const found = yield* current(path)
+          return yield* admit(found, yield* keepersOf(found.read), "approve")
+        }),
+      )
+
+    /** Whether another Inbox file of the same Work and format is the one to keep. */
+    const hasBetterTwin = Effect.fnUntraced(function* (mine: Found) {
+      for (const twin of yield* works.inInbox()(mine.read)) {
+        const other = yield* inbox.find(twin.path)
+        if (!other || other.track.state !== "read" || twin.format !== mine.read.format) continue
+        if (!(yield* tracks.isCurrent(twin))) continue
+        if (yield* isLeftAlone(twin)) return true
+        const order =
+          other.track.missing.length - mine.track.missing.length ||
+          twin.mtimeMs - mine.read.mtimeMs ||
+          (twin.path < mine.read.path ? -1 : 1)
+        if (order < 0) return true
+      }
+      return false
+    })
+
+    /** Makes the move an arrival calls for, if any, without anyone asking (#61). */
+    const resolve = (path: string) =>
+      asOneChange(
+        Effect.gen(function* () {
+          const found = yield* current(path)
+          const { track, read } = found
+          if (track.state !== "read" || (yield* isLeftAlone(read))) return
+          const copies = yield* keepersOf(read)
+          const keeper = bestOf(copies)
+          if (keeper && formatRank(read.format) > formatRank(keeper.format)) {
+            return yield* Effect.asVoid(admit(found, copies, "replace"))
+          }
+          if (!keeper && !(yield* hasBetterTwin(found))) return
+
+          const to = yield* coldPlace("duplicate", path)
+          yield* journaled(
+            path,
+            yield* journal.newId,
+            { action: "duplicate", changes: [{ move: { from: path, to, identity: read.identity } }] },
+            moveTrack(read, to),
+          )
+        }),
+      )
+
+    /** Moves a file out of another room, into its Source's Inbox folder. */
+    const toInbox = (path: string, room: string, action: "unprocess" | "restore") =>
+      asOneChange(
+        Effect.gen(function* () {
+          const notThere = new NotReady({ path, reason: `That track isn’t in ${roomName(basename(room))}.` })
+          const [first, ...rest] = path.split("/")
+          if (first !== basename(room) || rest.length === 0 || isIgnoredPath(rest)) return yield* notThere
           if (!isAudioFile(path)) return yield* notThere
           const info = yield* fs.stat(fromVaultPath(vault, path)).pipe(Effect.mapError(() => notThere))
           if (info.isDirectory) return yield* notThere
 
-          const read = yield* inbox.readAt(path, info)
+          const read = yield* tracks.readAt(path, info)
           const recorded = read.identity
             ? yield* readSources(vault.settings, read.identity).pipe(
                 Effect.provideService(MuseFs, fs),
@@ -202,18 +331,24 @@ export const openProcessing = (
           return yield* journaled(
             path,
             id,
-            { action: "unprocess", changes: [{ move: { from: path, to, identity: read.identity } }] },
-            Effect.as(moveTrack(read, to), { path: to, entry: id }),
+            { action, changes: [{ move: { from: path, to, identity: read.identity } }] },
+            leaveAlone(read, to).pipe(Effect.andThen(moveTrack(read, to)), Effect.as({ path: to, entry: id })),
           )
         }),
       )
 
-    /** The Inbox takes any name, so a clash only needs a number. */
-    const freeName = Effect.fnUntraced(function* (folder: string, name: string) {
+    const unprocess = (path: string) => toInbox(path, vault.library, "unprocess")
+
+    const restore = (path: string) => toInbox(path, vault.coldStorage, "restore")
+
+    /** The Inbox and Cold storage take any name, so a clash only needs a number. */
+    const freeName = Effect.fnUntraced(function* (folder: string, name: string, taken: readonly string[] = []) {
       const ext = extname(name)
       const stem = basename(name, ext)
       let target = join(folder, name)
-      for (let n = 2; yield* fs.exists(target); n++) target = join(folder, `${stem} (${n})${ext}`)
+      for (let n = 2; taken.includes(target) || (yield* fs.exists(target)); n++) {
+        target = join(folder, `${stem} (${n})${ext}`)
+      }
       return target
     })
 
@@ -241,7 +376,7 @@ export const openProcessing = (
     const left = Effect.fnUntraced(function* (path: string, identity: string | undefined) {
       const gone = new NotReady({ path, reason: `${basename(path)} isn’t where Muse put it any more.` })
       const info = yield* fs.stat(fromVaultPath(vault, path)).pipe(Effect.mapError(() => gone))
-      const read = yield* inbox.readAt(path, info)
+      const read = yield* tracks.readAt(path, info)
       if (identity !== undefined && read.identity !== identity) {
         return yield* new NotReady({ path, reason: `${basename(path)} is a different recording now.` })
       }
@@ -284,11 +419,25 @@ export const openProcessing = (
             coverUndo(id, entry.id, change, now(whereAfter(entry.changes, change))),
           )
 
-          const moves = yield* Effect.forEach(entry.changes.filter(isMove).toReversed(), ({ move }) =>
+          const made = entry.changes.filter(isMove).toReversed()
+          const moves = yield* Effect.forEach(made, ({ move }) =>
             Effect.gen(function* () {
-              const { identity } = yield* left(move.to, move.identity)
+              const read = yield* left(move.to, move.identity)
+              const { identity } = read
               let to = move.from
-              if (yield* fs.exists(fromVaultPath(vault, to))) {
+              if (to.startsWith(`${basename(vault.library)}/`)) {
+                const others = (yield* works.inLibrary()(read)).filter(({ path }) =>
+                  made.every((other) => other.move.to !== path),
+                )
+                if (others[0]) {
+                  return yield* new NotReady({
+                    path: move.to,
+                    reason: `The Library has this track as ${others[0].path}.`,
+                  })
+                }
+              }
+              const makesWay = made.some((other) => other.move.to === to)
+              if (!makesWay && (yield* fs.exists(fromVaultPath(vault, to)))) {
                 const target = fromVaultPath(vault, to)
                 if (!target.startsWith(vault.inbox + sep)) return yield* new NameTaken({ path: move.to, taken: to })
                 to = toVaultPath(vault, yield* freeName(dirname(target), basename(target)))
@@ -307,7 +456,12 @@ export const openProcessing = (
               for (const { read, old, isBack } of covers) {
                 if (!isBack) yield* inbox.accept(yield* writeCover(id, read, old))
               }
-              for (const { move } of moves) yield* moveTrack(yield* left(move.from, move.identity), move.to)
+              const ready = yield* Effect.forEach(moves, ({ move }) =>
+                Effect.map(left(move.from, move.identity), (read) => ({ read, to: move.to })),
+              )
+              for (const { read, to } of ready) yield* leaveAlone(read, to)
+              yield* moveAll(ready)
+              for (const { read } of ready) yield* noLongerLeftAlone(read)
             }),
           )
           return { ...shown, state: "undone" as const, undoable: false }
@@ -325,8 +479,12 @@ export const openProcessing = (
       Effect.catch(() => Effect.succeed(null)),
     )
 
-    return { approve, unprocess, setCover, undo, getCover }
+    return { approve, unprocess, restore, resolve, setCover, undo, getCover }
   })
+
+export type Processing = Effect.Success<ReturnType<typeof openProcessing>>
+
+const roomName = (folder: string): string => (folder === "Library" ? "the Library" : folder)
 
 const notReadyReason = (track: InboxTrack): string =>
   track.state === "unplayable"

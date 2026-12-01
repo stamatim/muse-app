@@ -2,7 +2,7 @@ import type { InboxTrack } from "@muse/contract"
 
 import { Cover } from "./cover.tsx"
 import { Button, Kbd } from "./ui.tsx"
-import { missingSentence, trackName } from "./words.ts"
+import { keeperSentence, missingSentence, trackName } from "./words.ts"
 
 const FIELDS = [
   ["Title", "title"],
@@ -21,12 +21,14 @@ export const Inspector = ({
   track,
   busy,
   readOnly,
+  libraryRead,
   dropping,
   onApprove,
 }: {
   track: InboxTrack
   busy: boolean
   readOnly: boolean
+  libraryRead: boolean
   dropping: boolean
   onApprove: () => void
 }) => (
@@ -90,10 +92,12 @@ export const Inspector = ({
       {track.state === "read" && !readOnly && " Drop or paste an image to change the cover."}
     </p>
 
+    {track.keeper && <p className="text-body-sm text-warning-fg">{keeperSentence(track)}</p>}
+
     <div className="mt-auto flex flex-col">
       <Button
         variant="primary"
-        disabled={track.lane !== "ready" || busy || readOnly}
+        disabled={track.lane !== "ready" || busy || readOnly || !libraryRead}
         onClick={onApprove}
         aria-label={`Approve ${trackName(track)}`}
       >

@@ -31,6 +31,7 @@ const makeFakeIdentity = () => {
   const tags = new Map<string, AudioTags>()
   const covers = new Map<string, { mime: string; bytes: Uint8Array }>()
   const similarities = new Map<string, number>()
+  const alike = new Set<string>()
   let probeCalls = 0
 
   const probePath = (path: string): ProbeResult => {
@@ -59,6 +60,7 @@ const makeFakeIdentity = () => {
     probe: (path) => Effect.sync(() => probePath(path)),
     sameWork: (a, b) =>
       Effect.sync(() => Boolean(a.playable && b.playable && a.pcmSha256 && a.pcmSha256 === b.pcmSha256)),
+    sameRecording: (a, b) => Effect.sync(() => a.join() === b.join() || alike.has(pairKey(a.join(), b.join()))),
     compare: (a, b) =>
       Effect.sync(() => {
         if (!a.playable || !b.playable) return { same: false, similarity: 0 }
@@ -91,6 +93,10 @@ const makeFakeIdentity = () => {
   return {
     engine,
     probeCalls: () => probeCalls,
+    /** Makes two files sound like one recording although their samples differ. */
+    makeAlike: (left: string, right: string): void => {
+      alike.add(pairKey(probePath(left).fingerprint.join(), probePath(right).fingerprint.join()))
+    },
     setSimilarity: (leftHash: string, rightHash: string, similarity: number): void => {
       similarities.set(pairKey(leftHash, rightHash), similarity)
     },

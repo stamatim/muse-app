@@ -9,6 +9,8 @@ export class IdentityEngine extends Context.Service<
   {
     probe(path: string): Effect.Effect<ProbeResult, IdentityFailed>
     sameWork(a: ProbeResult, b: ProbeResult): Effect.Effect<boolean>
+    /** Whether two fingerprints are of one recording, whatever it was encoded with. */
+    sameRecording(a: Uint32Array, b: Uint32Array): Effect.Effect<boolean>
     compare(a: ProbeResult, b: ProbeResult): Effect.Effect<WorkComparison>
     readTags(path: string): Effect.Effect<AudioTags, IdentityFailed>
     writeTags(path: string, tags: AudioTags): Effect.Effect<void, IdentityFailed>

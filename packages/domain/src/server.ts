@@ -1,16 +1,28 @@
 import { Effect, Exit, Layer, Scope, Semaphore, Stream, SubscriptionRef } from "effect"
 import { hostname } from "node:os"
 import { randomUUID } from "node:crypto"
-import { type HistoryEntry, type InboxState, MuseRpcs, NotReady, NotWriter, type WriterStatus } from "@muse/contract"
+import {
+  type ColdTrack,
+  type HistoryEntry,
+  type InboxState,
+  MuseRpcs,
+  NotReady,
+  NotWriter,
+  type WriterStatus,
+} from "@muse/contract"
 
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
+import { openDuplicates } from "./duplicates.ts"
 import { openInbox } from "./inbox.ts"
 import { openJournal } from "./journal.ts"
 import { MachineState, Shell, VaultWatcher } from "./ports.ts"
 import { openProcessing } from "./processing.ts"
 import type { Role } from "./role.ts"
+import { openStored } from "./stored.ts"
+import { openTracks } from "./tracks.ts"
 import { checkVault, prepareVault, type Vault, vaultAt, vaultInfo } from "./vault.ts"
+import { openWorks } from "./works.ts"
 import { ignoreCache, openWriter, type Writer } from "./writer.ts"
 
 type Run = { readonly name: string; readonly session: string; readonly isRunning: (session: string) => boolean }
@@ -60,7 +72,7 @@ export const machineStateLayer = (file: string, { name, session, isRunning }: Ru
     }),
   )
 
-const NO_VAULT: InboxState = { vault: null, unavailable: null, tracks: [] }
+const NO_VAULT: InboxState = { vault: null, unavailable: null, tracks: [], libraryLeft: null }
 
 /** The RPC handlers: the one way in and out of the domain. */
 export const MuseServerLayer = MuseRpcs.toLayer(
@@ -71,6 +83,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     const appScope = yield* Effect.scope
     const state = yield* SubscriptionRef.make(NO_VAULT)
     const history = yield* SubscriptionRef.make<readonly HistoryEntry[]>([])
+    const cold = yield* SubscriptionRef.make<readonly ColdTrack[]>([])
     const writerStatus = yield* SubscriptionRef.make<WriterStatus | null>(null)
     const oneAtATime = yield* Semaphore.make(1)
 
@@ -88,8 +101,13 @@ export const MuseServerLayer = MuseRpcs.toLayer(
         if (role === "writer") yield* prepareVault(vault)
         // First, so the Inbox never sees what an interrupted change left behind.
         const journal = yield* openJournal(vault, role)
-        const inbox = yield* openInbox(vault, role)
-        return { role, scope, inbox, journal, processing: yield* openProcessing(vault, inbox, journal, writer.ensure) }
+        const tracks = yield* openTracks(vault)
+        const inbox = yield* openInbox(vault, role, tracks)
+        const stored = yield* openStored(vault, tracks)
+        const works = yield* openWorks(vault, tracks)
+        const processing = yield* openProcessing(vault, tracks, stored, inbox, works, journal, writer.ensure)
+        const duplicates = yield* openDuplicates(vault, role, tracks, stored, inbox, works, processing)
+        return { role, scope, inbox, journal, processing, duplicates }
       }).pipe(
         Scope.provide(scope),
         Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
@@ -97,11 +115,20 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     })
     type Rooms = Effect.Success<ReturnType<typeof openRooms>>
 
-    const show = Effect.fnUntraced(function* (vault: Vault, { inbox, journal, scope }: Rooms) {
-      yield* inbox.changes.pipe(
-        Stream.runForEach((tracks) =>
-          SubscriptionRef.set(state, { vault: vaultInfo(vault), unavailable: null, tracks }),
+    const show = Effect.fnUntraced(function* (vault: Vault, { inbox, journal, duplicates, scope }: Rooms) {
+      yield* Stream.zipLatestAll(inbox.changes, duplicates.keepers, duplicates.libraryLeft).pipe(
+        Stream.runForEach(([tracks, keepers, libraryLeft]) =>
+          SubscriptionRef.set(state, {
+            vault: vaultInfo(vault),
+            unavailable: null,
+            tracks: tracks.map((track) => ({ ...track, keeper: keepers.get(track.path) ?? null })),
+            libraryLeft,
+          }),
         ),
+        Effect.forkIn(scope),
+      )
+      yield* duplicates.coldStorage.pipe(
+        Stream.runForEach((tracks) => SubscriptionRef.set(cold, tracks)),
         Effect.forkIn(scope),
       )
       yield* journal.history.pipe(
@@ -158,7 +185,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
           )
           open = { vault, scope, writer, rooms }
           if (previous) yield* Scope.close(previous.scope, Exit.void)
-          yield* SubscriptionRef.set(state, { vault: info, unavailable: null, tracks: [] })
+          yield* SubscriptionRef.set(state, { vault: info, unavailable: null, tracks: [], libraryLeft: null })
           yield* show(vault, rooms)
           yield* writer.changes.pipe(
             Stream.runForEach((status) => SubscriptionRef.set(writerStatus, status)),
@@ -193,6 +220,8 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     return {
       Approve: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.approve(path)),
       Unprocess: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.unprocess(path)),
+      Restore: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.restore(path)),
+      WatchColdStorage: () => SubscriptionRef.changes(cold).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
       SetCover: ({ path, image }) => Effect.flatMap(asWriter(path), (open) => open.setCover(path, image)),
       Undo: ({ entry }) => Effect.flatMap(asWriter(""), (open) => open.undo(entry)),
       WatchHistory: () => SubscriptionRef.changes(history).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),

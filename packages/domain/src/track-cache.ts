@@ -12,6 +12,8 @@ export type CachedRead = {
   readonly size: number
   readonly mtimeMs: number
   readonly identity: string
+  /** SHA-256 of the decoded samples. Empty when the file won't decode. */
+  readonly pcm: string
   readonly playable: boolean
   readonly unplayableReason: string | null
   readonly format: string
@@ -41,7 +43,7 @@ const fromRow = (row: Row): CachedRead => ({
 })
 
 /** The old app's caches are 0. Any other number than this is thrown away and rebuilt (ADR-0006). */
-const SCHEMA = 101
+const SCHEMA = 102
 
 const openAt = (filename: string) =>
   Effect.gen(function* () {
@@ -52,10 +54,12 @@ const openAt = (filename: string) =>
     if (!fresh && version[0]?.user_version !== SCHEMA) return yield* Effect.fail("another schema" as const)
     if (fresh) {
       yield* sql.unsafe(`CREATE TABLE reads (
-        path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtimeMs REAL NOT NULL, identity TEXT NOT NULL,
+        path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtimeMs REAL NOT NULL, identity TEXT NOT NULL, pcm TEXT NOT NULL,
         playable INTEGER NOT NULL, unplayableReason TEXT, format TEXT NOT NULL,
         tags TEXT NOT NULL, cover TEXT NOT NULL, durationSecs REAL NOT NULL
       )`)
+      // An identity is a hash of its fingerprint, so a fingerprint is never out of date.
+      yield* sql.unsafe("CREATE TABLE fingerprints (identity TEXT PRIMARY KEY, items BLOB NOT NULL)")
       yield* sql.unsafe(`PRAGMA user_version = ${SCHEMA}`)
     }
     return sql
@@ -93,7 +97,28 @@ export const openTrackCache = (path: string) =>
         Effect.catch(() => Effect.succeed(fallback)),
       )
 
+    yield* forgiving(
+      Effect.asVoid(sql`DELETE FROM fingerprints WHERE identity NOT IN (SELECT identity FROM reads)`),
+      undefined,
+    )
+
     return {
+      /** Kept out of `all`: ten thousand tracks' worth would fill a hundred megabytes of memory. */
+      fingerprint: (identity: string) =>
+        forgiving(
+          Effect.map(
+            sql<{ items: Uint8Array }>`SELECT items FROM fingerprints WHERE identity = ${identity}`,
+            ([row]): Uint32Array | null => (row ? new Uint32Array(new Uint8Array(row.items).buffer) : null),
+          ),
+          null,
+        ),
+      keepFingerprint: (identity: string, items: readonly number[]) =>
+        forgiving(
+          Effect.asVoid(
+            sql`INSERT OR IGNORE INTO fingerprints ${sql.insert({ identity, items: new Uint8Array(Uint32Array.from(items).buffer) })}`,
+          ),
+          undefined,
+        ),
       all: forgiving(
         Effect.map(sql<Row>`SELECT * FROM reads`, (rows): readonly CachedRead[] => rows.map(fromRow)),
         [],
