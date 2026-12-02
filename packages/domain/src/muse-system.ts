@@ -230,8 +230,8 @@ const withTextTags = (record: unknown): unknown =>
 export const readSaid = (settings: ResolvedSettings, identity: string) =>
   Effect.gen(function* () {
     const { document } = yield* openWork(settings, identity)
-    const said = (document.toJS() ?? {}) as Partial<Record<Catalog, unknown>>
-    const recordOf = (catalog: Catalog) => {
+    const said = (document.toJS() ?? {}) as Partial<Record<RecordedCatalog, unknown>>
+    const recordOf = (catalog: RecordedCatalog) => {
       const found = said[catalog]
       return found
         ? decodeRecord(withTextTags(found)).pipe(
@@ -249,13 +249,13 @@ export const readSaid = (settings: ResolvedSettings, identity: string) =>
   })
 
 /** The catalogs whose answers a Work's file keeps. */
-export type Catalog = "beatport" | "spotify"
+export type RecordedCatalog = "beatport" | "spotify"
 
 /** Keeps everything else in the file. */
 export const setCatalogRecord = (
   settings: ResolvedSettings,
   identity: string,
-  catalog: Catalog,
+  catalog: RecordedCatalog,
   record: CatalogRecord | null,
 ) =>
   Effect.gen(function* () {
@@ -266,9 +266,6 @@ export const setCatalogRecord = (
     else if (!document.delete(catalog)) return
     yield* fs.writeAtomic(path, document.toString())
   }).pipe(alone)
-
-export const setBeatport = (settings: ResolvedSettings, identity: string, record: CatalogRecord | null) =>
-  setCatalogRecord(settings, identity, "beatport", record)
 
 export const setOwnCover = (settings: ResolvedSettings, identity: string, format: string, isOwn: boolean) =>
   setListed(settings, identity, "ownCovers", format, isOwn)

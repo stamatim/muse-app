@@ -64,7 +64,7 @@ export const ConnectSpotifyDialog = ({
         <Dialog.Popup className="flex w-full max-w-[380px] flex-col gap-4 rounded-2xl bg-modal p-6 shadow-lg">
           <Dialog.Title className="text-heading-lg">Connect Spotify</Dialog.Title>
           <Dialog.Description className="text-body-sm text-fg-secondary">
-            Muse looks Downtify tracks up on Spotify through an app of your own. Create one at developer.spotify.com,
+            Muse enriches Downtify tracks from Spotify through an app of your own. Create one at developer.spotify.com,
             then paste its client ID and secret here. Muse keeps them in the Keychain.
           </Dialog.Description>
           <ConnectForm onDone={() => onOpenChange(false)} />

@@ -88,9 +88,9 @@ export const openEnrichment = (
       const found = yield* findSpotifyMatch(spotify, query, read.tags.album)
       yield* processing.recordMatch(read, "spotify", key, (now) => {
         if (!isSpotifyUnasked(query, now)) return null
-        const asked = withAsked(now.asked, key)
-        const isSurest = found.match && isSurer(found.by, now.match?.by ?? null)
-        return isSurest ? { ...now, asked, match: { ...recordedTrack(found.match), by: found.by } } : { ...now, asked }
+        // As sure as the match there was, or surer: its answer replaces it, even when that is none.
+        const match = found.match && { ...recordedTrack(found.match), by: found.by }
+        return { ...now, asked: withAsked(now.asked, key), match }
       })
     })
 

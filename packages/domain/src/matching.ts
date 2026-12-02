@@ -165,11 +165,19 @@ export const spotifyQueryFor = (spotifyId: string | null, tags: TrackTags, durat
 export const spotifyKeyOf = ({ spotifyId, isrc }: SpotifyQuery): string =>
   [spotifyId, isrc].map((part) => part ?? "").join(" | ")
 
-/** Whether Spotify should be asked. Without a track ID or an ISRC there is nothing to ask. */
-export const isSpotifyUnasked = (query: SpotifyQuery, record: CatalogRecord): boolean =>
-  (query.spotifyId !== null || query.isrc !== null) &&
-  !record.asked.includes(spotifyKeyOf(query)) &&
-  isSurer(query.spotifyId ? "track ID" : "ISRC", record.match?.by ?? null)
+/**
+ * Whether Spotify should be asked. Without a track ID or an ISRC there is nothing to ask. A new question as sure as
+ * the one the match answered is asked too: there is no card to settle a match with, so a corrected ISRC must be.
+ */
+export const isSpotifyUnasked = (query: SpotifyQuery, record: CatalogRecord): boolean => {
+  const by = query.spotifyId ? "track ID" : "ISRC"
+  const than = record.match?.by ?? null
+  return (
+    (query.spotifyId !== null || query.isrc !== null) &&
+    !record.asked.includes(spotifyKeyOf(query)) &&
+    (than === null || by === than || isSurer(by, than))
+  )
+}
 
 /** By track ID, then ISRC. Both are certain, so there is never anything to pick from. */
 export const findSpotifyMatch = Effect.fnUntraced(function* (

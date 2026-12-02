@@ -201,6 +201,28 @@ describe("looking a Downtify track up on Spotify", () => {
     ),
   )
 
+  it.effect("is asked again when the user corrects the ISRC, and a match that no longer answers goes", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        const wrong = catalogTrack("1vCWHaC5f2uS3yhpwWbIA6", {
+          title: "Something Else",
+          album: "Wrong EP",
+          isrc: "GBAAA2599999",
+        })
+        muse.spotify.has([ON_SPOTIFY, wrong])
+        const before = yield* enriched(muse, { isrc: "GBAAA2599999", label: "Undertow" })
+        expect(before.tags.album).toBe("Wrong EP")
+        yield* muse.client.EditTags({ path: PATH, edits: { isrc: ISRC } })
+        const fixed = yield* trackWhen(muse, (t) => t.tags.album === "Oxbow EP")
+        expect(fixed.spotify).toMatchObject({ state: "matched", by: "ISRC", track: { id: SPOTIFY_ID } })
+        yield* muse.client.EditTags({ path: PATH, edits: { isrc: "XXAAA0000000" } })
+        const gone = yield* trackWhen(muse, (t) => t.spotify?.state === "none")
+        expect(gone.tags.album).toBeNull()
+        expect(muse.spotify.asked).toEqual(["isrc GBAAA2599999", `isrc ${ISRC}`, "isrc XXAAA0000000"])
+      }),
+    ),
+  )
+
   it.effect("is remembered beside the Work, so a restart doesn’t ask again", () =>
     withHarness((muse) =>
       Effect.gen(function* () {

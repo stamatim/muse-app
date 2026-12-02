@@ -44,7 +44,7 @@ import {
   type TagsChange,
 } from "./journal.ts"
 import {
-  type Catalog,
+  type RecordedCatalog,
   readEdits,
   readLeaveAlone,
   readSaid,
@@ -703,11 +703,10 @@ export const openProcessing = (
         }),
       )
 
-    /** Records what Enrichment found, unless the user has said something since. */
     /** Keeps what a catalog said, unless the question it answers has changed since it was asked. */
     const recordMatch = (
       read: CachedRead,
-      catalog: Catalog,
+      catalog: RecordedCatalog,
       key: string,
       next: (record: CatalogRecord) => CatalogRecord | null,
     ) =>
@@ -967,7 +966,7 @@ const notReadyReason = (track: InboxTrack): string =>
   track.state === "unplayable"
     ? "Muse can’t play that file."
     : track.lane === null
-      ? "Muse is still looking it up."
+      ? "Muse is still enriching it."
       : track.match?.state === "pick"
         ? "Pick a match first."
         : track.missing.length === 0

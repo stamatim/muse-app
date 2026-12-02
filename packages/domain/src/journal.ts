@@ -9,7 +9,7 @@ import { formatFromPath } from "./audio.ts"
 import { CatalogRecord } from "./catalog-record.ts"
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
-import { readEdits, readSaid, setBeatport, setEdits, setOwnCover } from "./muse-system.ts"
+import { readEdits, readSaid, setCatalogRecord, setEdits, setOwnCover } from "./muse-system.ts"
 import { fieldsOf, hasTags, pickTags } from "./origins.ts"
 import type { Role } from "./role.ts"
 import { trackTags } from "./tracks.ts"
@@ -205,7 +205,7 @@ export const openJournal = (vault: Vault, role: Role) =>
         : Effect.void
 
     const keepMatch = ({ match }: MatchChange) =>
-      setBeatport(vault.settings, match.identity, match.after).pipe(Effect.provideService(MuseFs, fs))
+      setCatalogRecord(vault.settings, match.identity, "beatport", match.after).pipe(Effect.provideService(MuseFs, fs))
 
     /** Makes the edits agree with whether the tags were written. An edit made since is newer, so it stays. */
     const settleEdits = Effect.fnUntraced(function* (change: TagsChange, isWritten: boolean) {

@@ -79,7 +79,7 @@ export type Match = typeof Match.Type
 
 /** What Spotify has for a Downtify track. Only a track ID or an ISRC makes a match, so there is nothing to pick. */
 export const SpotifyMatch = Schema.Struct({
-  /** `waiting` until it has been looked up. */
+  /** `waiting` until Spotify has been asked. */
   state: Schema.Literals(["waiting", "matched", "none"]),
   track: Schema.NullOr(MatchCandidate),
   by: Schema.NullOr(Schema.Literals(["track ID", "ISRC"])),
@@ -150,7 +150,10 @@ export const InboxTrack = Schema.Struct({
   coverOrigin: Schema.NullOr(Origin),
   /** Null for a track that isn't enriched: a WIP, or any while nobody is signed in to Beatport. */
   match: Schema.NullOr(Match),
-  /** Null for a track that isn't looked up on Spotify: any but a Downtify one, or any while Spotify isn't connected. */
+  /**
+   * Null for a track that isn't enriched from Spotify: any but a Downtify one, or one Spotify hasn't been asked
+   * about and won't be while it isn't connected. What it said before stays after it is disconnected.
+   */
   spotify: Schema.NullOr(SpotifyMatch),
   /** Changes whenever the file does, so a cover is only fetched again when it might differ. */
   revision: Schema.String,
@@ -277,7 +280,7 @@ export type BeatportStatus = typeof BeatportStatus.Type
 
 /**
  * This machine's connection to Spotify, through a Spotify app of the user's own (#64). Only Downtify
- * tracks are looked up there.
+ * tracks are enriched from it.
  */
 export const SpotifyStatus = Schema.Struct({
   /** `refused` when Spotify no longer takes the app that was kept. */
