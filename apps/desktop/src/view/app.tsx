@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useEffectEvent, useState } from "react"
 import { type InboxState, type InboxTrack, type Source, SOURCES, type VaultInfo } from "@muse/contract"
 
 import { useAutomaticToasts } from "./automatic.ts"
+import { BeatportAccount, SignInDialog, useSignOut } from "./beatport.tsx"
 import { onUndo } from "./channel-electrobun.ts"
 import { chooseVaultAtom, coldStorageAtom, inboxAtom, openVaultAtom } from "./client.ts"
 import { ColdStorage, useRestore } from "./cold-storage.tsx"
@@ -122,6 +123,9 @@ const Rooms = ({
     leaveTo(() => setPlace(next))
   }
 
+  const [signingIn, setSigningIn] = useState(false)
+  const toasts = Toast.useToastManager()
+  const signOut = useSignOut((description) => toasts.add({ description, priority: "high" }))
   const { choose } = useVaultActions()
   const { takeOver } = useTakeOver()
   const { restore } = useRestore(undo)
@@ -136,6 +140,8 @@ const Rooms = ({
       setAskingMac(id)
     },
     takeOver,
+    signIn: () => setSigningIn(true),
+    signOut: () => void signOut(),
     chooseVault: () => leaveTo(choose),
   })
 
@@ -175,6 +181,8 @@ const Rooms = ({
           onPlace={go}
           onPalette={() => setPaletteOpen(true)}
           onLeave={leaveTo}
+          onSignIn={() => setSigningIn(true)}
+          onSignOut={() => void signOut()}
         />
         <div className="flex min-w-0 flex-1 flex-col">
           <ReadOnlyBanner />
@@ -186,12 +194,13 @@ const Rooms = ({
             ) : place === "Cold storage" ? (
               <ColdStorage onUndo={undo} />
             ) : (
-              <Triage triage={triage} paused={paletteOpen} />
+              <Triage triage={triage} paused={paletteOpen || signingIn} />
             )}
           </div>
         </div>
       </div>
       <Palette open={paletteOpen} onOpenChange={setPaletteOpen} groups={commands} />
+      <SignInDialog open={signingIn} onOpenChange={setSigningIn} />
       <input
         ref={triage.coverInput}
         type="file"
@@ -216,6 +225,8 @@ const Sidebar = ({
   onPlace,
   onPalette,
   onLeave,
+  onSignIn,
+  onSignOut,
 }: {
   vault: VaultInfo
   tracks: readonly InboxTrack[]
@@ -224,6 +235,8 @@ const Sidebar = ({
   onPalette: () => void
   /** Saves what is unsaved, then does this. */
   onLeave: (then: () => void) => void
+  onSignIn: () => void
+  onSignOut: () => void
 }) => {
   const { choose, busy, problem } = useVaultActions()
   const cold = useAtomValue(coldStorageAtom)
@@ -270,6 +283,7 @@ const Sidebar = ({
             {problem}
           </p>
         )}
+        <BeatportAccount onSignIn={onSignIn} onSignOut={onSignOut} />
         <div className="flex items-center justify-between gap-2">
           <span title={vault.path} className="truncate text-caption text-fg-secondary">
             {vault.name}

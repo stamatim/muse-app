@@ -1,8 +1,9 @@
-import { Effect } from "effect"
+import { Effect, Schema, Semaphore } from "effect"
 import { join } from "node:path"
 import { type Source, SOURCES, TAG_FIELDS, type TagEdits, type TagField } from "@muse/contract"
 import { parse, parseDocument, stringify } from "yaml"
 
+import { CatalogRecord } from "./catalog-record.ts"
 import { FileIoFailed } from "./errors.ts"
 import { MuseFs } from "./fs.ts"
 import type { MuseSchema, ResolvedSettings, SchemaField, WorkRecord } from "./types.ts"
@@ -112,6 +113,16 @@ export const listWorks = (settings: ResolvedSettings) =>
     return works
   })
 
+const locks = new WeakMap<MuseFs["Service"], Semaphore.Semaphore>()
+
+/** One change to these files at a time, or one would be lost to another that read the file before it. */
+const alone = <A, E, R>(change: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(MuseFs, (fs) => {
+    const lock = locks.get(fs) ?? Semaphore.makeUnsafe(1)
+    locks.set(fs, lock)
+    return lock.withPermits(1)(change)
+  })
+
 const isSource = (value: unknown): value is Source => SOURCES.includes(value as Source)
 
 /** The Source recorded for each format of a Work. Anything else in the file is ignored. */
@@ -133,45 +144,52 @@ export const rememberSource = (settings: ResolvedSettings, identity: string, for
     if (!current || typeof current !== "object") document.set("sources", document.createNode({}))
     document.setIn(["sources", format], source)
     yield* fs.writeAtomic(path, document.toString())
-  })
+  }).pipe(alone)
 
-const leftAlone = (document: { toJS(): unknown }): readonly string[] => {
-  const paths = (document.toJS() as { leaveAlone?: unknown } | null)?.leaveAlone
-  return Array.isArray(paths) ? paths.filter((path) => typeof path === "string") : []
+const textsIn = (document: { toJS(): unknown }, field: string): readonly string[] => {
+  const list = (document.toJS() as Record<string, unknown> | null)?.[field]
+  return Array.isArray(list) ? list.filter((item) => typeof item === "string") : []
 }
+
+const leftAlone = (document: { toJS(): unknown }): readonly string[] => textsIn(document, "leaveAlone")
+
+/** Puts a text in one of a Work's lists, or takes it out. Writes only when something changes. */
+const setListed = (settings: ResolvedSettings, identity: string, field: string, item: string, on: boolean) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    const { document, path: file } = yield* openWork(settings, identity)
+    const now = textsIn(document, field)
+    if (now.includes(item) === on) return
+    if (document.contents === null) document.contents = document.createNode({ identity }) as never
+    const next = on ? [...now, item] : now.filter((other) => other !== item)
+    if (next.length > 0) document.set(field, document.createNode(next))
+    else document.delete(field)
+    yield* fs.writeAtomic(file, document.toString())
+  }).pipe(alone)
 
 /** The Inbox paths of a Work that the user put there, so Muse never moves them on its own. */
 export const readLeaveAlone = (settings: ResolvedSettings, identity: string) =>
   Effect.map(openWork(settings, identity), ({ document }) => leftAlone(document))
 
-/** Keeps everything else in the file, and writes only when something changes. */
 export const setLeaveAlone = (settings: ResolvedSettings, identity: string, path: string, on: boolean) =>
-  Effect.gen(function* () {
-    const fs = yield* MuseFs
-    const { document, path: file } = yield* openWork(settings, identity)
-    const now = leftAlone(document)
-    if (now.includes(path) === on) return
-    if (document.contents === null) document.contents = document.createNode({ identity }) as never
-    const next = on ? [...now, path] : now.filter((other) => other !== path)
-    if (next.length > 0) document.set("leaveAlone", document.createNode(next))
-    else document.delete("leaveAlone")
-    yield* fs.writeAtomic(file, document.toString())
-  })
+  setListed(settings, identity, "leaveAlone", path, on)
 
 /** The tags of a Work that the user set or, with null, cleared. Anything else in the file is ignored. */
 export const readEdits = (settings: ResolvedSettings, identity: string) =>
-  Effect.map(openWork(settings, identity), ({ document }): TagEdits => {
-    const edits = (document.toJS() as { edits?: unknown } | null)?.edits
-    const entries = edits && typeof edits === "object" ? Object.entries(edits) : []
-    return Object.fromEntries(
-      entries.flatMap(([field, value]) => {
-        if (!TAG_FIELDS.includes(field as TagField)) return []
-        // A year written by hand is a number.
-        if (typeof value === "number") return [[field, String(value)]]
-        return value === null || typeof value === "string" ? [[field, value]] : []
-      }),
-    )
-  })
+  Effect.map(openWork(settings, identity), ({ document }) => editsIn(document))
+
+const editsIn = (document: { toJS(): unknown }): TagEdits => {
+  const edits = (document.toJS() as { edits?: unknown } | null)?.edits
+  const entries = edits && typeof edits === "object" ? Object.entries(edits) : []
+  return Object.fromEntries(
+    entries.flatMap(([field, value]) => {
+      if (!TAG_FIELDS.includes(field as TagField)) return []
+      // A year written by hand is a number.
+      if (typeof value === "number") return [[field, String(value)]]
+      return value === null || typeof value === "string" ? [[field, value]] : []
+    }),
+  )
+}
 
 /** Makes these fields' edits what `next` says, or no edit at all, and keeps everything else in the file. */
 export const setEdits = (settings: ResolvedSettings, identity: string, fields: readonly TagField[], next: TagEdits) =>
@@ -189,7 +207,50 @@ export const setEdits = (settings: ResolvedSettings, identity: string, fields: r
     }
     if (Object.keys((document.toJS() as { edits: object }).edits).length === 0) document.delete("edits")
     yield* fs.writeAtomic(path, document.toString())
+  }).pipe(alone)
+
+const decodeRecord = Schema.decodeUnknownEffect(CatalogRecord)
+
+/** Everything a Work's file says that a track's tags and cover depend on. */
+export type WorkSaid = {
+  readonly edits: TagEdits
+  readonly beatport: CatalogRecord | null
+  /** The formats whose cover the user chose, so no catalog may replace it. */
+  readonly ownCovers: readonly string[]
+}
+
+/** A year written by hand is a number, and no reason to lose the rest of the record. */
+const withTextTags = (record: unknown): unknown =>
+  JSON.parse(JSON.stringify(record), function (this: unknown, key, value: unknown) {
+    return TAG_FIELDS.includes(key as TagField) && typeof value === "number" ? String(value) : value
   })
+
+export const readSaid = (settings: ResolvedSettings, identity: string) =>
+  Effect.gen(function* () {
+    const { document } = yield* openWork(settings, identity)
+    const { beatport } = (document.toJS() ?? {}) as { beatport?: unknown }
+    const record = beatport
+      ? yield* decodeRecord(withTextTags(beatport)).pipe(
+          Effect.tapError((error) => Effect.logWarning(`What Beatport said of ${identity}`, error)),
+          Effect.catch(() => Effect.succeed(null)),
+        )
+      : null
+    return { edits: editsIn(document), beatport: record, ownCovers: textsIn(document, "ownCovers") } satisfies WorkSaid
+  })
+
+/** Keeps everything else in the file. */
+export const setBeatport = (settings: ResolvedSettings, identity: string, record: CatalogRecord | null) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    const { document, path } = yield* openWork(settings, identity)
+    if (document.contents === null) document.contents = document.createNode({ identity }) as never
+    if (record) document.set("beatport", document.createNode(record))
+    else if (!document.delete("beatport")) return
+    yield* fs.writeAtomic(path, document.toString())
+  }).pipe(alone)
+
+export const setOwnCover = (settings: ResolvedSettings, identity: string, format: string, isOwn: boolean) =>
+  setListed(settings, identity, "ownCovers", format, isOwn)
 
 const openWork = (settings: ResolvedSettings, identity: string) =>
   Effect.gen(function* () {

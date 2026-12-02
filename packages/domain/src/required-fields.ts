@@ -5,6 +5,9 @@ import { COVER_MIN, type CoverProblem } from "./cover.ts"
 /** What a decode found where the cover should be. */
 export type CoverState = { readonly side: number } | CoverProblem | "none"
 
+/** The tags that can be Required. */
+export const REQUIRED_TAGS = ["title", "artist", "isrc", "label"] as const
+
 const NEEDS_RELEASE_DATA: readonly Source[] = ["Beatport", "Downtify"]
 
 const coverReason = (cover: CoverState): MissingField["reason"] | null => {

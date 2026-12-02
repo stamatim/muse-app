@@ -2,7 +2,17 @@
  * The edges of the domain: things outside the vault that the app supplies and tests replace.
  * The native module's port is `IdentityEngine`.
  */
-import { Context, Data, type Effect, type Scope, type Stream } from "effect"
+import {
+  Context,
+  Data,
+  type Effect,
+  type PubSub,
+  type Redacted,
+  type Scope,
+  type Stream,
+  type SubscriptionRef,
+} from "effect"
+import type { BeatportRequest, BeatportStatus, SignInFailed, TagEdits } from "@muse/contract"
 
 /** Native things only the desktop shell can do. */
 export class Shell extends Context.Service<
@@ -27,31 +37,53 @@ export class VaultWatcher extends Context.Service<
   }
 >()("muse/VaultWatcher") {}
 
-export type CatalogQuery = {
-  readonly beatportId?: string
-  readonly spotifyId?: string
-  readonly isrc?: string
-  readonly artist?: string
-  readonly title?: string
-  readonly durationSecs?: number
-}
-
-export type CatalogCandidate = {
-  readonly catalog: "Beatport" | "Spotify"
+/** One of a catalog's tracks. */
+export type CatalogTrack = {
   readonly id: string
-  readonly match: "exact" | "fuzzy"
+  /** With the mix name. */
   readonly title: string
-  readonly artist: string
-  readonly durationSecs: number
+  readonly artists: readonly string[]
+  readonly remixers: readonly string[]
+  readonly durationSecs: number | null
+  /** What the catalog has for each tag. */
+  readonly tags: TagEdits
+  readonly cover: string | null
 }
 
-export class CatalogUnreachable extends Data.TaggedError("CatalogUnreachable")<{ readonly catalog: string }> {}
+export class CatalogUnreachable extends Data.TaggedError("CatalogUnreachable")<{ readonly cause: string }> {}
 
-/** Beatport and Spotify (#62 to #64). No live layer yet. */
-export class Catalog extends Context.Service<
-  Catalog,
-  { lookup(query: CatalogQuery): Effect.Effect<readonly CatalogCandidate[], CatalogUnreachable> }
->()("muse/Catalog") {}
+/** Nobody is signed in, or the sign-in that was kept has run out. */
+export class CatalogSignedOut extends Data.TaggedError("CatalogSignedOut")<{}> {}
+
+/** Beatport's catalog, through the user's own account. */
+export class Beatport extends Context.Service<
+  Beatport,
+  {
+    readonly status: SubscriptionRef.SubscriptionRef<BeatportStatus>
+    /** Each request as it starts and as it ends. Only those listening when it is published hear it. */
+    readonly requests: PubSub.PubSub<BeatportRequest>
+    signIn(username: string, password: Redacted.Redacted): Effect.Effect<void, SignInFailed>
+    readonly signOut: Effect.Effect<void, SignInFailed>
+    track(id: string): Effect.Effect<CatalogTrack | null, CatalogUnreachable | CatalogSignedOut>
+    byIsrc(isrc: string): Effect.Effect<readonly CatalogTrack[], CatalogUnreachable | CatalogSignedOut>
+    /** Best first. May leave out some of what `track` has. */
+    search(text: string): Effect.Effect<readonly CatalogTrack[], CatalogUnreachable | CatalogSignedOut>
+    /** Null when there is no such picture. */
+    cover(url: string): Effect.Effect<Uint8Array | null, CatalogUnreachable>
+  }
+>()("muse/Beatport") {}
+
+export class SecretsFailed extends Data.TaggedError("SecretsFailed")<{ readonly cause: string }> {}
+
+/** Where this machine keeps what nobody else may read: the Keychain. */
+export class Secrets extends Context.Service<
+  Secrets,
+  {
+    get(name: string): Effect.Effect<string | null, SecretsFailed>
+    /** Null forgets it. */
+    set(name: string, value: string | null): Effect.Effect<void, SecretsFailed>
+  }
+>()("muse/Secrets") {}
 
 export class RekordboxUnreadable extends Data.TaggedError("RekordboxUnreadable")<{ readonly cause: string }> {}
 

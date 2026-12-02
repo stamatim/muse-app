@@ -64,6 +64,7 @@ const openAt = (filename: string) =>
     }
     // Not part of `reads`, so a change there doesn't make every file look new.
     yield* sql.unsafe("CREATE TABLE IF NOT EXISTS since (path TEXT PRIMARY KEY, at REAL NOT NULL)")
+    yield* sql.unsafe("CREATE TABLE IF NOT EXISTS covers (url TEXT PRIMARY KEY, bytes BLOB NOT NULL, at REAL NOT NULL)")
     return sql
   })
 
@@ -78,6 +79,9 @@ const attempt = (filename: string) =>
       Effect.catchCause((cause) => Effect.fail(cause)),
     )
   })
+
+/** A catalog's cover this old is downloaded again if it is still needed. */
+const COVERS_KEPT_MILLIS = 14 * 24 * 60 * 60 * 1000
 
 /** Never fails to open: a cache that can't be read is deleted, and one that can't be written lives in memory. */
 export const openTrackCache = (path: string) =>
@@ -108,7 +112,27 @@ export const openTrackCache = (path: string) =>
     const now = yield* Clock.currentTimeMillis
     yield* forgiving(Effect.asVoid(sql`INSERT OR IGNORE INTO since SELECT path, ${now} FROM reads`), undefined)
 
+    yield* forgiving(Effect.asVoid(sql`DELETE FROM covers WHERE at < ${now - COVERS_KEPT_MILLIS}`), undefined)
+
     return {
+      /** A catalog's cover, by its address. */
+      cover: (url: string) =>
+        forgiving(
+          Effect.map(
+            sql<{ bytes: Uint8Array }>`SELECT bytes FROM covers WHERE url = ${url}`,
+            ([row]): Uint8Array | null => (row ? new Uint8Array(row.bytes) : null),
+          ),
+          null,
+        ),
+      hasCover: (url: string) =>
+        forgiving(
+          Effect.map(sql`SELECT 1 FROM covers WHERE url = ${url}`, (rows) => rows.length > 0),
+          false,
+        ),
+      keepCover: (url: string, bytes: Uint8Array) =>
+        Effect.flatMap(Clock.currentTimeMillis, (at) =>
+          forgiving(Effect.asVoid(sql`INSERT OR REPLACE INTO covers ${sql.insert({ url, bytes, at })}`), undefined),
+        ),
       /** When each path was first seen. */
       since: forgiving(
         Effect.map(

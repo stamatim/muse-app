@@ -40,6 +40,18 @@ export const writerAtom = MuseClient.runtime.atom(
   Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchWriter", undefined))),
 )
 
+/** This Mac's Beatport account. */
+export const beatportAtom = MuseClient.runtime.atom(
+  Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchBeatport", undefined))),
+)
+
+/** Everything Muse asks Beatport from now on. Only the newest is kept: subscribe to hear each one. */
+export const beatportRequestsAtom = MuseClient.runtime.atom(
+  Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchBeatportRequests", undefined))),
+)
+
+export const signInAtom = MuseClient.mutation("SignIn")
+export const signOutAtom = MuseClient.mutation("SignOut")
 export const takeOverAtom = MuseClient.mutation("TakeOver")
 
 export const openVaultAtom = MuseClient.mutation("OpenVault")
@@ -56,11 +68,14 @@ export const chooseVaultAtom = MuseClient.runtime.fn(
 export const approveAtom = MuseClient.mutation("Approve")
 export const approveAllAtom = MuseClient.mutation("ApproveAll")
 export const editTagsAtom = MuseClient.mutation("EditTags")
+export const findMatchesAtom = MuseClient.mutation("FindMatches")
 export const forgetMacAtom = MuseClient.mutation("ForgetMac")
 export const resolveCardAtom = MuseClient.mutation("ResolveCard")
+export const resolveMatchAtom = MuseClient.mutation("ResolveMatch")
 export const restoreAtom = MuseClient.mutation("Restore")
 export const undoAtom = MuseClient.mutation("Undo")
 export const setCoverAtom = MuseClient.mutation("SetCover")
+export const takeValueAtom = MuseClient.mutation("UseValue")
 
 type CoverKey = { readonly path: string; readonly revision: string; readonly size: "small" | "full" }
 
