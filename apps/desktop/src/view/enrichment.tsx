@@ -17,11 +17,7 @@ export const useEnrichment = (): EnrichmentStatus | null => {
 
 /** Whether a track waits for the user to ask for Enrichment, rather than for Muse to get to it. */
 export const isWaitingForYou = (track: InboxTrack, status: EnrichmentStatus | null): boolean =>
-  track.state === "read" &&
-  track.match?.state === "waiting" &&
-  status !== null &&
-  status.mode !== "automatic" &&
-  !status.queued.includes(track.path)
+  status?.waiting.includes(track.path) ?? false
 
 /** Tells the domain each time the Inbox is opened, which is when Enrichment runs `on open`. */
 export const useOpenedInbox = (isOpen: boolean) => {

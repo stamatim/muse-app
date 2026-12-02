@@ -38,18 +38,38 @@ export const openEnrichment = (
 ) =>
   Effect.gen(function* () {
     /** Tracks the user asked to be enriched that haven't been yet. Only used when not automatic. */
-    const queued = new Set<string>()
-    const status = yield* SubscriptionRef.make<EnrichmentStatus>({ mode: yield* SubscriptionRef.get(mode), queued: [] })
+    const wanted = new Set<string>()
+
+    /** Every track in the Inbox, read or not. */
+    const everyTrack = Effect.map(
+      Stream.runHead(inbox.changes),
+      Option.getOrElse((): readonly InboxTrack[] => []),
+    )
+
+    const status = yield* SubscriptionRef.make<EnrichmentStatus>({
+      mode: yield* SubscriptionRef.get(mode),
+      waiting: [],
+    })
     const publish = Effect.gen(function* () {
-      const next: EnrichmentStatus = { mode: yield* SubscriptionRef.get(mode), queued: [...queued].sort() }
+      const now = yield* SubscriptionRef.get(mode)
+      const waiting =
+        now === "automatic"
+          ? []
+          : (yield* everyTrack)
+              .filter(({ path, state, match }) => state === "read" && match?.state === "waiting" && !wanted.has(path))
+              .map(({ path }) => path)
+      const next: EnrichmentStatus = { mode: now, waiting }
       if (!Bun.deepEquals(yield* SubscriptionRef.get(status), next)) yield* SubscriptionRef.set(status, next)
     })
+    yield* Stream.merge(
+      Stream.map(inbox.changes, () => undefined),
+      SubscriptionRef.changes(mode),
+    ).pipe(
+      Stream.runForEach(() => publish),
+      Effect.forkScoped,
+    )
 
     if (role === "reader") {
-      yield* SubscriptionRef.changes(mode).pipe(
-        Stream.runForEach(() => publish),
-        Effect.forkScoped,
-      )
       return { status, ask: (_: "all" | readonly string[]) => Effect.void, opened: Effect.void }
     }
 
@@ -99,18 +119,12 @@ export const openEnrichment = (
     /** Tracks with nothing left to ask, as they were shown then. A track that changes is shown anew. */
     const settled = new WeakSet<InboxTrack>()
 
-    /** Every track in the Inbox, read or not. */
-    const everyTrack = Effect.map(
-      Stream.runHead(inbox.changes),
-      Option.getOrElse((): readonly InboxTrack[] => []),
-    )
-
     /** Forgets what was asked for that has gone, or can never be enriched. */
     const tidy = Effect.gen(function* () {
       const now = new Map((yield* everyTrack).map((track) => [track.path, track]))
-      for (const path of queued) {
+      for (const path of wanted) {
         const track = now.get(path)
-        if (!track || track.state === "unplayable" || settled.has(track)) queued.delete(path)
+        if (!track || track.state === "unplayable" || settled.has(track)) wanted.delete(path)
       }
     })
 
@@ -123,7 +137,7 @@ export const openEnrichment = (
           isEnriched(track.source) &&
           read.identity !== "" &&
           !settled.has(track) &&
-          (isAutomatic || queued.has(track.path)),
+          (isAutomatic || wanted.has(track.path)),
       )
       const isLater = ({ track }: (typeof list)[number]) => (failed.has(track.path) ? 1 : 0)
       for (const { track, read } of list.toSorted((a, b) => isLater(a) - isLater(b))) {
@@ -132,7 +146,7 @@ export const openEnrichment = (
             Effect.andThen(
               Effect.sync(() => {
                 settled.add(track)
-                queued.delete(track.path)
+                wanted.delete(track.path)
               }),
               publish,
             ),
@@ -154,7 +168,7 @@ export const openEnrichment = (
       Stream.runForEach((now) =>
         Effect.gen(function* () {
           // Every track is enriched now, whether asked for or not.
-          if (now === "automatic") queued.clear()
+          if (now === "automatic") wanted.clear()
           yield* publish
           yield* Queue.offer(wake, undefined)
         }),
@@ -165,13 +179,13 @@ export const openEnrichment = (
     /** Enriches these tracks, or every one in the Inbox, whatever the mode. */
     const ask = Effect.fnUntraced(function* (paths: "all" | readonly string[]) {
       if ((yield* SubscriptionRef.get(mode)) !== "automatic") {
-        const wanted =
+        const asked =
           paths === "all"
             ? (yield* everyTrack)
                 .filter((track) => isEnriched(track.source) && track.state !== "unplayable" && !settled.has(track))
                 .map(({ path }) => path)
             : paths
-        for (const path of wanted) queued.add(path)
+        for (const path of asked) wanted.add(path)
         yield* publish
       }
       yield* Queue.offer(wake, undefined)

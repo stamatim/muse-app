@@ -248,8 +248,10 @@ export const beatportLayer = (
         })
 
       /**
-       * One request, sent again later while Beatport is too busy for it or it doesn't arrive. Only one that
-       * changes nothing is: a sign-in sent twice could count as two. `paced` ones wait for the catalog's turn.
+       * One request, sent again later while Beatport says it is too busy for it. Only one that changes nothing
+       * is: a sign-in sent twice could count as two. One that gets no answer at all isn't: a connection that is
+       * down is down for longer than that, and Enrichment tries again by itself. `paced` ones wait for the
+       * catalog's turn.
        */
       const send = (url: string, init: RequestInit = {}, { paced = false } = {}) =>
         Effect.gen(function* () {
@@ -260,7 +262,7 @@ export const beatportLayer = (
             if (answer instanceof Response && answer.status !== 429 && answer.status < 500) return answer
             const failure =
               answer instanceof Response ? new CatalogUnreachable({ cause: `HTTP ${answer.status}` }) : answer
-            if (attempt >= retries) return yield* failure
+            if (attempt >= retries || !(answer instanceof Response)) return yield* failure
             const asked =
               answer instanceof Response
                 ? retryAfterOf(answer.headers.get("retry-after"), yield* Clock.currentTimeMillis)
@@ -420,8 +422,9 @@ export const beatportLayer = (
       const strangePage = new CatalogUnreachable({ cause: "a page Muse can’t read" })
 
       /**
-       * A public page's data, without a sign-in. Null when there is no such page. A page that isn't what Muse
-       * knows, such as the challenge the site sends a client it doesn't trust, is no answer.
+       * A public page's data, without a sign-in. A page that isn't what Muse knows, such as the challenge the
+       * site sends a client it doesn't trust, is no answer. So is a missing one: the site's addresses aren't the
+       * API's, and taken for "not found", a track would never be asked about again.
        */
       const page = Effect.fnUntraced(
         function* (path: string, query: Record<string, string> = {}) {
@@ -435,7 +438,6 @@ export const beatportLayer = (
               url = next.href
               continue
             }
-            if (response.status === 404) return null
             if (!response.ok) return yield* new CatalogUnreachable({ cause: `HTTP ${response.status}` })
             const data = NEXT_DATA.exec(yield* read(() => response.text()))?.[1]
             if (!data) return yield* strangePage
@@ -449,11 +451,7 @@ export const beatportLayer = (
       /** Beatport's search page, which has the API's fields for each track. */
       const searchPage = (text: string) =>
         page("/search/tracks", { q: text, per_page: String(PER_PAGE) }).pipe(
-          Effect.flatMap((found) =>
-            found === null
-              ? Effect.fail(strangePage)
-              : tracksIn(uniqueTracks(trackObjectsIn(found)).slice(0, PER_PAGE)),
-          ),
+          Effect.flatMap((found) => tracksIn(uniqueTracks(trackObjectsIn(found)).slice(0, PER_PAGE))),
         )
 
       /**
@@ -509,7 +507,6 @@ export const beatportLayer = (
             // The site's address has a name in it, but any will do: it sends the right one.
             page(`/track/-/${encodeURIComponent(id)}`).pipe(
               Effect.flatMap((found) => {
-                if (found === null) return Effect.succeed([])
                 const mine = trackObjectsIn(found).filter((track) => String(track.id) === id)
                 return mine.length === 0 ? Effect.fail(strangePage) : tracksIn(mine.slice(0, 1))
               }),
@@ -524,7 +521,13 @@ export const beatportLayer = (
               Effect.flatMap((found) => tracksIn(found === null ? [] : fieldOf(found, "results"))),
             ),
             // The site has no lookup by ISRC, but its search finds one.
-            searchPage(isrc),
+            searchPage(isrc).pipe(
+              // Without them, nothing found would be taken for "Beatport has no such ISRC".
+              Effect.filterOrFail(
+                (found) => found.length === 0 || found.some(({ tags }) => tags.isrc),
+                () => strangePage,
+              ),
+            ),
           ).pipe(
             // In case the filter is ever ignored: these are trusted without asking.
             Effect.map((found) => found.filter(({ tags }) => tags.isrc?.toUpperCase() === isrc.toUpperCase())),

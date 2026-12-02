@@ -276,10 +276,10 @@ export type EnrichmentMode = typeof EnrichmentMode.Type
 export const EnrichmentStatus = Schema.Struct({
   mode: EnrichmentMode,
   /**
-   * The tracks the user has asked to be enriched that haven't been yet, as Muse goes through them. Empty when
-   * automatic: then every track is.
+   * The Inbox tracks that wait for the user to ask for Enrichment, as the mode doesn't run it by itself.
+   * Always empty when automatic.
    */
-  queued: Schema.Array(Schema.String),
+  waiting: Schema.Array(Schema.String),
 })
 export type EnrichmentStatus = typeof EnrichmentStatus.Type
 

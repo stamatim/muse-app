@@ -73,11 +73,11 @@ describe("Enrichment modes", () => {
   it.effect("is automatic until the user says otherwise", () =>
     withHarness((muse) =>
       Effect.gen(function* () {
-        expect(yield* enrichment(muse)).toEqual({ mode: "automatic", queued: [] })
+        expect(yield* enrichment(muse)).toEqual({ mode: "automatic", waiting: [] })
         muse.beatport.has([OXBOW])
         yield* muse.open
         yield* muse.beatport.signIn
-        expect(yield* enrichment(muse)).toEqual({ mode: "automatic", queued: [] })
+        expect(yield* enrichment(muse)).toEqual({ mode: "automatic", waiting: [] })
         yield* place(muse)
         yield* trackWhen(muse, (t) => t.match?.state === "matched" && t.lane === "ready")
       }),
@@ -91,18 +91,20 @@ describe("Enrichment modes", () => {
         yield* place(muse)
         expect(yield* leftAlone(muse)).toMatchObject({ lane: null, match: { state: "waiting" } })
         expect(muse.beatport.asked).toEqual([])
+        expect(yield* enrichment(muse)).toEqual({ mode: "manual", waiting: [PATH] })
         yield* muse.client.OpenedInbox()
         yield* muse.pass(5_000)
         expect(muse.beatport.asked).toEqual([])
 
         yield* muse.client.EnrichNow()
         yield* trackWhen(muse, (t) => t.match?.state === "matched" && t.lane === "ready")
-        expect(yield* enrichment(muse)).toEqual({ mode: "manual", queued: [] })
+        expect(yield* enrichment(muse)).toEqual({ mode: "manual", waiting: [] })
 
         const asked = muse.beatport.asked.length
         yield* place(muse, OTHER, 500)
         expect(yield* leftAlone(muse, OTHER)).toMatchObject({ lane: null, match: { state: "waiting" } })
         expect(muse.beatport.asked).toHaveLength(asked)
+        expect(yield* enrichment(muse)).toEqual({ mode: "manual", waiting: [OTHER] })
       }),
     ),
   )
@@ -147,11 +149,13 @@ describe("Enrichment modes", () => {
         muse.beatport.goDown(true)
         yield* muse.client.EnrichNow()
         yield* muse.pass(5_000)
-        expect(yield* enrichment(muse)).toEqual({ mode: "manual", queued: [PATH] })
+        // Muse has it in hand: it doesn't wait for the user any more.
+        expect(yield* now(muse)).toMatchObject({ match: { state: "waiting" } })
+        expect(yield* enrichment(muse)).toEqual({ mode: "manual", waiting: [] })
         muse.beatport.goDown(false)
         yield* muse.pass(60_000)
         yield* trackWhen(muse, (t) => t.match?.state === "matched")
-        expect(yield* enrichment(muse)).toEqual({ mode: "manual", queued: [] })
+        expect(yield* enrichment(muse)).toEqual({ mode: "manual", waiting: [] })
       }),
     ),
   )

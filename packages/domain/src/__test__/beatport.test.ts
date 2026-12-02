@@ -401,12 +401,26 @@ describe("Beatport’s public pages, when its API can’t be reached", () => {
     }),
   )
 
-  it.effect("a track with no page is one Beatport doesn’t have", () =>
+  it.effect("a track with no page isn’t taken for one Beatport doesn’t have", () =>
     Effect.gen(function* () {
       const { beatport, replies } = yield* apiDown
       replies[`GET ${API}/catalog/tracks/404404/`] = () => ({ status: 503 })
       replies[`GET ${WWW}/track/-/404404`] = () => ({ status: 404, body: "<html>Not found</html>" })
-      expect(yield* beatport.track("404404")).toBeNull()
+      expect((yield* Effect.flip(beatport.track("404404")))._tag).toBe("CatalogUnreachable")
+    }),
+  )
+
+  it.effect("a search page without ISRCs isn’t taken for none with that ISRC", () =>
+    Effect.gen(function* () {
+      const { beatport, replies } = yield* apiDown
+      replies[`GET ${WWW}/search/tracks`] = () => ({
+        body: recorded("isrc-page.html").replaceAll(/"isrc":\s*"[^"]*"/g, '"isrc":null'),
+      })
+      expect((yield* Effect.flip(beatport.byIsrc("NLF712505123")))._tag).toBe("CatalogUnreachable")
+      replies[`GET ${WWW}/search/tracks`] = () => ({
+        body: `<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{}}}</script>`,
+      })
+      expect(yield* beatport.byIsrc("NLF712505123")).toEqual([])
     }),
   )
 
@@ -472,6 +486,17 @@ describe("pacing", () => {
       expect(catalogRequests(requests)).toHaveLength(2)
       yield* after(PACING.gapMillis)
       expect(catalogRequests(requests)).toHaveLength(3)
+    }),
+  )
+
+  it.effect("no answer at all isn’t waited for", () =>
+    Effect.gen(function* () {
+      const { beatport, goOffline, requests } = yield* signedInPaced(PACING)
+      goOffline()
+      const fiber = yield* inBackground(beatport.search("x"))
+      yield* after(PACING.gapMillis)
+      expect((yield* Effect.flip(Fiber.join(fiber)))._tag).toBe("CatalogUnreachable")
+      expect(catalogRequests(requests).map(({ url }) => url.origin)).toEqual(["https://api.beatport.com", WWW])
     }),
   )
 

@@ -97,7 +97,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     const library = yield* SubscriptionRef.make<readonly LibraryTrack[]>([])
     const macs = yield* SubscriptionRef.make<readonly RekordboxMac[]>([])
     const writerStatus = yield* SubscriptionRef.make<WriterStatus | null>(null)
-    const enrichmentStatus = yield* SubscriptionRef.make<EnrichmentStatus>({ mode: "automatic", queued: [] })
+    const enrichmentStatus = yield* SubscriptionRef.make<EnrichmentStatus>({ mode: "automatic", waiting: [] })
     const oneAtATime = yield* Semaphore.make(1)
 
     let open: {
