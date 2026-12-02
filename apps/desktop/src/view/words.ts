@@ -1,5 +1,6 @@
 import {
   type ApprovedAll,
+  type BeatportRequest,
   type BeatportStatus,
   type ColdTrack,
   type HistoryEntry,
@@ -336,4 +337,35 @@ export const readOnlyDetail = ({ resuming, lastCheckIn, canTakeOver }: WriterSta
   if (!lastCheckIn) return "Make sure Syncthing is up to date first."
   const last = `Last checked in ${ago(lastCheckIn, now)}.`
   return canTakeOver ? `${last} Make sure Syncthing is up to date before you take over.` : last
+}
+
+const tracksFound = (found: number | null): string => (found === 1 ? "1 track" : `${found ?? 0} tracks`)
+
+/** What a toast says while Muse asks Beatport something, and once it has its answer. */
+export const beatportRequestText = ({ ask, about, state, found }: BeatportRequest): string => {
+  if (state === "asking") {
+    return {
+      "sign in": `Signing in to Beatport as ${about}…`,
+      track: `Asking Beatport for track ${about}…`,
+      isrc: `Asking Beatport for ISRC ${about}…`,
+      search: `Searching Beatport for “${about}”…`,
+      cover: "Downloading a cover from Beatport…",
+    }[ask]
+  }
+  if (state === "failed") {
+    return {
+      "sign in": "Couldn’t sign in to Beatport",
+      track: `Couldn’t ask Beatport for track ${about}`,
+      isrc: `Couldn’t ask Beatport for ISRC ${about}`,
+      search: `Couldn’t search Beatport for “${about}”`,
+      cover: "Couldn’t download the cover from Beatport",
+    }[ask]
+  }
+  return {
+    "sign in": `Signed in to Beatport as ${about}`,
+    track: found ? `Beatport has track ${about}` : `Beatport has no track ${about}`,
+    isrc: `Beatport has ${tracksFound(found)} with ISRC ${about}`,
+    search: `Beatport found ${tracksFound(found)} for “${about}”`,
+    cover: found ? "Downloaded the cover from Beatport" : "Beatport has no such cover",
+  }[ask]
 }

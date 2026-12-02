@@ -21,7 +21,8 @@
     "@muse/identity": "workspace:*",
     "effect": "^4.1.7",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "sonner": "^2.0.8"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

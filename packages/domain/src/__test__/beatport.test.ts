@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Context, Effect, Layer, Redacted, SubscriptionRef } from "effect"
+import { Context, Effect, Layer, PubSub, Redacted, SubscriptionRef } from "effect"
 import { TestClock } from "effect/testing"
 import { readFileSync } from "node:fs"
 
@@ -318,6 +318,51 @@ describe("Beatport’s catalog", () => {
       expect(yield* beatport.cover("https://geo-media.beatport.com.example.com/x.jpg")).toBeNull()
       expect(yield* beatport.cover("http://localhost/x.jpg")).toBeNull()
       expect(requests).toHaveLength(2)
+    }),
+  )
+})
+
+describe("what Muse asks Beatport", () => {
+  /** Everything published while `body` runs. */
+  const heard = <A, E>(beatport: Beatport["Service"], body: Effect.Effect<A, E>) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(beatport.requests)
+        yield* Effect.exit(body)
+        return yield* PubSub.takeAll(subscription)
+      }),
+    )
+
+  it.effect("each request is heard as it starts, then with what it found", () =>
+    Effect.gen(function* () {
+      const { beatport } = yield* signedIn
+      const [asking, done] = yield* heard(beatport, beatport.track("23011269"))
+      expect(asking).toMatchObject({ ask: "track", about: "23011269", state: "asking", found: null, problem: null })
+      expect(done).toMatchObject({ id: asking!.id, state: "done", found: 1, problem: null })
+    }),
+  )
+
+  it.effect("a request that fails is heard with why", () =>
+    Effect.gen(function* () {
+      const { beatport, goOffline } = yield* signedIn
+      goOffline()
+      const [asking, failed] = yield* heard(beatport, beatport.search("Daft Punk"))
+      expect(asking).toMatchObject({ ask: "search", about: "Daft Punk", state: "asking" })
+      expect(failed).toMatchObject({ id: asking!.id, state: "failed", found: null })
+      expect(failed!.problem).toContain("Unable to connect")
+    }),
+  )
+
+  it.effect("signing in is heard too, never with the password", () =>
+    Effect.gen(function* () {
+      const { start } = yield* makeBeatport
+      const beatport = yield* start
+      const requests = yield* heard(beatport, signIn(beatport))
+      expect(requests.map(({ ask, about, state }) => [ask, about, state])).toEqual([
+        ["sign in", "noor", "asking"],
+        ["sign in", "noor", "done"],
+      ])
+      expect(JSON.stringify(requests)).not.toContain("hunter2")
     }),
   )
 })

@@ -1,5 +1,5 @@
-import { Clock, Effect, Layer, Redacted, Schema, Semaphore, SubscriptionRef } from "effect"
-import { type BeatportStatus, SignInFailed, type TagEdits } from "@muse/contract"
+import { Cause, Clock, Effect, Exit, Layer, PubSub, Redacted, Schema, Semaphore, SubscriptionRef } from "effect"
+import { type BeatportRequest, type BeatportStatus, SignInFailed, type TagEdits } from "@muse/contract"
 
 import { Beatport, CatalogSignedOut, type CatalogTrack, CatalogUnreachable, Secrets } from "./ports.ts"
 
@@ -102,6 +102,16 @@ const toTrack = (track: typeof BeatportTrack.Type): CatalogTrack => {
 
 const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
 
+/** Why a request failed, in Beatport's own terms. */
+const problemOf = (cause: Cause.Cause<unknown>): string => {
+  if (Cause.hasInterruptsOnly(cause)) return "stopped"
+  const error = Cause.squash(cause)
+  if (error instanceof CatalogUnreachable) return error.cause
+  if (error instanceof CatalogSignedOut) return "signed out"
+  if (error instanceof SignInFailed) return error.reason
+  return messageOf(error)
+}
+
 /**
  * Beatport's API. It has no sign-in for other apps, so Muse signs in as its docs page does, with
  * the user's own login (#54).
@@ -112,6 +122,33 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
     Effect.gen(function* () {
       const secrets = yield* Secrets
       const oneRefresh = yield* Semaphore.make(1)
+      const requests = yield* PubSub.unbounded<BeatportRequest>()
+
+      /** Publishes `effect` as it starts and as it ends. */
+      const told =
+        <A>(ask: BeatportRequest["ask"], about: string, count: (value: A) => number | null) =>
+        <E, R>(effect: Effect.Effect<A, E, R>) =>
+          Effect.suspend(() => {
+            const asking: BeatportRequest = {
+              id: crypto.randomUUID(),
+              ask,
+              about,
+              state: "asking",
+              found: null,
+              problem: null,
+            }
+            return PubSub.publish(requests, asking).pipe(
+              Effect.andThen(effect),
+              Effect.onExit((exit) =>
+                PubSub.publish<BeatportRequest>(
+                  requests,
+                  Exit.isSuccess(exit)
+                    ? { ...asking, state: "done", found: count(exit.value) }
+                    : { ...asking, state: "failed", problem: problemOf(exit.cause) },
+                ),
+              ),
+            )
+          })
 
       const kept = yield* secrets.get(SECRET).pipe(
         Effect.flatMap((text) => (text === null ? Effect.succeed(null) : decodeSession(text))),
@@ -320,24 +357,30 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
       const fieldOf = (value: unknown, field: string): unknown =>
         value !== null && typeof value === "object" ? (value as Record<string, unknown>)[field] : undefined
 
+      const tracks = (found: readonly CatalogTrack[]) => found.length
+
       return {
         status,
-        signIn,
+        requests,
+        signIn: (username, password) => signIn(username, password).pipe(told("sign in", username, () => null)),
         signOut,
         track: (id) =>
           get(`/catalog/tracks/${encodeURIComponent(id)}/`).pipe(
             Effect.flatMap((found) => tracksIn(found === null ? [] : [found])),
             Effect.map(([track]) => track ?? null),
+            told("track", id, (track) => (track ? 1 : 0)),
           ),
         byIsrc: (isrc) =>
           get("/catalog/tracks/", { isrc, per_page: String(PER_PAGE) }).pipe(
             Effect.flatMap((found) => tracksIn(found === null ? [] : fieldOf(found, "results"))),
             // In case the filter is ever ignored: these are trusted without asking.
-            Effect.map((tracks) => tracks.filter(({ tags }) => tags.isrc?.toUpperCase() === isrc.toUpperCase())),
+            Effect.map((found) => found.filter(({ tags }) => tags.isrc?.toUpperCase() === isrc.toUpperCase())),
+            told("isrc", isrc, tracks),
           ),
         search: (text) =>
           get("/catalog/search/", { q: text, type: "tracks", per_page: String(PER_PAGE) }).pipe(
             Effect.flatMap((found) => tracksIn(fieldOf(found, "tracks"))),
+            told("search", text, tracks),
           ),
         cover: (url) =>
           Effect.gen(function* () {
@@ -346,7 +389,10 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
             if (!response.ok) return null
             const bytes = new Uint8Array(yield* read(() => response.arrayBuffer()))
             return bytes.byteLength > MAX_COVER_BYTES ? null : bytes
-          }).pipe(Effect.tapErrorTag("CatalogUnreachable", () => update({ unreachable: true }))),
+          }).pipe(
+            Effect.tapErrorTag("CatalogUnreachable", () => update({ unreachable: true })),
+            told("cover", "", (bytes) => (bytes ? 1 : 0)),
+          ),
       }
     }),
   )

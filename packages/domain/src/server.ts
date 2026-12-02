@@ -292,6 +292,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
       FindMatches: ({ path, text }) => findMatches(path, text),
       WatchBeatport: () =>
         SubscriptionRef.changes(beatport.status).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
+      WatchBeatportRequests: () => Stream.fromPubSub(beatport.requests),
       SignIn: ({ username, password }) => beatport.signIn(username.trim(), Redacted.make(password)),
       SignOut: () => beatport.signOut,
       ResolveCard: ({ path, choice, keeper }) =>

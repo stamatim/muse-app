@@ -45,6 +45,11 @@ export const beatportAtom = MuseClient.runtime.atom(
   Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchBeatport", undefined))),
 )
 
+/** Everything Muse asks Beatport from now on. Only the newest is kept: subscribe to hear each one. */
+export const beatportRequestsAtom = MuseClient.runtime.atom(
+  Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchBeatportRequests", undefined))),
+)
+
 export const signInAtom = MuseClient.mutation("SignIn")
 export const signOutAtom = MuseClient.mutation("SignOut")
 export const takeOverAtom = MuseClient.mutation("TakeOver")

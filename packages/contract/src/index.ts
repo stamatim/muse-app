@@ -261,6 +261,20 @@ export const BeatportStatus = Schema.Struct({
 })
 export type BeatportStatus = typeof BeatportStatus.Type
 
+/** One thing Muse asked Beatport, as it starts and again as it ends. */
+export const BeatportRequest = Schema.Struct({
+  id: Schema.String,
+  ask: Schema.Literals(["sign in", "track", "isrc", "search", "cover"]),
+  /** The track ID, ISRC, search or username asked about. Empty for a cover. */
+  about: Schema.String,
+  state: Schema.Literals(["asking", "done", "failed"]),
+  /** How many tracks or covers came back, once done. */
+  found: Schema.NullOr(Schema.Number),
+  /** What went wrong, once failed. */
+  problem: Schema.NullOr(Schema.String),
+})
+export type BeatportRequest = typeof BeatportRequest.Type
+
 export const Cover = Schema.Struct({ mime: Schema.String, bytes: Schema.Uint8Array })
 
 /** Largest image file the UI may send for a cover. */
@@ -430,6 +444,8 @@ export class MuseRpcs extends RpcGroup.make(
   }),
   /** This machine's Beatport account, then again after every change. */
   Rpc.make("WatchBeatport", { success: BeatportStatus, stream: true }),
+  /** Everything Muse asks Beatport from now on, as it starts and as it ends. */
+  Rpc.make("WatchBeatportRequests", { success: BeatportRequest, stream: true }),
   /** Signs in and keeps the sign-in, but not the password, in the Keychain. */
   Rpc.make("SignIn", {
     payload: { username: Schema.String, password: Schema.String },

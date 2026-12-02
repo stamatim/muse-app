@@ -2,8 +2,17 @@
  * The edges of the domain: things outside the vault that the app supplies and tests replace.
  * The native module's port is `IdentityEngine`.
  */
-import { Context, Data, type Effect, type Redacted, type Scope, type Stream, type SubscriptionRef } from "effect"
-import type { BeatportStatus, SignInFailed, TagEdits } from "@muse/contract"
+import {
+  Context,
+  Data,
+  type Effect,
+  type PubSub,
+  type Redacted,
+  type Scope,
+  type Stream,
+  type SubscriptionRef,
+} from "effect"
+import type { BeatportRequest, BeatportStatus, SignInFailed, TagEdits } from "@muse/contract"
 
 /** Native things only the desktop shell can do. */
 export class Shell extends Context.Service<
@@ -51,6 +60,8 @@ export class Beatport extends Context.Service<
   Beatport,
   {
     readonly status: SubscriptionRef.SubscriptionRef<BeatportStatus>
+    /** Each request as it starts and as it ends. Only those listening when it is published hear it. */
+    readonly requests: PubSub.PubSub<BeatportRequest>
     signIn(username: string, password: Redacted.Redacted): Effect.Effect<void, SignInFailed>
     readonly signOut: Effect.Effect<void, SignInFailed>
     track(id: string): Effect.Effect<CatalogTrack | null, CatalogUnreachable | CatalogSignedOut>

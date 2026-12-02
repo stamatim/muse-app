@@ -17,10 +17,10 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { Context, Effect, Exit, Layer, Queue, Redacted, Scope, Stream, SubscriptionRef } from "effect"
+import { Context, Effect, Exit, Layer, PubSub, Queue, Redacted, Scope, Stream, SubscriptionRef } from "effect"
 import { RpcTest } from "effect/rpc"
 import { TestClock } from "effect/testing"
-import { type BeatportStatus, type InboxState, MuseRpcs, SignInFailed } from "@muse/contract"
+import { type BeatportRequest, type BeatportStatus, type InboxState, MuseRpcs, SignInFailed } from "@muse/contract"
 
 import { MuseServerLayer, machineStateLayer } from "../server.ts"
 import {
@@ -100,6 +100,7 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
     }),
     Layer.succeed(Beatport, {
       status: beatportStatus,
+      requests: yield* PubSub.unbounded<BeatportRequest>(),
       signIn: (username, password) =>
         Redacted.value(password) === "right"
           ? setBeatport({ state: "signed in", username })
