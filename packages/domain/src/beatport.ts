@@ -5,6 +5,8 @@ import { Beatport, CatalogSignedOut, type CatalogTrack, CatalogUnreachable, Secr
 
 const SITE = "https://api.beatport.com"
 const API = `${SITE}/v4`
+/** Beatport's public site, for when its API can't be reached (#63). */
+const WWW = "https://www.beatport.com"
 /** Where the docs page has its code sent. It is the only kind of address Beatport accepts. */
 const REDIRECT = `${API}/auth/o/post-message/`
 const COVERS = /^https:\/\/geo-media\.beatport\.com\//
@@ -14,6 +16,22 @@ const TIMEOUT_MILLIS = 20_000
 const MARGIN_MILLIS = 30_000
 const MAX_COVER_BYTES = 25_000_000
 const PER_PAGE = 25
+/** More redirects than a page has is somewhere else. */
+const MAX_HOPS = 3
+
+/** How Muse asks Beatport's catalog, so as not to be blocked (#54, story 28). */
+export type Pacing = {
+  /** Between one catalog request and the next. */
+  readonly gapMillis: number
+  /** How many more times a request that Beatport was too busy for, or that didn't arrive, is sent. */
+  readonly retries: number
+  /** The wait before the first of those, doubled for each after it, unless Beatport says how long. */
+  readonly backoffMillis: number
+  /** Beatport asking for a longer wait than this is as good as no answer. */
+  readonly maxWaitMillis: number
+}
+
+export const PACING: Pacing = { gapMillis: 500, retries: 3, backoffMillis: 1_000, maxWaitMillis: 60_000 }
 
 /** What is kept of a sign-in. The password isn't. */
 const Session = Schema.Struct({
@@ -102,6 +120,40 @@ const toTrack = (track: typeof BeatportTrack.Type): CatalogTrack => {
 
 const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
 
+/** Milliseconds from `now`, from a Retry-After header in seconds or as a date. */
+const retryAfterOf = (header: string | null, now: number): number | null => {
+  if (!header) return null
+  if (/^\d+$/.test(header.trim())) return Number(header.trim()) * 1000
+  const at = Date.parse(header)
+  return Number.isNaN(at) ? null : Math.max(0, at - now)
+}
+
+/** A page's data, as the site's Next.js pages carry it. */
+const NEXT_DATA = /<script\b[^>]*\bid="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
+
+/**
+ * Everything on a page that looks like one of the API's tracks, in order. The site gets its tracks from the
+ * API, so they have its fields. A release has a name and artists too, but no mix or length.
+ */
+const trackObjectsIn = (value: unknown, found: Record<string, unknown>[] = []): Record<string, unknown>[] => {
+  if (Array.isArray(value)) {
+    for (const item of value) trackObjectsIn(item, found)
+  } else if (isObject(value)) {
+    if ("id" in value && "name" in value && ("mix_name" in value || "length_ms" in value)) found.push(value)
+    else for (const item of Object.values(value)) trackObjectsIn(item, found)
+  }
+  return found
+}
+
+/** The first of each track, as a page can show one twice. */
+const uniqueTracks = (tracks: readonly Record<string, unknown>[]) => {
+  const seen = new Set<string>()
+  return tracks.filter(({ id }) => !seen.has(String(id)) && seen.add(String(id)))
+}
+
 /** Why a request failed, in Beatport's own terms. */
 const problemOf = (cause: Cause.Cause<unknown>): string => {
   if (Cause.hasInterruptsOnly(cause)) return "stopped"
@@ -116,12 +168,18 @@ const problemOf = (cause: Cause.Cause<unknown>): string => {
  * Beatport's API. It has no sign-in for other apps, so Muse signs in as its docs page does, with
  * the user's own login (#54).
  */
-export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise<Response> = globalThis.fetch) =>
+export const beatportLayer = (
+  fetch: (url: string, init: RequestInit) => Promise<Response> = globalThis.fetch,
+  pacing: Pacing = PACING,
+) =>
   Layer.effect(
     Beatport,
     Effect.gen(function* () {
       const secrets = yield* Secrets
       const oneRefresh = yield* Semaphore.make(1)
+      const oneTurn = yield* Semaphore.make(1)
+      /** When the catalog may next be asked something. */
+      let nextTurn = 0
       const requests = yield* PubSub.unbounded<BeatportRequest>()
 
       /** Publishes `effect` as it starts and as it ends. */
@@ -160,6 +218,7 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
         state: kept ? "signed in" : "signed out",
         username: kept?.username ?? null,
         unreachable: false,
+        fallback: false,
       })
       const update = (change: Partial<BeatportStatus>) =>
         Effect.flatMap(SubscriptionRef.get(status), (now) => {
@@ -167,8 +226,17 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
           return Bun.deepEquals(now, next) ? Effect.void : SubscriptionRef.set(status, next)
         })
 
-      /** Never followed: each redirect is looked at first, so no cookie or token goes anywhere else. */
-      const send = (url: string, init: RequestInit = {}) =>
+      /** Waits for the catalog's turn: requests to it are spaced out. */
+      const turn = oneTurn.withPermits(1)(
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          if (nextTurn > now) yield* Effect.sleep(nextTurn - now)
+          nextTurn = Math.max(now, nextTurn) + pacing.gapMillis
+        }),
+      )
+
+      /** Redirects are never followed: each is looked at first, so no cookie or token goes anywhere else. */
+      const sendOnce = (url: string, init: RequestInit) =>
         Effect.tryPromise({
           try: (signal) =>
             fetch(url, {
@@ -177,12 +245,33 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
               signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MILLIS)]),
             }),
           catch: (cause) => new CatalogUnreachable({ cause: messageOf(cause) }),
-        }).pipe(
-          Effect.filterOrFail(
-            ({ status }) => status !== 429 && status < 500,
-            ({ status }) => new CatalogUnreachable({ cause: `HTTP ${status}` }),
-          ),
-        )
+        })
+
+      /**
+       * One request, sent again later while Beatport says it is too busy for it. Only one that changes nothing
+       * is: a sign-in sent twice could count as two. One that gets no answer at all isn't: a connection that is
+       * down is down for longer than that, and Enrichment tries again by itself. `paced` ones wait for the
+       * catalog's turn.
+       */
+      const send = (url: string, init: RequestInit = {}, { paced = false } = {}) =>
+        Effect.gen(function* () {
+          const retries = (init.method ?? "GET") === "GET" ? pacing.retries : 0
+          for (let attempt = 0; ; attempt++) {
+            if (paced) yield* turn
+            const answer = yield* sendOnce(url, init).pipe(Effect.catchTag("CatalogUnreachable", Effect.succeed))
+            if (answer instanceof Response && answer.status !== 429 && answer.status < 500) return answer
+            const failure =
+              answer instanceof Response ? new CatalogUnreachable({ cause: `HTTP ${answer.status}` }) : answer
+            if (attempt >= retries || !(answer instanceof Response)) return yield* failure
+            const asked =
+              answer instanceof Response
+                ? retryAfterOf(answer.headers.get("retry-after"), yield* Clock.currentTimeMillis)
+                : null
+            const wait = Math.max(asked ?? 0, pacing.backoffMillis * 2 ** attempt)
+            if (wait > pacing.maxWaitMillis) return yield* failure
+            yield* Effect.sleep(wait)
+          }
+        })
 
       const read = <A>(body: () => Promise<A>) =>
         Effect.tryPromise({ try: body, catch: (cause) => new CatalogUnreachable({ cause: messageOf(cause) }) })
@@ -247,7 +336,7 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
             Effect.uninterruptible(
               keep(next).pipe(
                 Effect.andThen(Effect.sync(() => (session = next))),
-                Effect.andThen(update({ state: "signed in", username, unreachable: false })),
+                Effect.andThen(update({ state: "signed in", username, unreachable: false, fallback: false })),
               ),
             ),
           )
@@ -267,7 +356,7 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
           keep(null).pipe(
             Effect.mapError(() => new SignInFailed({ reason: "not kept" })),
             Effect.andThen(Effect.sync(() => (session = null))),
-            Effect.andThen(update({ state: "signed out", username: null, unreachable: false })),
+            Effect.andThen(update({ state: "signed out", username: null, unreachable: false, fallback: false })),
           ),
         ),
       )
@@ -304,7 +393,7 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
         )
 
       const ask = (url: string, { accessToken }: Session) =>
-        send(url, { headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" } })
+        send(url, { headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" } }, { paced: true })
 
       /** Null when Beatport has no such thing. */
       const get = Effect.fnUntraced(
@@ -324,35 +413,81 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
           if (response.status === 404 || response.status === 400) return null
           if (!response.ok) return yield* new CatalogUnreachable({ cause: `HTTP ${response.status}` })
           const found: unknown = yield* read(() => response.json())
-          yield* update({ unreachable: false })
           return found
         },
-        Effect.tapErrorTag("CatalogUnreachable", (error) =>
-          Effect.andThen(Effect.logWarning("Beatport", error), update({ unreachable: true })),
-        ),
+        Effect.tapErrorTag("CatalogUnreachable", (error) => Effect.logWarning("Beatport", error)),
       )
 
       const strange = new CatalogUnreachable({ cause: "an answer Muse can’t read" })
+      const strangePage = new CatalogUnreachable({ cause: "a page Muse can’t read" })
+
+      /**
+       * A public page's data, without a sign-in. A page that isn't what Muse knows, such as the challenge the
+       * site sends a client it doesn't trust, is no answer. So is a missing one: the site's addresses aren't the
+       * API's, and taken for "not found", a track would never be asked about again.
+       */
+      const page = Effect.fnUntraced(
+        function* (path: string, query: Record<string, string> = {}) {
+          const search = new URLSearchParams(query).toString()
+          let url = `${WWW}${path}${search ? `?${search}` : ""}`
+          for (let hop = 0; hop <= MAX_HOPS; hop++) {
+            const response = yield* send(url, { headers: { accept: "text/html" } }, { paced: true })
+            if (response.status >= 300 && response.status < 400) {
+              const next = URL.parse(response.headers.get("location") ?? "", url)
+              if (next?.origin !== WWW) return yield* strangePage
+              url = next.href
+              continue
+            }
+            if (!response.ok) return yield* new CatalogUnreachable({ cause: `HTTP ${response.status}` })
+            const data = NEXT_DATA.exec(yield* read(() => response.text()))?.[1]
+            if (!data) return yield* strangePage
+            return yield* Effect.try({ try: (): unknown => JSON.parse(data), catch: () => strangePage })
+          }
+          return yield* strangePage
+        },
+        Effect.tapErrorTag("CatalogUnreachable", (error) => Effect.logWarning("Beatport’s pages", error)),
+      )
+
+      /** Beatport's search page, which has the API's fields for each track. */
+      const searchPage = (text: string) =>
+        page("/search/tracks", { q: text, per_page: String(PER_PAGE) }).pipe(
+          Effect.flatMap((found) => tracksIn(uniqueTracks(trackObjectsIn(found)).slice(0, PER_PAGE))),
+        )
+
+      /**
+       * Asks the API, and its public pages when the API can't be reached (#63). Signed out, nothing is asked:
+       * the pages only stand in for an account that works.
+       */
+      const orPages = <A>(
+        api: Effect.Effect<A, CatalogUnreachable | CatalogSignedOut>,
+        pages: Effect.Effect<A, CatalogUnreachable>,
+      ): Effect.Effect<A, CatalogUnreachable | CatalogSignedOut> =>
+        api.pipe(
+          Effect.tap(() => update({ unreachable: false, fallback: false })),
+          Effect.catchTag("CatalogUnreachable", () =>
+            pages.pipe(
+              Effect.tap(() => update({ unreachable: false, fallback: true })),
+              Effect.tapErrorTag("CatalogUnreachable", () => update({ unreachable: true, fallback: false })),
+            ),
+          ),
+        )
 
       /**
        * One that Muse can't read is left out. When there is nothing it can read, that is no answer: taken for
        * "not found", it would never be asked again.
        */
-      const tracksIn = Effect.fnUntraced(
-        function* (list: unknown) {
-          if (!Array.isArray(list)) return yield* strange
-          const found = yield* Effect.forEach(list, (item) =>
-            decodeTrack(item).pipe(
-              Effect.map((track) => [toTrack(track)]),
-              Effect.tapError((error) => Effect.logWarning("A Beatport track", error)),
-              Effect.catch(() => Effect.succeed([])),
-            ),
-          )
-          if (list.length > 0 && found.flat().length === 0) return yield* strange
-          return found.flat()
-        },
-        Effect.tapErrorTag("CatalogUnreachable", () => update({ unreachable: true })),
-      )
+      const tracksIn = Effect.fnUntraced(function* (list: unknown) {
+        if (!Array.isArray(list)) return yield* strange
+        const found = yield* Effect.forEach(list, (item) =>
+          decodeTrack(item).pipe(
+            Effect.map((track) => [toTrack(track)]),
+            Effect.tapError((error) => Effect.logWarning("A Beatport track", error)),
+            Effect.catch(() => Effect.succeed([])),
+          ),
+        )
+        if (list.length > 0 && found.flat().length === 0) return yield* strange
+        return found.flat()
+      })
 
       const fieldOf = (value: unknown, field: string): unknown =>
         value !== null && typeof value === "object" ? (value as Record<string, unknown>)[field] : undefined
@@ -365,27 +500,50 @@ export const beatportLayer = (fetch: (url: string, init: RequestInit) => Promise
         signIn: (username, password) => signIn(username, password).pipe(told("sign in", username, () => null)),
         signOut,
         track: (id) =>
-          get(`/catalog/tracks/${encodeURIComponent(id)}/`).pipe(
-            Effect.flatMap((found) => tracksIn(found === null ? [] : [found])),
+          orPages(
+            get(`/catalog/tracks/${encodeURIComponent(id)}/`).pipe(
+              Effect.flatMap((found) => tracksIn(found === null ? [] : [found])),
+            ),
+            // The site's address has a name in it, but any will do: it sends the right one.
+            page(`/track/-/${encodeURIComponent(id)}`).pipe(
+              Effect.flatMap((found) => {
+                const mine = trackObjectsIn(found).filter((track) => String(track.id) === id)
+                return mine.length === 0 ? Effect.fail(strangePage) : tracksIn(mine.slice(0, 1))
+              }),
+            ),
+          ).pipe(
             Effect.map(([track]) => track ?? null),
             told("track", id, (track) => (track ? 1 : 0)),
           ),
         byIsrc: (isrc) =>
-          get("/catalog/tracks/", { isrc, per_page: String(PER_PAGE) }).pipe(
-            Effect.flatMap((found) => tracksIn(found === null ? [] : fieldOf(found, "results"))),
+          orPages(
+            get("/catalog/tracks/", { isrc, per_page: String(PER_PAGE) }).pipe(
+              Effect.flatMap((found) => tracksIn(found === null ? [] : fieldOf(found, "results"))),
+            ),
+            // The site has no lookup by ISRC, but its search finds one.
+            searchPage(isrc).pipe(
+              // Without them, nothing found would be taken for "Beatport has no such ISRC".
+              Effect.filterOrFail(
+                (found) => found.length === 0 || found.some(({ tags }) => tags.isrc),
+                () => strangePage,
+              ),
+            ),
+          ).pipe(
             // In case the filter is ever ignored: these are trusted without asking.
             Effect.map((found) => found.filter(({ tags }) => tags.isrc?.toUpperCase() === isrc.toUpperCase())),
             told("isrc", isrc, tracks),
           ),
         search: (text) =>
-          get("/catalog/search/", { q: text, type: "tracks", per_page: String(PER_PAGE) }).pipe(
-            Effect.flatMap((found) => tracksIn(fieldOf(found, "tracks"))),
-            told("search", text, tracks),
-          ),
+          orPages(
+            get("/catalog/search/", { q: text, type: "tracks", per_page: String(PER_PAGE) }).pipe(
+              Effect.flatMap((found) => tracksIn(fieldOf(found, "tracks"))),
+            ),
+            searchPage(text),
+          ).pipe(told("search", text, tracks)),
         cover: (url) =>
           Effect.gen(function* () {
             if (!COVERS.test(url)) return null
-            const response = yield* send(url)
+            const response = yield* send(url, {}, { paced: true })
             if (!response.ok) return null
             const bytes = new Uint8Array(yield* read(() => response.arrayBuffer()))
             return bytes.byteLength > MAX_COVER_BYTES ? null : bytes

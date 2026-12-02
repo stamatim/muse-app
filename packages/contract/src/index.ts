@@ -257,9 +257,31 @@ export const BeatportStatus = Schema.Struct({
   /** `expired` when Beatport no longer takes the sign-in that was kept. */
   state: Schema.Literals(["signed out", "signed in", "expired"]),
   username: Text,
+  /** Neither its API nor its public pages answered the last time Muse asked. */
   unreachable: Schema.Boolean,
+  /** Its API didn't answer the last time Muse asked, but its public pages did. */
+  fallback: Schema.Boolean,
 })
 export type BeatportStatus = typeof BeatportStatus.Type
+
+/**
+ * When Enrichment runs (#54, story 27). `automatic` as files arrive, `on open` when the user opens the
+ * Inbox, and `manual` only when the user asks. Until then a track waits.
+ */
+export const ENRICHMENT_MODES = ["automatic", "on open", "manual"] as const
+export const EnrichmentMode = Schema.Literals(ENRICHMENT_MODES)
+export type EnrichmentMode = typeof EnrichmentMode.Type
+
+/** How this vault is enriched. */
+export const EnrichmentStatus = Schema.Struct({
+  mode: EnrichmentMode,
+  /**
+   * The Inbox tracks that wait for the user to ask for Enrichment, as the mode doesn't run it by itself.
+   * Always empty when automatic.
+   */
+  waiting: Schema.Array(Schema.String),
+})
+export type EnrichmentStatus = typeof EnrichmentStatus.Type
 
 /** One thing Muse asked Beatport, as it starts and again as it ends. */
 export const BeatportRequest = Schema.Struct({
@@ -446,6 +468,17 @@ export class MuseRpcs extends RpcGroup.make(
   Rpc.make("WatchBeatport", { success: BeatportStatus, stream: true }),
   /** Everything Muse asks Beatport from now on, as it starts and as it ends. */
   Rpc.make("WatchBeatportRequests", { success: BeatportRequest, stream: true }),
+  /** How this vault is enriched, then again after every change. */
+  Rpc.make("WatchEnrichment", { success: EnrichmentStatus, stream: true }),
+  /** Changes when Enrichment runs, for this vault. */
+  Rpc.make("SetEnrichmentMode", {
+    payload: { mode: EnrichmentMode },
+    error: Schema.Union([NotReady, NotWriter, ChangeFailed]),
+  }),
+  /** Enriches every track in the Inbox that hasn't been, whatever the mode. */
+  Rpc.make("EnrichNow", { error: Schema.Union([NotReady, NotWriter]) }),
+  /** The user has opened the Inbox, which is when Enrichment runs `on open`. */
+  Rpc.make("OpenedInbox", {}),
   /** Signs in and keeps the sign-in, but not the password, in the Keychain. */
   Rpc.make("SignIn", {
     payload: { username: Schema.String, password: Schema.String },

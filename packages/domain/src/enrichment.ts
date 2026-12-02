@@ -1,5 +1,5 @@
-import { Effect, Queue, Stream, SubscriptionRef } from "effect"
-import type { BeatportStatus, InboxTrack } from "@muse/contract"
+import { Effect, Option, Queue, Stream, SubscriptionRef } from "effect"
+import type { BeatportStatus, EnrichmentMode, EnrichmentStatus, InboxTrack } from "@muse/contract"
 
 import { formatFromPath } from "./audio.ts"
 import { NO_RECORD, recordedTrack, withAsked } from "./catalog-record.ts"
@@ -25,7 +25,8 @@ export const isEnriching = (role: Role, status: BeatportStatus): boolean =>
 
 /**
  * Looks tracks up on Beatport in the background, one at a time, and keeps what it says beside the
- * Work. The files themselves only change on approval.
+ * Work. The files themselves only change on approval. When it does so depends on the vault's mode:
+ * as tracks arrive, when the user opens the Inbox, or only when the user asks (#63).
  */
 export const openEnrichment = (
   role: Role,
@@ -33,9 +34,44 @@ export const openEnrichment = (
   inbox: Inbox,
   processing: Processing,
   beatport: Beatport["Service"],
+  mode: SubscriptionRef.SubscriptionRef<EnrichmentMode>,
 ) =>
   Effect.gen(function* () {
-    if (role === "reader") return
+    /** Tracks the user asked to be enriched that haven't been yet. Only used when not automatic. */
+    const wanted = new Set<string>()
+
+    /** Every track in the Inbox, read or not. */
+    const everyTrack = Effect.map(
+      Stream.runHead(inbox.changes),
+      Option.getOrElse((): readonly InboxTrack[] => []),
+    )
+
+    const status = yield* SubscriptionRef.make<EnrichmentStatus>({
+      mode: yield* SubscriptionRef.get(mode),
+      waiting: [],
+    })
+    const publish = Effect.gen(function* () {
+      const now = yield* SubscriptionRef.get(mode)
+      const waiting =
+        now === "automatic"
+          ? []
+          : (yield* everyTrack)
+              .filter(({ path, state, match }) => state === "read" && match?.state === "waiting" && !wanted.has(path))
+              .map(({ path }) => path)
+      const next: EnrichmentStatus = { mode: now, waiting }
+      if (!Bun.deepEquals(yield* SubscriptionRef.get(status), next)) yield* SubscriptionRef.set(status, next)
+    })
+    yield* Stream.merge(
+      Stream.map(inbox.changes, () => undefined),
+      SubscriptionRef.changes(mode),
+    ).pipe(
+      Stream.runForEach(() => publish),
+      Effect.forkScoped,
+    )
+
+    if (role === "reader") {
+      return { status, ask: (_: "all" | readonly string[]) => Effect.void, opened: Effect.void }
+    }
 
     const enrich = Effect.fnUntraced(function* (track: InboxTrack, read: CachedRead) {
       const { work } = yield* inbox.seeNow(read, track.source)
@@ -83,14 +119,38 @@ export const openEnrichment = (
     /** Tracks with nothing left to ask, as they were shown then. A track that changes is shown anew. */
     const settled = new WeakSet<InboxTrack>()
 
+    /** Forgets what was asked for that has gone, or can never be enriched. */
+    const tidy = Effect.gen(function* () {
+      const now = new Map((yield* everyTrack).map((track) => [track.path, track]))
+      for (const path of wanted) {
+        const track = now.get(path)
+        if (!track || track.state === "unplayable" || settled.has(track)) wanted.delete(path)
+      }
+    })
+
     const sweep = Effect.gen(function* () {
+      const isAutomatic = (yield* SubscriptionRef.get(mode)) === "automatic"
+      yield* tidy
+      yield* publish
       const list = (yield* inbox.list).filter(
-        ({ track, read }) => isEnriched(track.source) && read.identity !== "" && !settled.has(track),
+        ({ track, read }) =>
+          isEnriched(track.source) &&
+          read.identity !== "" &&
+          !settled.has(track) &&
+          (isAutomatic || wanted.has(track.path)),
       )
       const isLater = ({ track }: (typeof list)[number]) => (failed.has(track.path) ? 1 : 0)
       for (const { track, read } of list.toSorted((a, b) => isLater(a) - isLater(b))) {
         yield* Effect.andThen(enrich(track, read), fetchCover(track, read)).pipe(
-          Effect.tap(() => Effect.sync(() => settled.add(track))),
+          Effect.tap(() =>
+            Effect.andThen(
+              Effect.sync(() => {
+                settled.add(track)
+                wanted.delete(track.path)
+              }),
+              publish,
+            ),
+          ),
           Effect.catchTag(["ChangeFailed", "FileIoFailed"], (error) =>
             Effect.logWarning(`Enrichment of ${track.path}`, error),
           ),
@@ -104,6 +164,33 @@ export const openEnrichment = (
       Stream.runForEach(() => Queue.offer(wake, undefined)),
       Effect.forkScoped,
     )
+    yield* SubscriptionRef.changes(mode).pipe(
+      Stream.runForEach((now) =>
+        Effect.gen(function* () {
+          // Every track is enriched now, whether asked for or not.
+          if (now === "automatic") wanted.clear()
+          yield* publish
+          yield* Queue.offer(wake, undefined)
+        }),
+      ),
+      Effect.forkScoped,
+    )
+
+    /** Enriches these tracks, or every one in the Inbox, whatever the mode. */
+    const ask = Effect.fnUntraced(function* (paths: "all" | readonly string[]) {
+      if ((yield* SubscriptionRef.get(mode)) !== "automatic") {
+        const asked =
+          paths === "all"
+            ? (yield* everyTrack)
+                .filter((track) => isEnriched(track.source) && track.state !== "unplayable" && !settled.has(track))
+                .map(({ path }) => path)
+            : paths
+        for (const path of asked) wanted.add(path)
+        yield* publish
+      }
+      yield* Queue.offer(wake, undefined)
+    })
+
     yield* Queue.take(wake).pipe(
       Effect.andThen(SubscriptionRef.get(beatport.status)),
       Effect.flatMap(({ state }) => (state === "signed in" ? sweep : Effect.void)),
@@ -116,4 +203,13 @@ export const openEnrichment = (
       Effect.forever,
       Effect.forkScoped,
     )
+
+    return {
+      status,
+      ask,
+      /** The user has opened the Inbox. */
+      opened: Effect.flatMap(SubscriptionRef.get(mode), (now) => (now === "on open" ? ask("all") : Effect.void)),
+    }
   })
+
+export type Enrichment = Effect.Success<ReturnType<typeof openEnrichment>>

@@ -4,6 +4,7 @@ import { memo, type ReactNode, useEffect, useEffectEvent, useState } from "react
 import type { InboxTrack, Source } from "@muse/contract"
 
 import { Cover } from "./cover.tsx"
+import { EnrichmentNotice, isWaitingForYou, useEnrichment } from "./enrichment.tsx"
 import { Inspector } from "./inspector.tsx"
 import { isTyping } from "./keys.ts"
 import { Badge, Button, Kbd, SectionTitle } from "./ui.tsx"
@@ -30,8 +31,17 @@ const HINTS = [
   [["⌘K"], "everything else"],
 ] as const
 
-export const Triage = ({ triage, paused }: { triage: TriageState; paused: boolean }) => {
+export const Triage = ({
+  triage,
+  paused,
+  onEnrichNow,
+}: {
+  triage: TriageState
+  paused: boolean
+  onEnrichNow: () => void
+}) => {
   const { source, filter, counts, shown, selected, list, libraryLeft, can } = triage
+  const enrichment = useEnrichment()
   const [dropOn, setDropOn] = useState<string | null>(null)
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
@@ -146,6 +156,7 @@ export const Triage = ({ triage, paused }: { triage: TriageState; paused: boolea
             ))}
           </ToggleGroup>
         </header>
+        <EnrichmentNotice tracks={triage.reading} isWriter={triage.isWriter} onEnrichNow={onEnrichNow} />
         {triage.isEmpty ? (
           <Empty source={source} filter={counts.all > 0 ? filter : "all"} />
         ) : (
@@ -213,7 +224,9 @@ export const Triage = ({ triage, paused }: { triage: TriageState; paused: boolea
                         track === selected ? "bg-sunken" : ""
                       }`}
                     >
-                      {track.state === "read" ? `${trackName(track)} · asking Beatport` : track.fileName}
+                      {track.state !== "read"
+                        ? track.fileName
+                        : `${trackName(track)} · ${isWaitingForYou(track, enrichment) ? "waits until you enrich it" : "asking Beatport"}`}
                     </div>
                   ))}
                 </div>

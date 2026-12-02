@@ -3,6 +3,8 @@ import {
   type BeatportRequest,
   type BeatportStatus,
   type ColdTrack,
+  type EnrichmentMode,
+  type EnrichmentStatus,
   type HistoryEntry,
   type InboxKeeper,
   type InboxTrack,
@@ -154,9 +156,27 @@ export const matchText = ({ match, state }: InboxTrack): string | null => {
 }
 
 /** What is wrong with the Beatport account, or nothing. */
-export const beatportProblem = ({ state, unreachable }: BeatportStatus): string | null => {
+export const beatportProblem = ({ state, unreachable, fallback }: BeatportStatus): string | null => {
   if (state === "expired") return "Beatport signed you out. Tracks wait until you sign in again."
-  return state === "signed in" && unreachable ? "Beatport can’t be reached. Tracks wait until it can." : null
+  if (state !== "signed in") return null
+  if (unreachable) return "Beatport can’t be reached. Tracks wait until it can."
+  return fallback ? "Beatport’s API isn’t answering, so Muse is reading its public pages instead." : null
+}
+
+/** How each Enrichment mode is named in a choice between them. */
+export const ENRICHMENT_MODE_NAMES: Readonly<Record<EnrichmentMode, string>> = {
+  automatic: "Enrich automatically",
+  "on open": "Enrich when I open the Inbox",
+  manual: "Enrich only when I ask",
+}
+
+/** Why tracks wait to be enriched, when it is for the user. */
+export const enrichmentWait = ({ mode }: EnrichmentStatus, waiting: number): string | null => {
+  if (mode === "automatic" || waiting === 0) return null
+  const tracks = waiting === 1 ? "1 track waits" : `${waiting.toLocaleString("en")} tracks wait`
+  return mode === "on open"
+    ? `${tracks} for Enrichment, which runs when you open the Inbox.`
+    : `${tracks} for Enrichment, which runs only when you ask.`
 }
 
 export const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1)

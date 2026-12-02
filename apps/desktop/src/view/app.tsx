@@ -13,6 +13,7 @@ import { onUndo } from "./channel-electrobun.ts"
 import { chooseVaultAtom, coldStorageAtom, inboxAtom, openVaultAtom } from "./client.ts"
 import { ColdStorage, useRestore } from "./cold-storage.tsx"
 import { useCommands } from "./commands.ts"
+import { useEnrichmentActions, useOpenedInbox } from "./enrichment.tsx"
 import { History } from "./history.tsx"
 import { isTyping } from "./keys.ts"
 import { Library } from "./library.tsx"
@@ -126,6 +127,8 @@ const Rooms = ({
   const [signingIn, setSigningIn] = useState(false)
   const toasts = Toast.useToastManager()
   const signOut = useSignOut((description) => toasts.add({ description, priority: "high" }))
+  const enrichment = useEnrichmentActions((description) => toasts.add({ description, priority: "high" }))
+  useOpenedInbox(source !== undefined)
   const { choose } = useVaultActions()
   const { takeOver } = useTakeOver()
   const { restore } = useRestore(undo)
@@ -143,6 +146,8 @@ const Rooms = ({
     signIn: () => setSigningIn(true),
     signOut: () => void signOut(),
     chooseVault: () => leaveTo(choose),
+    enrichNow: () => void enrichment.enrichNow(),
+    setEnrichmentMode: (mode) => void enrichment.setMode(mode),
   })
 
   const onUndoKey = useEffectEvent(() => {
@@ -194,7 +199,11 @@ const Rooms = ({
             ) : place === "Cold storage" ? (
               <ColdStorage onUndo={undo} />
             ) : (
-              <Triage triage={triage} paused={paletteOpen || signingIn} />
+              <Triage
+                triage={triage}
+                paused={paletteOpen || signingIn}
+                onEnrichNow={() => void enrichment.enrichNow()}
+              />
             )}
           </div>
         </div>
