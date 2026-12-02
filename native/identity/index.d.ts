@@ -20,6 +20,8 @@ export interface JsAudioTags {
   catalogNumber?: string
   bpm?: string
   key?: string
+  /** Read only: never written. */
+  links?: Array<string>
   hasCover: boolean
 }
 

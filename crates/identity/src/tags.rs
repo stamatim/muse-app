@@ -45,6 +45,8 @@ pub struct AudioTags {
     /// Read only, like `key` and `track_number`: outside the ADR-0008 set, so never written.
     pub bpm: Option<String>,
     pub key: Option<String>,
+    /// Addresses a downloader left in the file, such as where the audio came from, then comments. Read only.
+    pub links: Vec<String>,
     pub has_cover: bool,
 }
 
@@ -79,6 +81,7 @@ pub fn read_tags(path: &str) -> Result<AudioTags, IdentityError> {
         catalog_number: first_text(tag, CATALOG_NUMBER),
         bpm: first_text(tag, &[ItemKey::Bpm, ItemKey::IntegerBpm]),
         key: first_text(tag, &[ItemKey::InitialKey]),
+        links: links(tag),
         has_cover: tagged.tags().iter().any(|entry| !entry.pictures().is_empty()),
     })
 }
@@ -178,6 +181,20 @@ fn text(tag: &Tag, key: &ItemKey) -> Option<String> {
     let values: Vec<&str> =
         tag.get_strings(key).map(str::trim).filter(|value| !value.is_empty()).collect();
     nonempty(Some(values.join(", ")))
+}
+
+/// ID3 keeps an address as a locator, and other tags as text.
+fn links(tag: &Tag) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for key in [ItemKey::AudioSourceUrl, ItemKey::AudioFileUrl, ItemKey::Comment] {
+        for value in tag.get_locators(&key).chain(tag.get_strings(&key)) {
+            let value = value.trim();
+            if !value.is_empty() && !found.iter().any(|seen| seen == value) {
+                found.push(value.to_string());
+            }
+        }
+    }
+    found
 }
 
 fn first_text(tag: &Tag, keys: &[ItemKey]) -> Option<String> {

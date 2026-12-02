@@ -215,6 +215,8 @@ const decodeRecord = Schema.decodeUnknownEffect(CatalogRecord)
 export type WorkSaid = {
   readonly edits: TagEdits
   readonly beatport: CatalogRecord | null
+  /** What Spotify said, for a Downtify track (#64). It never has candidates. */
+  readonly spotify: CatalogRecord | null
   /** The formats whose cover the user chose, so no catalog may replace it. */
   readonly ownCovers: readonly string[]
 }
@@ -228,26 +230,45 @@ const withTextTags = (record: unknown): unknown =>
 export const readSaid = (settings: ResolvedSettings, identity: string) =>
   Effect.gen(function* () {
     const { document } = yield* openWork(settings, identity)
-    const { beatport } = (document.toJS() ?? {}) as { beatport?: unknown }
-    const record = beatport
-      ? yield* decodeRecord(withTextTags(beatport)).pipe(
-          Effect.tapError((error) => Effect.logWarning(`What Beatport said of ${identity}`, error)),
-          Effect.catch(() => Effect.succeed(null)),
-        )
-      : null
-    return { edits: editsIn(document), beatport: record, ownCovers: textsIn(document, "ownCovers") } satisfies WorkSaid
+    const said = (document.toJS() ?? {}) as Partial<Record<Catalog, unknown>>
+    const recordOf = (catalog: Catalog) => {
+      const found = said[catalog]
+      return found
+        ? decodeRecord(withTextTags(found)).pipe(
+            Effect.tapError((error) => Effect.logWarning(`What ${catalog} said of ${identity}`, error)),
+            Effect.catch(() => Effect.succeed(null)),
+          )
+        : Effect.succeed(null)
+    }
+    return {
+      edits: editsIn(document),
+      beatport: yield* recordOf("beatport"),
+      spotify: yield* recordOf("spotify"),
+      ownCovers: textsIn(document, "ownCovers"),
+    } satisfies WorkSaid
   })
 
+/** The catalogs whose answers a Work's file keeps. */
+export type Catalog = "beatport" | "spotify"
+
 /** Keeps everything else in the file. */
-export const setBeatport = (settings: ResolvedSettings, identity: string, record: CatalogRecord | null) =>
+export const setCatalogRecord = (
+  settings: ResolvedSettings,
+  identity: string,
+  catalog: Catalog,
+  record: CatalogRecord | null,
+) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
     const { document, path } = yield* openWork(settings, identity)
     if (document.contents === null) document.contents = document.createNode({ identity }) as never
-    if (record) document.set("beatport", document.createNode(record))
-    else if (!document.delete("beatport")) return
+    if (record) document.set(catalog, document.createNode(record))
+    else if (!document.delete(catalog)) return
     yield* fs.writeAtomic(path, document.toString())
   }).pipe(alone)
+
+export const setBeatport = (settings: ResolvedSettings, identity: string, record: CatalogRecord | null) =>
+  setCatalogRecord(settings, identity, "beatport", record)
 
 export const setOwnCover = (settings: ResolvedSettings, identity: string, format: string, isOwn: boolean) =>
   setListed(settings, identity, "ownCovers", format, isOwn)

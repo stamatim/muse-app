@@ -3,6 +3,7 @@ import { AsyncResult } from "effect/reactivity"
 import { ENRICHMENT_MODES, type EnrichmentMode, SOURCES, TAG_FIELDS } from "@muse/contract"
 
 import { useBeatport } from "./beatport.tsx"
+import { useSpotify } from "./spotify.tsx"
 import { coldStorageAtom, historyAtom, rekordboxMacsAtom } from "./client.ts"
 import { useEnrichment } from "./enrichment.tsx"
 import type { CommandGroup } from "./palette.tsx"
@@ -33,6 +34,8 @@ export const useCommands = ({
   takeOver,
   signIn,
   signOut,
+  connectSpotify,
+  disconnectSpotify,
   chooseVault,
   enrichNow,
   setEnrichmentMode,
@@ -46,12 +49,15 @@ export const useCommands = ({
   takeOver: () => void
   signIn: () => void
   signOut: () => void
+  connectSpotify: () => void
+  disconnectSpotify: () => void
   chooseVault: () => void
   enrichNow: () => void
   setEnrichmentMode: (mode: EnrichmentMode) => void
 }): (() => readonly CommandGroup[]) => {
   const writer = useWriter()
   const beatport = useBeatport()
+  const spotify = useSpotify()
   const enrichment = useEnrichment()
   const history = listOf(useAtomValue(historyAtom))
   const cold = listOf(useAtomValue(coldStorageAtom))
@@ -131,6 +137,9 @@ export const useCommands = ({
         beatport?.state === "signed in"
           ? { id: "sign-out", label: "Sign out of Beatport", run: signOut }
           : { id: "sign-in", label: "Sign in to Beatport…", run: signIn },
+        spotify?.state === "connected"
+          ? { id: "disconnect-spotify", label: "Disconnect Spotify", run: disconnectSpotify }
+          : { id: "connect-spotify", label: "Connect Spotify…", run: connectSpotify },
         { id: "vault", label: "Change vault…", run: chooseVault },
       ],
     },

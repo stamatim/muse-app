@@ -12,6 +12,7 @@ import {
   RekordboxReaderLive,
   SecretsLive,
   Shell,
+  SpotifyLive,
   VaultWatcherLive,
 } from "@muse/domain"
 
@@ -25,6 +26,7 @@ const edges = Layer.mergeAll(
   NativeIdentityLive,
   RekordboxReaderLive,
   BeatportLive.pipe(Layer.provide(SecretsLive)),
+  SpotifyLive.pipe(Layer.provide(SecretsLive)),
   // MUSE_STATE_FILE points a development run at a throwaway vault.
   machineStateLayer(process.env.MUSE_STATE_FILE ?? join(userDataDir(), "machine.json")).pipe(
     Layer.provideMerge(MuseFsLive),

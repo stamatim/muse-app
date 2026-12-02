@@ -235,3 +235,37 @@ fn a_cleared_field_is_gone_wherever_it_was_read_from() {
         assert_eq!((read.label, read.date), (None, None), "{path:?}");
     }
 }
+
+#[test]
+fn links_a_downloader_left_are_read_but_never_written() {
+    let dir = tempdir().unwrap();
+    let spotify = "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC";
+    let all = files(&dir);
+    for path in &all {
+        let mut tagged = lofty::probe::Probe::open(path).unwrap().read().unwrap();
+        if tagged.primary_tag().is_none() {
+            tagged.insert_tag(lofty::tag::Tag::new(tagged.primary_tag_type()));
+        }
+        let tag = tagged.primary_tag_mut().unwrap();
+        tag.insert(lofty::tag::TagItem::new(
+            lofty::tag::ItemKey::AudioSourceUrl,
+            lofty::tag::ItemValue::Locator(spotify.into()),
+        ));
+        tag.insert_text(lofty::tag::ItemKey::Comment, "https://music.youtube.com/watch?v=x".into());
+        lofty::file::AudioFile::save_to_path(&tagged, path, Default::default()).unwrap();
+        let links = read_tags(s(path)).unwrap().links;
+        assert!(links.contains(&"https://music.youtube.com/watch?v=x".to_string()), "{path:?} {links:?}");
+        write_tags(s(path), &full()).unwrap();
+        assert_eq!(read_tags(s(path)).unwrap().links, links, "{path:?}");
+    }
+    // Only ID3 has a frame for where the audio came from.
+    let mp3 = &all[0];
+    let mut tagged = lofty::probe::Probe::open(mp3).unwrap().read().unwrap();
+    let tag = tagged.primary_tag_mut().unwrap();
+    tag.insert(lofty::tag::TagItem::new(
+        lofty::tag::ItemKey::AudioSourceUrl,
+        lofty::tag::ItemValue::Locator(spotify.into()),
+    ));
+    lofty::file::AudioFile::save_to_path(&tagged, mp3, Default::default()).unwrap();
+    assert_eq!(read_tags(s(mp3)).unwrap().links.first().map(String::as_str), Some(spotify));
+}

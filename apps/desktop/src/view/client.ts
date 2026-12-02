@@ -59,6 +59,13 @@ export const setEnrichmentModeAtom = MuseClient.mutation("SetEnrichmentMode")
 export const enrichNowAtom = MuseClient.mutation("EnrichNow")
 export const openedInboxAtom = MuseClient.mutation("OpenedInbox")
 
+/** This Mac's connection to Spotify. */
+export const spotifyAtom = MuseClient.runtime.atom(
+  Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchSpotify", undefined))),
+)
+export const connectSpotifyAtom = MuseClient.mutation("ConnectSpotify")
+export const disconnectSpotifyAtom = MuseClient.mutation("DisconnectSpotify")
+
 export const signInAtom = MuseClient.mutation("SignIn")
 export const signOutAtom = MuseClient.mutation("SignOut")
 export const takeOverAtom = MuseClient.mutation("TakeOver")

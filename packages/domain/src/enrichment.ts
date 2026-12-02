@@ -1,13 +1,13 @@
 import { Effect, Option, Queue, Stream, SubscriptionRef } from "effect"
-import type { BeatportStatus, EnrichmentMode, EnrichmentStatus, InboxTrack } from "@muse/contract"
+import type { BeatportStatus, EnrichmentMode, EnrichmentStatus, InboxTrack, SpotifyStatus } from "@muse/contract"
 
 import { formatFromPath } from "./audio.ts"
 import { NO_RECORD, recordedTrack, withAsked } from "./catalog-record.ts"
 import { inspectCover, normaliseCover } from "./cover.ts"
-import { isEnriched } from "./enrichment-rules.ts"
+import { type Enriching, isEnriched, isOnSpotify } from "./enrichment-rules.ts"
 import type { Inbox } from "./inbox.ts"
-import { findMatch, isSurer, isUnasked, keyOf } from "./matching.ts"
-import type { Beatport } from "./ports.ts"
+import { findMatch, findSpotifyMatch, isSpotifyUnasked, isSurer, isUnasked, keyOf, spotifyKeyOf } from "./matching.ts"
+import type { Beatport, Spotify } from "./ports.ts"
 import type { Processing } from "./processing.ts"
 import type { Role } from "./role.ts"
 import type { CachedRead } from "./track-cache.ts"
@@ -19,12 +19,14 @@ const PAUSE_MILLIS = 500
 /** How long to leave a catalog alone that can't be reached. */
 const RETRY_MILLIS = 60_000
 
-/** Whether tracks are enriched. After a sign-in that ran out they wait, rather than go without. */
-export const isEnriching = (role: Role, status: BeatportStatus): boolean =>
-  role === "writer" && status.state !== "signed out"
+/** Which catalogs tracks are enriched from. After a sign-in that ran out they wait, rather than go without. */
+export const isEnriching = (role: Role, beatport: BeatportStatus, spotify: SpotifyStatus): Enriching => ({
+  beatport: role === "writer" && beatport.state !== "signed out",
+  spotify: role === "writer" && spotify.state !== "not connected",
+})
 
 /**
- * Looks tracks up on Beatport in the background, one at a time, and keeps what it says beside the
+ * Looks tracks up on Beatport in the background, and Downtify tracks on Spotify before that (#64), one at a time, and keeps what it says beside the
  * Work. The files themselves only change on approval. When it does so depends on the vault's mode:
  * as tracks arrive, when the user opens the Inbox, or only when the user asks (#63).
  */
@@ -34,6 +36,7 @@ export const openEnrichment = (
   inbox: Inbox,
   processing: Processing,
   beatport: Beatport["Service"],
+  spotify: Spotify["Service"],
   mode: SubscriptionRef.SubscriptionRef<EnrichmentMode>,
 ) =>
   Effect.gen(function* () {
@@ -56,7 +59,10 @@ export const openEnrichment = (
         now === "automatic"
           ? []
           : (yield* everyTrack)
-              .filter(({ path, state, match }) => state === "read" && match?.state === "waiting" && !wanted.has(path))
+              .filter(
+                ({ path, state, match, spotify }) =>
+                  state === "read" && (match?.state === "waiting" || spotify?.state === "waiting") && !wanted.has(path),
+              )
               .map(({ path }) => path)
       const next: EnrichmentStatus = { mode: now, waiting }
       if (!Bun.deepEquals(yield* SubscriptionRef.get(status), next)) yield* SubscriptionRef.set(status, next)
@@ -73,13 +79,30 @@ export const openEnrichment = (
       return { status, ask: (_: "all" | readonly string[]) => Effect.void, opened: Effect.void }
     }
 
-    const enrich = Effect.fnUntraced(function* (track: InboxTrack, read: CachedRead) {
+    /** By the track ID a downloader left in the file, or the ISRC. Spotify's tags go below Beatport's. */
+    const askSpotify = Effect.fnUntraced(function* (track: InboxTrack, read: CachedRead) {
       const { work } = yield* inbox.seeNow(read, track.source)
+      const query = inbox.spotifyQueryOf(read, work)
+      if (!isSpotifyUnasked(query, work.spotify ?? NO_RECORD)) return
+      const key = spotifyKeyOf(query)
+      const found = yield* findSpotifyMatch(spotify, query, read.tags.album)
+      yield* processing.recordMatch(read, "spotify", key, (now) => {
+        if (!isSpotifyUnasked(query, now)) return null
+        const asked = withAsked(now.asked, key)
+        const isSurest = found.match && isSurer(found.by, now.match?.by ?? null)
+        return isSurest ? { ...now, asked, match: { ...recordedTrack(found.match), by: found.by } } : { ...now, asked }
+      })
+    })
+
+    const askBeatport = Effect.fnUntraced(function* (track: InboxTrack, read: CachedRead) {
+      const { work, track: seen } = yield* inbox.seeNow(read, track.source)
+      // What Spotify says is part of the question.
+      if (seen.spotify?.state === "waiting") return
       const query = inbox.queryOf(read, track.source, work)
       if (!isUnasked(query, work.beatport ?? NO_RECORD)) return
       const key = keyOf(query)
       const found = yield* findMatch(beatport, query, read.tags.album)
-      yield* processing.recordMatch(read, key, (now) => {
+      yield* processing.recordMatch(read, "beatport", key, (now) => {
         if (!isUnasked(query, now)) return null
         const asked = withAsked(now.asked, key)
         if (found.match && isSurer(found.by, now.match?.by ?? null)) {
@@ -108,7 +131,7 @@ export const openEnrichment = (
         : null
       if (bytes && side !== null) yield* tracks.keepCover(url, bytes)
       const key = keyOf(inbox.queryOf(read, track.source, work))
-      yield* processing.recordMatch(read, key, (now) =>
+      yield* processing.recordMatch(read, "beatport", key, (now) =>
         now.match?.cover === url ? { ...now, cover: { url, side } } : null,
       )
     })
@@ -128,23 +151,40 @@ export const openEnrichment = (
       }
     })
 
+    /** Which catalogs can be asked now. */
+    const reachable = Effect.gen(function* () {
+      const fromBeatport = (yield* SubscriptionRef.get(beatport.status)).state === "signed in"
+      const fromSpotify = (yield* SubscriptionRef.get(spotify.status)).state === "connected"
+      return { beatport: fromBeatport, spotify: fromSpotify }
+    })
+
     const sweep = Effect.gen(function* () {
       const isAutomatic = (yield* SubscriptionRef.get(mode)) === "automatic"
+      const can = yield* reachable
       yield* tidy
       yield* publish
+      const isAskable = (source: InboxTrack["source"]) =>
+        (can.beatport && isEnriched(source)) || (can.spotify && isOnSpotify(source))
       const list = (yield* inbox.list).filter(
         ({ track, read }) =>
-          isEnriched(track.source) &&
+          isAskable(track.source) &&
           read.identity !== "" &&
           !settled.has(track) &&
           (isAutomatic || wanted.has(track.path)),
       )
       const isLater = ({ track }: (typeof list)[number]) => (failed.has(track.path) ? 1 : 0)
       for (const { track, read } of list.toSorted((a, b) => isLater(a) - isLater(b))) {
-        yield* Effect.andThen(enrich(track, read), fetchCover(track, read)).pipe(
+        const fromSpotify = can.spotify && isOnSpotify(track.source) ? askSpotify(track, read) : Effect.void
+        const fromBeatport = can.beatport
+          ? Effect.andThen(askBeatport(track, read), fetchCover(track, read))
+          : Effect.void
+        // A catalog that couldn't be asked will be once it can, without the track having changed.
+        const isWhole = (can.spotify || !isOnSpotify(track.source)) && can.beatport
+        yield* Effect.andThen(fromSpotify, fromBeatport).pipe(
           Effect.tap(() =>
             Effect.andThen(
               Effect.sync(() => {
+                if (!isWhole) return
                 settled.add(track)
                 wanted.delete(track.path)
               }),
@@ -160,7 +200,14 @@ export const openEnrichment = (
     })
 
     const wake = yield* Queue.sliding<void>(1)
-    yield* Stream.merge(inbox.changes, SubscriptionRef.changes(beatport.status)).pipe(
+    yield* Stream.mergeAll(
+      [
+        Stream.map(inbox.changes, () => undefined),
+        Stream.map(SubscriptionRef.changes(beatport.status), () => undefined),
+        Stream.map(SubscriptionRef.changes(spotify.status), () => undefined),
+      ],
+      { concurrency: "unbounded" },
+    ).pipe(
       Stream.runForEach(() => Queue.offer(wake, undefined)),
       Effect.forkScoped,
     )
@@ -192,8 +239,8 @@ export const openEnrichment = (
     })
 
     yield* Queue.take(wake).pipe(
-      Effect.andThen(SubscriptionRef.get(beatport.status)),
-      Effect.flatMap(({ state }) => (state === "signed in" ? sweep : Effect.void)),
+      Effect.andThen(reachable),
+      Effect.flatMap((can) => (can.beatport || can.spotify ? sweep : Effect.void)),
       Effect.as(PAUSE_MILLIS),
       Effect.catchTag("CatalogUnreachable", () => Effect.as(Queue.offer(wake, undefined), RETRY_MILLIS)),
       Effect.catchTag(["CatalogSignedOut", "NotWriter"], () => Effect.succeed(PAUSE_MILLIS)),

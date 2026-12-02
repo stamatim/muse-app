@@ -9,6 +9,7 @@ import { type InboxState, type InboxTrack, type Source, SOURCES, type VaultInfo 
 
 import { useAutomaticToasts } from "./automatic.ts"
 import { BeatportAccount, SignInDialog, useSignOut } from "./beatport.tsx"
+import { ConnectSpotifyDialog, SpotifyAccount, useDisconnectSpotify } from "./spotify.tsx"
 import { onUndo } from "./channel-electrobun.ts"
 import { chooseVaultAtom, coldStorageAtom, inboxAtom, openVaultAtom } from "./client.ts"
 import { ColdStorage, useRestore } from "./cold-storage.tsx"
@@ -127,6 +128,8 @@ const Rooms = ({
   const [signingIn, setSigningIn] = useState(false)
   const toasts = Toast.useToastManager()
   const signOut = useSignOut((description) => toasts.add({ description, priority: "high" }))
+  const [connectingSpotify, setConnectingSpotify] = useState(false)
+  const disconnectSpotify = useDisconnectSpotify((description) => toasts.add({ description, priority: "high" }))
   const enrichment = useEnrichmentActions((description) => toasts.add({ description, priority: "high" }))
   useOpenedInbox(source !== undefined)
   const { choose } = useVaultActions()
@@ -145,6 +148,8 @@ const Rooms = ({
     takeOver,
     signIn: () => setSigningIn(true),
     signOut: () => void signOut(),
+    connectSpotify: () => setConnectingSpotify(true),
+    disconnectSpotify: () => void disconnectSpotify(),
     chooseVault: () => leaveTo(choose),
     enrichNow: () => void enrichment.enrichNow(),
     setEnrichmentMode: (mode) => void enrichment.setMode(mode),
@@ -188,6 +193,8 @@ const Rooms = ({
           onLeave={leaveTo}
           onSignIn={() => setSigningIn(true)}
           onSignOut={() => void signOut()}
+          onConnectSpotify={() => setConnectingSpotify(true)}
+          onDisconnectSpotify={() => void disconnectSpotify()}
         />
         <div className="flex min-w-0 flex-1 flex-col">
           <ReadOnlyBanner />
@@ -201,7 +208,7 @@ const Rooms = ({
             ) : (
               <Triage
                 triage={triage}
-                paused={paletteOpen || signingIn}
+                paused={paletteOpen || signingIn || connectingSpotify}
                 onEnrichNow={() => void enrichment.enrichNow()}
               />
             )}
@@ -210,6 +217,7 @@ const Rooms = ({
       </div>
       <Palette open={paletteOpen} onOpenChange={setPaletteOpen} groups={commands} />
       <SignInDialog open={signingIn} onOpenChange={setSigningIn} />
+      <ConnectSpotifyDialog open={connectingSpotify} onOpenChange={setConnectingSpotify} />
       <input
         ref={triage.coverInput}
         type="file"
@@ -236,6 +244,8 @@ const Sidebar = ({
   onLeave,
   onSignIn,
   onSignOut,
+  onConnectSpotify,
+  onDisconnectSpotify,
 }: {
   vault: VaultInfo
   tracks: readonly InboxTrack[]
@@ -246,6 +256,8 @@ const Sidebar = ({
   onLeave: (then: () => void) => void
   onSignIn: () => void
   onSignOut: () => void
+  onConnectSpotify: () => void
+  onDisconnectSpotify: () => void
 }) => {
   const { choose, busy, problem } = useVaultActions()
   const cold = useAtomValue(coldStorageAtom)
@@ -293,6 +305,7 @@ const Sidebar = ({
           </p>
         )}
         <BeatportAccount onSignIn={onSignIn} onSignOut={onSignOut} />
+        <SpotifyAccount onConnect={onConnectSpotify} onDisconnect={onDisconnectSpotify} />
         <div className="flex items-center justify-between gap-2">
           <span title={vault.path} className="truncate text-caption text-fg-secondary">
             {vault.name}

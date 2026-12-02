@@ -20,6 +20,8 @@ export type CachedRead = {
   readonly tags: TrackTags
   readonly cover: CoverState
   readonly durationSecs: number
+  /** The Spotify track a downloader said the file is (#64). */
+  readonly spotifyId: string | null
 }
 
 type Row = Omit<CachedRead, "playable" | "tags" | "cover"> & {
@@ -43,7 +45,7 @@ const fromRow = (row: Row): CachedRead => ({
 })
 
 /** The old app's caches are 0. Any other number than this is thrown away and rebuilt (ADR-0006). */
-const SCHEMA = 103
+const SCHEMA = 104
 
 const openAt = (filename: string) =>
   Effect.gen(function* () {
@@ -56,7 +58,7 @@ const openAt = (filename: string) =>
       yield* sql.unsafe(`CREATE TABLE reads (
         path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtimeMs REAL NOT NULL, identity TEXT NOT NULL, pcm TEXT NOT NULL,
         playable INTEGER NOT NULL, unplayableReason TEXT, format TEXT NOT NULL,
-        tags TEXT NOT NULL, cover TEXT NOT NULL, durationSecs REAL NOT NULL
+        tags TEXT NOT NULL, cover TEXT NOT NULL, durationSecs REAL NOT NULL, spotifyId TEXT
       )`)
       // An identity is a hash of its fingerprint, so a fingerprint is never out of date.
       yield* sql.unsafe("CREATE TABLE fingerprints (identity TEXT PRIMARY KEY, items BLOB NOT NULL)")

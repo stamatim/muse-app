@@ -20,7 +20,14 @@ import { dirname, join } from "node:path"
 import { Context, Effect, Exit, Layer, PubSub, Queue, Redacted, Scope, Stream, SubscriptionRef } from "effect"
 import { RpcTest } from "effect/rpc"
 import { TestClock } from "effect/testing"
-import { type BeatportRequest, type BeatportStatus, type InboxState, MuseRpcs, SignInFailed } from "@muse/contract"
+import {
+  type BeatportRequest,
+  type BeatportStatus,
+  type InboxState,
+  MuseRpcs,
+  SignInFailed,
+  type SpotifyStatus,
+} from "@muse/contract"
 
 import { MuseServerLayer, machineStateLayer } from "../server.ts"
 import {
@@ -32,6 +39,7 @@ import {
   type RekordboxReading,
   RekordboxUnreadable,
   Shell,
+  Spotify,
   VaultWatcher,
   WatchFailed,
 } from "../ports.ts"
@@ -85,6 +93,24 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
     })
   let rekordbox: readonly string[] | "absent" | "unreadable" | "stuck" = "absent"
 
+  let spotifyCatalog: readonly CatalogTrack[] = []
+  let isSpotifyDown = false
+  const spotifyAsked: string[] = []
+  const spotifyStatus = yield* SubscriptionRef.make<SpotifyStatus>({
+    state: "not connected",
+    clientId: null,
+    unreachable: false,
+  })
+  const setSpotify = (change: Partial<SpotifyStatus>) =>
+    SubscriptionRef.update(spotifyStatus, (now) => ({ ...now, ...change }))
+  const askSpotify = <A>(question: string, answer: () => A) =>
+    Effect.gen(function* () {
+      if ((yield* SubscriptionRef.get(spotifyStatus)).state !== "connected") return yield* new CatalogSignedOut()
+      spotifyAsked.push(question)
+      if (isSpotifyDown) return yield* new CatalogUnreachable({ cause: "test" })
+      return answer()
+    })
+
   const fakes = Layer.mergeAll(
     Layer.succeed(Shell, { chooseFolder: Effect.sync(() => chosenFolder) }),
     Layer.succeed(VaultWatcher, {
@@ -117,6 +143,16 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
             ? Effect.fail(new CatalogUnreachable({ cause: "test" }))
             : Effect.succeed(covers.get(url) ?? null)
         }),
+    }),
+    Layer.succeed(Spotify, {
+      status: spotifyStatus,
+      connect: (clientId, secret) =>
+        Redacted.value(secret) === "right"
+          ? setSpotify({ state: "connected", clientId })
+          : new SignInFailed({ reason: "wrong login" }),
+      disconnect: setSpotify({ state: "not connected", clientId: null }),
+      track: (id) => askSpotify(`id ${id}`, () => spotifyCatalog.find((track) => track.id === id) ?? null),
+      byIsrc: (isrc) => askSpotify(`isrc ${isrc}`, () => spotifyCatalog.filter(({ tags }) => tags.isrc === isrc)),
     }),
     Layer.succeed(RekordboxReader, {
       read: (since) =>
@@ -324,6 +360,19 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
         onAsk = hook
       },
       asked,
+    },
+    /** Spotify's answers. */
+    spotify: {
+      /** The secret is "right". */
+      connect: Effect.suspend(() => client.ConnectSpotify({ clientId: "my-app", secret: "right" })),
+      set: setSpotify,
+      has: (tracks: readonly CatalogTrack[]) => {
+        spotifyCatalog = tracks
+      },
+      goDown: (isDown: boolean) => {
+        isSpotifyDown = isDown
+      },
+      asked: spotifyAsked,
     },
     /** Vault paths, or whole ones, that rekordbox on this Mac has. */
     setRekordbox: (next: typeof rekordbox) => {

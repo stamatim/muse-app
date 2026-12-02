@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { type Match, type MatchCandidate, TagEdits } from "@muse/contract"
+import { type Match, type MatchCandidate, type SpotifyMatch, TagEdits } from "@muse/contract"
 
 import { cleanValue, isDate } from "./origins.ts"
 import type { CatalogTrack } from "./ports.ts"
@@ -64,6 +64,14 @@ const toCandidate = ({ id, title, artist, durationSecs, tags }: RecordedTrack): 
   label: tags.label ?? null,
   date: tags.date ?? null,
 })
+
+/** What Spotify has, as the inspector shows it. Null before anything is known. */
+export const toSpotifyMatch = (record: CatalogRecord | null, isWaiting: boolean): SpotifyMatch | null => {
+  if (!record && !isWaiting) return null
+  const match = record?.match ?? null
+  const by = match?.by === "track ID" || match?.by === "ISRC" ? match.by : null
+  return { state: match ? "matched" : isWaiting ? "waiting" : "none", track: match && toCandidate(match), by }
+}
 
 /** As a card shows it. Null before anything is known. */
 export const toMatch = (record: CatalogRecord | null, isWaiting: boolean): Match | null => {
