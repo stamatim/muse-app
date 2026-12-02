@@ -1,14 +1,23 @@
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { SOURCES, TAG_FIELDS } from "@muse/contract"
+import { ENRICHMENT_MODES, type EnrichmentMode, SOURCES, TAG_FIELDS } from "@muse/contract"
 
 import { useBeatport } from "./beatport.tsx"
 import { coldStorageAtom, historyAtom, rekordboxMacsAtom } from "./client.ts"
+import { useEnrichment } from "./enrichment.tsx"
 import type { CommandGroup } from "./palette.tsx"
 import type { Place } from "./places.ts"
 import type { TriageState } from "./use-triage.ts"
 import { useWriter } from "./writer.tsx"
-import { actionText, declineLabel, FIELD_NAMES, fileName, storedName, trackName } from "./words.ts"
+import {
+  actionText,
+  declineLabel,
+  ENRICHMENT_MODE_NAMES,
+  FIELD_NAMES,
+  fileName,
+  storedName,
+  trackName,
+} from "./words.ts"
 
 const listOf = <A>(result: AsyncResult.AsyncResult<readonly A[], unknown>): readonly A[] =>
   AsyncResult.isSuccess(result) ? result.value : []
@@ -25,6 +34,8 @@ export const useCommands = ({
   signIn,
   signOut,
   chooseVault,
+  enrichNow,
+  setEnrichmentMode,
 }: {
   triage: TriageState
   isInboxOpen: boolean
@@ -36,9 +47,12 @@ export const useCommands = ({
   signIn: () => void
   signOut: () => void
   chooseVault: () => void
+  enrichNow: () => void
+  setEnrichmentMode: (mode: EnrichmentMode) => void
 }): (() => readonly CommandGroup[]) => {
   const writer = useWriter()
   const beatport = useBeatport()
+  const enrichment = useEnrichment()
   const history = listOf(useAtomValue(historyAtom))
   const cold = listOf(useAtomValue(coldStorageAtom))
   const macs = listOf(useAtomValue(rekordboxMacsAtom))
@@ -118,6 +132,18 @@ export const useCommands = ({
           ? { id: "sign-out", label: "Sign out of Beatport", run: signOut }
           : { id: "sign-in", label: "Sign in to Beatport…", run: signIn },
         { id: "vault", label: "Change vault…", run: chooseVault },
+      ],
+    },
+    {
+      value: "Enrichment",
+      items: [
+        { id: "enrich-now", label: "Enrich now", disabled: !isWriter, run: enrichNow },
+        ...ENRICHMENT_MODES.map((mode) => ({
+          id: `enrich ${mode}`,
+          label: enrichment?.mode === mode ? `${ENRICHMENT_MODE_NAMES[mode]} (as now)` : ENRICHMENT_MODE_NAMES[mode],
+          disabled: !isWriter || enrichment?.mode === mode,
+          run: () => setEnrichmentMode(mode),
+        })),
       ],
     },
     {

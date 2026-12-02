@@ -310,6 +310,8 @@ export const useTriage = ({
       }),
     counts: { all: tracks.length, needsYou: needsYou.length, ready: ready.length, reading: reading.length },
     shown,
+    /** Tracks still being read or enriched, whatever the filter. */
+    reading,
     isEmpty: order.length === 0,
     libraryLeft,
     selected,

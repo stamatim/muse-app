@@ -50,6 +50,15 @@ export const beatportRequestsAtom = MuseClient.runtime.atom(
   Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchBeatportRequests", undefined))),
 )
 
+/** When this vault is enriched, and what the user has asked to be. */
+export const enrichmentAtom = MuseClient.runtime.atom(
+  Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchEnrichment", undefined))),
+)
+
+export const setEnrichmentModeAtom = MuseClient.mutation("SetEnrichmentMode")
+export const enrichNowAtom = MuseClient.mutation("EnrichNow")
+export const openedInboxAtom = MuseClient.mutation("OpenedInbox")
+
 export const signInAtom = MuseClient.mutation("SignIn")
 export const signOutAtom = MuseClient.mutation("SignOut")
 export const takeOverAtom = MuseClient.mutation("TakeOver")

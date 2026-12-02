@@ -70,6 +70,7 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
     state: "signed out",
     username: null,
     unreachable: false,
+    fallback: false,
   })
   const setBeatport = (change: Partial<BeatportStatus>) =>
     SubscriptionRef.update(beatportStatus, (now) => ({ ...now, ...change }))

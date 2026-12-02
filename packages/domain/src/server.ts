@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto"
 import {
   CatalogFailed,
   type ColdTrack,
+  type EnrichmentStatus,
   type HistoryEntry,
   type InboxState,
   type LibraryTrack,
@@ -29,6 +30,7 @@ import type { Role } from "./role.ts"
 import { openStored } from "./stored.ts"
 import { openTracks } from "./tracks.ts"
 import { checkVault, prepareVault, type Vault, vaultAt, vaultInfo } from "./vault.ts"
+import { openVaultSettings } from "./vault-settings.ts"
 import { openWorks } from "./works.ts"
 import { ignoreCache, openWriter, type Writer } from "./writer.ts"
 
@@ -95,6 +97,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     const library = yield* SubscriptionRef.make<readonly LibraryTrack[]>([])
     const macs = yield* SubscriptionRef.make<readonly RekordboxMac[]>([])
     const writerStatus = yield* SubscriptionRef.make<WriterStatus | null>(null)
+    const enrichmentStatus = yield* SubscriptionRef.make<EnrichmentStatus>({ mode: "automatic", queued: [] })
     const oneAtATime = yield* Semaphore.make(1)
 
     let open: {
@@ -118,6 +121,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
         if (role === "writer") yield* prepareVault(vault)
         // First, so the Inbox never sees what an interrupted change left behind.
         const journal = yield* openJournal(vault, role)
+        const settings = yield* openVaultSettings(vault)
         const tracks = yield* openTracks(vault)
         const enriching = Effect.map(SubscriptionRef.get(beatport.status), (status) => isEnriching(role, status))
         const inbox = yield* openInbox(vault, role, tracks, enriching)
@@ -135,7 +139,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
           writer.ensure,
         )
         const duplicates = yield* openDuplicates(vault, role, tracks, stored, inbox, works, processing, rekordbox)
-        yield* openEnrichment(role, tracks, inbox, processing, beatport)
+        const enrichment = yield* openEnrichment(role, tracks, inbox, processing, beatport, settings.enrichmentMode)
         yield* SubscriptionRef.changes(beatport.status).pipe(
           Stream.map((status) => isEnriching(role, status)),
           Stream.changes,
@@ -143,7 +147,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
           Stream.runForEach(() => inbox.refresh),
           Effect.forkIn(scope),
         )
-        return { role, scope, inbox, journal, processing, duplicates }
+        return { role, scope, inbox, journal, processing, duplicates, settings, enrichment }
       }).pipe(
         Scope.provide(scope),
         Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
@@ -151,7 +155,11 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     })
     type Rooms = Effect.Success<ReturnType<typeof openRooms>>
 
-    const show = Effect.fnUntraced(function* (vault: Vault, { inbox, journal, duplicates, scope }: Rooms) {
+    const show = Effect.fnUntraced(function* (vault: Vault, { inbox, journal, duplicates, enrichment, scope }: Rooms) {
+      yield* SubscriptionRef.changes(enrichment.status).pipe(
+        Stream.runForEach((status) => SubscriptionRef.set(enrichmentStatus, status)),
+        Effect.forkIn(scope),
+      )
       yield* Stream.zipLatestAll(inbox.changes, duplicates.keepers, duplicates.libraryLeft).pipe(
         Stream.runForEach(([tracks, keepers, libraryLeft]) =>
           SubscriptionRef.set(state, {
@@ -195,12 +203,20 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     const noVault = (path: string) => new NotReady({ path, reason: "No vault is open." })
 
     /** Every command that changes the vault goes through here. */
-    const asWriter = (path: string) =>
+    const writerRooms = (path: string) =>
       Effect.gen(function* () {
         if (!open) return yield* noVault(path)
         if (open.rooms.role !== "writer") return yield* new NotWriter()
-        return open.rooms.processing
+        return open.rooms
       })
+
+    const asWriter = (path: string) => Effect.map(writerRooms(path), ({ processing }) => processing)
+
+    /** Picking a match is the user asking for its cover, too. */
+    const resolveMatch = (path: string, id: string | null) =>
+      Effect.flatMap(writerRooms(path), ({ processing, enrichment }) =>
+        Effect.tap(processing.resolveMatch(path, id), () => enrichment.ask([path])),
+      )
 
     const openVault = (path: string) =>
       oneAtATime.withPermits(1)(
@@ -288,13 +304,19 @@ export const MuseServerLayer = MuseRpcs.toLayer(
       EditTags: ({ path, edits }) => Effect.flatMap(asWriter(path), (open) => open.editTags(path, edits)),
       UseValue: ({ path, field, origin }) =>
         Effect.flatMap(asWriter(path), (open) => open.useValue(path, field, origin)),
-      ResolveMatch: ({ path, id }) => Effect.flatMap(asWriter(path), (open) => open.resolveMatch(path, id)),
+      ResolveMatch: ({ path, id }) => resolveMatch(path, id),
       FindMatches: ({ path, text }) => findMatches(path, text),
       WatchBeatport: () =>
         SubscriptionRef.changes(beatport.status).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
       WatchBeatportRequests: () => Stream.fromPubSub(beatport.requests),
       SignIn: ({ username, password }) => beatport.signIn(username.trim(), Redacted.make(password)),
       SignOut: () => beatport.signOut,
+      WatchEnrichment: () =>
+        SubscriptionRef.changes(enrichmentStatus).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
+      SetEnrichmentMode: ({ mode }) =>
+        Effect.flatMap(writerRooms(""), ({ settings }) => settings.setEnrichmentMode(mode)),
+      EnrichNow: () => Effect.flatMap(writerRooms(""), ({ enrichment }) => enrichment.ask("all")),
+      OpenedInbox: () => Effect.suspend(() => open?.rooms.enrichment.opened ?? Effect.void),
       ResolveCard: ({ path, choice, keeper }) =>
         Effect.flatMap(asWriter(path), (open) => open.resolveCard(path, choice, keeper)),
       WatchRekordboxMacs: () => SubscriptionRef.changes(macs).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
