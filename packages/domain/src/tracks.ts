@@ -3,6 +3,7 @@ import type { TrackTags } from "@muse/contract"
 
 import { formatFromPath } from "./audio.ts"
 import { inspectCover } from "./cover.ts"
+import { spotifyIdIn } from "./enrichment-rules.ts"
 import { MuseFs, type FileInfo } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
 import type { CoverState } from "./required-fields.ts"
@@ -110,6 +111,7 @@ export const openTracks = (vault: Vault) =>
           tags: NO_TAGS,
           cover: "none",
           durationSecs: 0,
+          spotifyId: null,
         }
       }
       if (probe.identityHint) yield* cache.keepFingerprint(probe.identityHint, probe.fingerprint)
@@ -123,6 +125,7 @@ export const openTracks = (vault: Vault) =>
         tags: trackTags(probe.tags),
         cover: yield* coverOf(path, probe.tags),
         durationSecs: probe.durationSecs,
+        spotifyId: spotifyIdIn(probe.tags.links ?? []),
       }
     })
 

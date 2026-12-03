@@ -43,10 +43,18 @@ import {
   sha256,
   type TagsChange,
 } from "./journal.ts"
-import { readEdits, readLeaveAlone, readSaid, readSources, setBeatport, setLeaveAlone } from "./muse-system.ts"
+import {
+  type RecordedCatalog,
+  readEdits,
+  readLeaveAlone,
+  readSaid,
+  readSources,
+  setCatalogRecord,
+  setLeaveAlone,
+} from "./muse-system.ts"
 import { changesTo, cleanEdits, fieldsOf, hasTags, originWithoutYou, pickTags } from "./origins.ts"
 import type { Beatport } from "./ports.ts"
-import { keyOf } from "./matching.ts"
+import { keyOf, spotifyKeyOf } from "./matching.ts"
 import type { Rekordbox } from "./rekordbox.ts"
 import type { Stored } from "./stored.ts"
 import type { CachedRead } from "./track-cache.ts"
@@ -695,17 +703,26 @@ export const openProcessing = (
         }),
       )
 
-    /** Records what Enrichment found, unless the user has said something since. */
-    const recordMatch = (read: CachedRead, key: string, next: (record: CatalogRecord) => CatalogRecord | null) =>
+    /** Keeps what a catalog said, unless the question it answers has changed since it was asked. */
+    const recordMatch = (
+      read: CachedRead,
+      catalog: RecordedCatalog,
+      key: string,
+      next: (record: CatalogRecord) => CatalogRecord | null,
+    ) =>
       asOneChange(
         Effect.gen(function* () {
           const found = yield* inbox.find(read.path)
           if (!found || found.read.identity !== read.identity) return
           const { work } = yield* inbox.seeNow(found.read, found.track.source).pipe(failed(read.path))
-          if (keyOf(inbox.queryOf(found.read, found.track.source, work)) !== key) return
-          const record = next(work.beatport ?? NO_RECORD)
+          const keyNow =
+            catalog === "spotify"
+              ? spotifyKeyOf(inbox.spotifyQueryOf(found.read, work))
+              : keyOf(inbox.queryOf(found.read, found.track.source, work))
+          if (keyNow !== key) return
+          const record = next(work[catalog] ?? NO_RECORD)
           if (!record) return
-          yield* setBeatport(vault.settings, read.identity, record).pipe(
+          yield* setCatalogRecord(vault.settings, read.identity, catalog, record).pipe(
             Effect.provideService(MuseFs, fs),
             failed(read.path),
           )
@@ -949,7 +966,7 @@ const notReadyReason = (track: InboxTrack): string =>
   track.state === "unplayable"
     ? "Muse can’t play that file."
     : track.lane === null
-      ? "Muse is still asking Beatport about it."
+      ? "Muse is still enriching it."
       : track.match?.state === "pick"
         ? "Pick a match first."
         : track.missing.length === 0

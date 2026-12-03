@@ -5,9 +5,10 @@ import { useEffect } from "react"
 import type { EnrichmentMode, EnrichmentStatus, InboxTrack } from "@muse/contract"
 
 import { useBeatport } from "./beatport.tsx"
+import { useSpotify } from "./spotify.tsx"
 import { enrichmentAtom, enrichNowAtom, openedInboxAtom, setEnrichmentModeAtom } from "./client.ts"
 import { Button } from "./ui.tsx"
-import { beatportProblem, enrichmentWait, errorText } from "./words.ts"
+import { beatportProblem, enrichmentWait, errorText, spotifyProblem } from "./words.ts"
 
 /** Null until the domain has said. */
 export const useEnrichment = (): EnrichmentStatus | null => {
@@ -44,7 +45,7 @@ export const useEnrichmentActions = (onProblem: (text: string) => void) => {
 }
 
 /**
- * Why tracks in the Inbox wait, in plain words: Beatport can't be reached or has signed the user out, or
+ * Why tracks in the Inbox wait, in plain words: Beatport or Spotify can't be reached or won't take the user, or
  * Enrichment waits for the user to ask.
  */
 export const EnrichmentNotice = ({
@@ -57,8 +58,9 @@ export const EnrichmentNotice = ({
   onEnrichNow: () => void
 }) => {
   const beatport = useBeatport()
+  const spotify = useSpotify()
   const status = useEnrichment()
-  const problem = beatport && beatportProblem(beatport)
+  const problem = (beatport && beatportProblem(beatport)) || (spotify && spotifyProblem(spotify))
   const waiting = status ? tracks.filter((track) => isWaitingForYou(track, status)).length : 0
   const wait = status && enrichmentWait(status, waiting)
   if (!problem && !wait) return null

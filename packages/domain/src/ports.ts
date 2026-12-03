@@ -12,7 +12,7 @@ import {
   type Stream,
   type SubscriptionRef,
 } from "effect"
-import type { BeatportRequest, BeatportStatus, SignInFailed, TagEdits } from "@muse/contract"
+import type { BeatportRequest, BeatportStatus, SignInFailed, SpotifyStatus, TagEdits } from "@muse/contract"
 
 /** Native things only the desktop shell can do. */
 export class Shell extends Context.Service<
@@ -72,6 +72,21 @@ export class Beatport extends Context.Service<
     cover(url: string): Effect.Effect<Uint8Array | null, CatalogUnreachable>
   }
 >()("muse/Beatport") {}
+
+/**
+ * Spotify's catalog, through a Spotify app of the user's own (#64). `CatalogSignedOut` while no app is
+ * connected, or after Spotify turned it down.
+ */
+export class Spotify extends Context.Service<
+  Spotify,
+  {
+    readonly status: SubscriptionRef.SubscriptionRef<SpotifyStatus>
+    connect(clientId: string, secret: Redacted.Redacted): Effect.Effect<void, SignInFailed>
+    readonly disconnect: Effect.Effect<void, SignInFailed>
+    track(id: string): Effect.Effect<CatalogTrack | null, CatalogUnreachable | CatalogSignedOut>
+    byIsrc(isrc: string): Effect.Effect<readonly CatalogTrack[], CatalogUnreachable | CatalogSignedOut>
+  }
+>()("muse/Spotify") {}
 
 export class SecretsFailed extends Data.TaggedError("SecretsFailed")<{ readonly cause: string }> {}
 

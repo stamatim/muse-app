@@ -20,6 +20,7 @@ const toJsTags = (tags: AudioTags) => ({
   catalogNumber: blank(tags.catalogNumber),
   bpm: blank(tags.bpm),
   key: blank(tags.key),
+  links: tags.links ? [...tags.links] : undefined,
   hasCover: tags.hasCover,
 })
 

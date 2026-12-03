@@ -4,7 +4,7 @@ import { type Match, MAX_CANDIDATES, type Source, type TrackTags } from "@muse/c
 
 import type { CatalogRecord } from "./catalog-record.ts"
 import { splitArtists } from "./filename.ts"
-import type { Beatport, CatalogTrack } from "./ports.ts"
+import type { Beatport, CatalogTrack, Spotify } from "./ports.ts"
 
 /** Two lengths this close can be one recording's. */
 export const TOLERANCE_SECS = 2
@@ -147,6 +147,61 @@ const bestRelease = (query: Query, album: string | null, tracks: readonly Catalo
 }
 
 type Catalog = Pick<Beatport["Service"], "track" | "byIsrc" | "search">
+
+/** What Spotify is asked about a Downtify track (#64). Only what makes an exact match. */
+export type SpotifyQuery = {
+  readonly spotifyId: string | null
+  readonly isrc: string | null
+  readonly durationSecs: number
+}
+
+/** `tags` are the user's and the file's: what Spotify says mustn't change the question it answers. */
+export const spotifyQueryFor = (spotifyId: string | null, tags: TrackTags, durationSecs: number): SpotifyQuery => ({
+  spotifyId,
+  isrc: isrcOf(tags.isrc),
+  durationSecs,
+})
+
+export const spotifyKeyOf = ({ spotifyId, isrc }: SpotifyQuery): string =>
+  [spotifyId, isrc].map((part) => part ?? "").join(" | ")
+
+/**
+ * Whether Spotify should be asked. Without a track ID or an ISRC there is nothing to ask. A new question as sure as
+ * the one the match answered is asked too: there is no card to settle a match with, so a corrected ISRC must be.
+ */
+export const isSpotifyUnasked = (query: SpotifyQuery, record: CatalogRecord): boolean => {
+  const by = query.spotifyId ? "track ID" : "ISRC"
+  const than = record.match?.by ?? null
+  return (
+    (query.spotifyId !== null || query.isrc !== null) &&
+    !record.asked.includes(spotifyKeyOf(query)) &&
+    (than === null || by === than || isSurer(by, than))
+  )
+}
+
+/** By track ID, then ISRC. Both are certain, so there is never anything to pick from. */
+export const findSpotifyMatch = Effect.fnUntraced(function* (
+  spotify: Pick<Spotify["Service"], "track" | "byIsrc">,
+  query: SpotifyQuery,
+  album: string | null,
+) {
+  const asQuery: Query = {
+    beatportId: null,
+    isrc: query.isrc,
+    artist: null,
+    title: null,
+    durationSecs: query.durationSecs,
+  }
+  if (query.spotifyId) {
+    const match = yield* spotify.track(query.spotifyId)
+    if (match) return { match, by: "track ID" } satisfies FoundMatch
+  }
+  if (query.isrc) {
+    const match = bestRelease(asQuery, album, yield* spotify.byIsrc(query.isrc))
+    if (match) return { match, by: "ISRC" } satisfies FoundMatch
+  }
+  return { match: null, candidates: [] } satisfies FoundMatch
+})
 
 /** Search results can be short of fields, so each is asked for in full. */
 const inFull = (catalog: Catalog, tracks: readonly CatalogTrack[]) =>

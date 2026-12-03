@@ -4,13 +4,13 @@ import { createHash } from "node:crypto"
 import type { InboxTrack, Source } from "@muse/contract"
 
 import { formatFromPath } from "./audio.ts"
-import { NO_RECORD, toMatch } from "./catalog-record.ts"
+import { NO_RECORD, toMatch, toSpotifyMatch } from "./catalog-record.ts"
 import { COVER_MIN } from "./cover.ts"
 import { libraryFilename } from "./filename.ts"
 import { MuseFs, type FileInfo } from "./fs.ts"
 import { isArrival, isIgnoredPath, sourceFromFolder } from "./inbox-files.ts"
-import { isEnriched } from "./enrichment-rules.ts"
-import { isUnasked, queryFor } from "./matching.ts"
+import { type Enriching, isEnriched, isOnSpotify } from "./enrichment-rules.ts"
+import { isSpotifyUnasked, isUnasked, queryFor, spotifyQueryFor } from "./matching.ts"
 import { readSaid, readSources, rememberSource, type WorkSaid } from "./muse-system.ts"
 import { mergeTags, type Said } from "./origins.ts"
 import { VaultWatcher } from "./ports.ts"
@@ -20,7 +20,7 @@ import type { CachedRead } from "./track-cache.ts"
 import { sameFile, type Tracks } from "./tracks.ts"
 import { fromVaultPath, toVaultPath, type Vault } from "./vault.ts"
 
-const NOTHING_SAID: WorkSaid = { edits: {}, beatport: null, ownCovers: [] }
+const NOTHING_SAID: WorkSaid = { edits: {}, beatport: null, spotify: null, ownCovers: [] }
 
 /** Everything that decides how a track looks, and what it is based on. */
 export type Seen = {
@@ -36,8 +36,8 @@ export const openInbox = (
   vault: Vault,
   role: Role,
   files: Tracks,
-  /** Whether tracks are being enriched, so that one that hasn't been has to wait. */
-  isEnriching: Effect.Effect<boolean>,
+  /** Which catalogs tracks are being enriched from, so that one that hasn't been asked yet has to wait. */
+  isEnriching: Effect.Effect<Enriching>,
 ) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
@@ -76,6 +76,7 @@ export const openInbox = (
       coverSide: null,
       coverOrigin: null,
       match: null,
+      spotify: null,
       revision: "",
       lane: null,
       missing: [],
@@ -86,27 +87,41 @@ export const openInbox = (
       swap: null,
     })
 
-    const see = (read: CachedRead, source: Source, work: WorkSaid, isEnriching: boolean): Seen => {
+    const see = (read: CachedRead, source: Source, work: WorkSaid, enriching: Enriching): Seen => {
       const path = fromVaultPath(vault, read.path)
       const record = isEnriched(source) ? work.beatport : null
-      const said: Said = { You: work.edits, Beatport: record?.match?.tags ?? {}, File: read.tags }
+      const spotifyRecord = isOnSpotify(source) ? work.spotify : null
+      const said: Said = {
+        You: work.edits,
+        Beatport: record?.match?.tags ?? {},
+        Spotify: spotifyRecord?.match?.tags ?? {},
+        File: read.tags,
+      }
       const { tags, origins, others } = mergeTags(said)
       const isOwnCover = work.ownCovers.includes(formatFromPath(path))
       const found = record?.match && record.cover?.url === record.match.cover ? record.cover : null
       const coverUrl = found && (found.side ?? 0) >= COVER_MIN && !isOwnCover ? found.url : null
       const cover = coverUrl ? { side: found!.side! } : read.cover
       const missing = read.playable ? missingFields(source, tags, cover) : []
+      const isDecoded = read.playable && read.identity !== ""
+      // Spotify goes first, as what it says is part of what Beatport is asked.
+      const isSpotifyWaiting =
+        enriching.spotify &&
+        isDecoded &&
+        isOnSpotify(source) &&
+        isSpotifyUnasked(spotifyQueryOf(read, work), spotifyRecord ?? NO_RECORD)
       const isWaiting =
-        isEnriching &&
-        read.playable &&
-        read.identity !== "" &&
+        enriching.beatport &&
+        isDecoded &&
         isEnriched(source) &&
-        isUnasked(queryOf(read, source, work), record ?? NO_RECORD)
-      const isCoverDue = isEnriching && !isOwnCover && Boolean(record?.match?.cover) && found === null
+        (isSpotifyWaiting || isUnasked(queryOf(read, source, work), record ?? NO_RECORD))
+      const isCoverDue = enriching.beatport && !isOwnCover && Boolean(record?.match?.cover) && found === null
       const match = read.playable ? toMatch(record, isWaiting) : null
+      const spotify = read.playable ? toSpotifyMatch(spotifyRecord, isSpotifyWaiting) : null
       // Filling in a No match card by hand settles it.
       const isByHand = missing.length === 0 && REQUIRED_TAGS.some((field) => work.edits[field])
-      const isAsking = match?.state === "pick" || (match?.state === "none" && !isByHand)
+      // Spotify's exact match is enough without Beatport's, if it leaves nothing Required missing (#64).
+      const isAsking = match?.state === "pick" || (match?.state === "none" && !isByHand && spotify?.state !== "matched")
       const stamp = `${read.size}-${read.mtimeMs}`
       const track: InboxTrack = {
         ...draft(path, source),
@@ -118,10 +133,11 @@ export const openInbox = (
         coverSide: typeof cover === "string" ? null : cover.side,
         coverOrigin: cover === "none" ? null : coverUrl ? "Beatport" : isOwnCover ? "You" : "File",
         match,
+        spotify,
         revision: coverUrl ? `${stamp}-${createHash("sha256").update(coverUrl).digest("hex").slice(0, 8)}` : stamp,
         lane:
           // A match is Ready only with its cover, or the file's own would go to the Library instead.
-          match?.state !== "pick" && (isWaiting || isCoverDue)
+          match?.state !== "pick" && (isWaiting || isCoverDue || isSpotifyWaiting)
             ? null
             : read.playable && missing.length === 0 && !isAsking
               ? "ready"
@@ -134,8 +150,15 @@ export const openInbox = (
       return { track, said, work, coverUrl }
     }
 
-    const queryOf = (read: CachedRead, source: Source, { edits }: WorkSaid) =>
-      queryFor(source, read.path, mergeTags({ You: edits, File: read.tags }).tags, read.durationSecs)
+    /** What Beatport is asked. Spotify's answer is part of it: an ISRC, or a cleaner title. */
+    const queryOf = (read: CachedRead, source: Source, { edits, spotify }: WorkSaid) => {
+      const fromSpotify = isOnSpotify(source) ? (spotify?.match?.tags ?? {}) : {}
+      const { tags } = mergeTags({ You: edits, Spotify: fromSpotify, File: read.tags })
+      return queryFor(source, read.path, tags, read.durationSecs)
+    }
+
+    const spotifyQueryOf = (read: CachedRead, { edits }: WorkSaid) =>
+      spotifyQueryFor(read.spotifyId, mergeTags({ You: edits, File: read.tags }).tags, read.durationSecs)
 
     /** Reads what the Work's file says now. */
     const seeNow = Effect.fnUntraced(function* (read: CachedRead, source: Source) {
@@ -295,6 +318,7 @@ export const openInbox = (
       /** A track as it would look now. Fails when the Work's file can't be read. */
       seeNow,
       queryOf,
+      spotifyQueryOf,
       /** Shows every track again, as whether tracks are enriched has changed. */
       refresh: Effect.flatMap(SubscriptionRef.get(tracks), (current) =>
         Effect.forEach(current.keys(), (path) => look(fromVaultPath(vault, path)), { discard: true }),

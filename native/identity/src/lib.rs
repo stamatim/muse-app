@@ -16,6 +16,8 @@ pub struct JsAudioTags {
     pub catalog_number: Option<String>,
     pub bpm: Option<String>,
     pub key: Option<String>,
+    /// Read only: never written.
+    pub links: Option<Vec<String>>,
     pub has_cover: bool,
 }
 
@@ -197,6 +199,7 @@ fn to_js_tags(tags: muse_identity::AudioTags) -> JsAudioTags {
         catalog_number: tags.catalog_number,
         bpm: tags.bpm,
         key: tags.key,
+        links: Some(tags.links),
         has_cover: tags.has_cover,
     }
 }
@@ -216,6 +219,7 @@ fn from_js_tags(tags: JsAudioTags) -> muse_identity::AudioTags {
         catalog_number: tags.catalog_number,
         bpm: tags.bpm,
         key: tags.key,
+        links: tags.links.unwrap_or_default(),
         has_cover: tags.has_cover,
     }
 }

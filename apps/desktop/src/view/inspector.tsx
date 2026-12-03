@@ -10,6 +10,7 @@ import {
   FIELD_NAMES,
   keeperSentence,
   matchText,
+  spotifyText,
   missingSentence,
   swapSentence,
   trackName,
@@ -95,6 +96,12 @@ const Details = ({ track, triage }: { track: InboxTrack; triage: TriageState }) 
           <div className="grid grid-cols-[84px_minmax(0,1fr)] gap-2 border-t border-border-subtle py-1.5">
             <dt className="text-fg-tertiary">Beatport</dt>
             <dd>{matchText(track)}</dd>
+          </div>
+        )}
+        {spotifyText(track) && (
+          <div className="grid grid-cols-[84px_minmax(0,1fr)] gap-2 border-t border-border-subtle py-1.5">
+            <dt className="text-fg-tertiary">Spotify</dt>
+            <dd>{spotifyText(track)}</dd>
           </div>
         )}
       </dl>

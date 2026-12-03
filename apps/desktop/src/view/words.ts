@@ -14,6 +14,7 @@ import {
   type RekordboxMac,
   type RekordboxUse,
   SOURCES,
+  type SpotifyStatus,
   type TagField,
   type Undone,
   type WriterStatus,
@@ -113,13 +114,19 @@ export const errorText = (error: unknown): string => {
 export const cardBadge = (track: InboxTrack): string => {
   if (track.swap) return swapBadge(track.swap)
   if (track.match?.state === "pick") return "Pick a match"
-  return track.match?.state === "none" ? "No match" : missingBadge(track.missing)
+  return isUnmatched(track) ? "No match" : missingBadge(track.missing)
 }
+
+/** Neither catalog has it. Spotify's match is enough without Beatport's (#64). */
+const isUnmatched = (track: InboxTrack): boolean => track.match?.state === "none" && track.spotify?.state !== "matched"
 
 export const cardSentence = (track: InboxTrack): string | null => {
   if (track.swap) return swapSentence(track)
   const needs = track.missing.length > 0 ? `${missingSentence(track.missing)}` : null
   if (track.match?.state === "pick") return "Beatport has something like it. Which one is it?"
+  if (track.match?.state === "none" && track.spotify?.state === "matched") {
+    return needs && `Beatport doesn’t have it, but Spotify does. Needs ${needs}.`
+  }
   if (track.match?.state === "none") {
     return needs ? `Beatport doesn’t have it. Needs ${needs}.` : "Beatport doesn’t have it. Check its own tags."
   }
@@ -153,6 +160,32 @@ export const matchText = ({ match, state }: InboxTrack): string | null => {
     none: "No match",
     declined: "Its own tags, without a match",
   }[match.state]
+}
+
+/** What Spotify has for a Downtify track, as the inspector says it. */
+export const spotifyText = ({ spotify, state }: InboxTrack): string | null => {
+  if (!spotify || state !== "read") return null
+  if (spotify.state === "matched") return spotify.by && `Matched ${FOUND_BY[spotify.by]}`
+  return spotify.state === "waiting" ? "Waiting for Enrichment" : "No match"
+}
+
+/** What is wrong with the Spotify connection, or nothing. */
+export const spotifyProblem = ({ state, unreachable }: SpotifyStatus): string | null => {
+  if (state === "refused") return "Spotify turned down your app. Downtify tracks wait until you connect it again."
+  return state === "connected" && unreachable ? "Spotify can’t be reached. Downtify tracks wait until it can." : null
+}
+
+const CONNECT_FAILED = {
+  "wrong login": "Spotify doesn’t know that client ID and secret.",
+  unreachable: "Spotify can’t be reached. Check your connection and try again.",
+  "not understood": "Spotify answered in a way Muse doesn’t understand.",
+  "not kept": "macOS didn’t let Muse use the Keychain.",
+}
+
+/** Why connecting Spotify didn't work. */
+export const connectError = (error: unknown): string => {
+  const { _tag, reason } = (error ?? {}) as { _tag?: string; reason?: string }
+  return _tag === "SignInFailed" ? CONNECT_FAILED[reason as keyof typeof CONNECT_FAILED] : errorText(error)
 }
 
 /** What is wrong with the Beatport account, or nothing. */

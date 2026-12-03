@@ -77,6 +77,15 @@ export const Match = Schema.Struct({
 })
 export type Match = typeof Match.Type
 
+/** What Spotify has for a Downtify track. Only a track ID or an ISRC makes a match, so there is nothing to pick. */
+export const SpotifyMatch = Schema.Struct({
+  /** `waiting` until Spotify has been asked. */
+  state: Schema.Literals(["waiting", "matched", "none"]),
+  track: Schema.NullOr(MatchCandidate),
+  by: Schema.NullOr(Schema.Literals(["track ID", "ISRC"])),
+})
+export type SpotifyMatch = typeof SpotifyMatch.Type
+
 export const MissingField = Schema.Struct({
   field: Schema.Literals(["Title", "Artist", "Cover", "ISRC", "Label"]),
   reason: Schema.Literals(["missing", "too small", "unreadable"]),
@@ -129,7 +138,7 @@ export const InboxTrack = Schema.Struct({
   /** `reading` until the native module has decoded the file once. */
   state: Schema.Literals(["reading", "read", "unplayable"]),
   unplayableReason: Schema.NullOr(Schema.String),
-  /** What the user, Beatport and the file say, in that order. Approving writes it into the file. */
+  /** What the user, Beatport, Spotify and the file say, in that order. Approving writes it into the file. */
   tags: TrackTags,
   /** `You` for a field the user cleared, too. Otherwise null for a field with no value. */
   origins: Schema.Record(TagField, Schema.NullOr(Origin)),
@@ -141,6 +150,11 @@ export const InboxTrack = Schema.Struct({
   coverOrigin: Schema.NullOr(Origin),
   /** Null for a track that isn't enriched: a WIP, or any while nobody is signed in to Beatport. */
   match: Schema.NullOr(Match),
+  /**
+   * Null for a track that isn't enriched from Spotify: any but a Downtify one, or one Spotify hasn't been asked
+   * about and won't be while it isn't connected. What it said before stays after it is disconnected.
+   */
+  spotify: Schema.NullOr(SpotifyMatch),
   /** Changes whenever the file does, so a cover is only fetched again when it might differ. */
   revision: Schema.String,
   /** Null while the file is being read or enriched. */
@@ -263,6 +277,20 @@ export const BeatportStatus = Schema.Struct({
   fallback: Schema.Boolean,
 })
 export type BeatportStatus = typeof BeatportStatus.Type
+
+/**
+ * This machine's connection to Spotify, through a Spotify app of the user's own (#64). Only Downtify
+ * tracks are enriched from it.
+ */
+export const SpotifyStatus = Schema.Struct({
+  /** `refused` when Spotify no longer takes the app that was kept. */
+  state: Schema.Literals(["not connected", "connected", "refused"]),
+  /** The app's client ID. Its secret is never sent. */
+  clientId: Text,
+  /** Spotify didn't answer the last time Muse asked. */
+  unreachable: Schema.Boolean,
+})
+export type SpotifyStatus = typeof SpotifyStatus.Type
 
 /**
  * When Enrichment runs (#54, story 27). `automatic` as files arrive, `on open` when the user opens the
@@ -485,6 +513,14 @@ export class MuseRpcs extends RpcGroup.make(
     error: SignInFailed,
   }),
   Rpc.make("SignOut", { error: SignInFailed }),
+  /** This machine's connection to Spotify, then again after every change. */
+  Rpc.make("WatchSpotify", { success: SpotifyStatus, stream: true }),
+  /** Checks a Spotify app's credentials with Spotify and keeps them in the Keychain. */
+  Rpc.make("ConnectSpotify", {
+    payload: { clientId: Schema.String, secret: Schema.String },
+    error: SignInFailed,
+  }),
+  Rpc.make("DisconnectSpotify", { error: SignInFailed }),
   /** Reverses one action, all that were approved in one go, or whichever of those was last. */
   Rpc.make("Undo", {
     /** A Journal entry or a batch. */

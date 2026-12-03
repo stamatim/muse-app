@@ -36,6 +36,8 @@ export type AudioTags = {
   bpm?: string | null
   /** Raw TKEY / INITIALKEY / key atom text. Not written back. */
   key?: string | null
+  /** Addresses a downloader left in the file, such as where the audio came from. Not written back. */
+  links?: readonly string[]
   hasCover: boolean
 }
 

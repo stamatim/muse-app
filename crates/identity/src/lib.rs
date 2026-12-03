@@ -231,6 +231,7 @@ mod tests {
                 catalog_number: None,
                 bpm: None,
                 key: None,
+                links: Vec::new(),
                 has_cover: false,
             },
         )

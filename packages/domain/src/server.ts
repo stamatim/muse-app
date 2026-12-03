@@ -23,7 +23,7 @@ import { isEnriching, openEnrichment } from "./enrichment.ts"
 import { openInbox } from "./inbox.ts"
 import { openJournal } from "./journal.ts"
 import { find } from "./matching.ts"
-import { Beatport, MachineState, RekordboxReader, Shell, VaultWatcher } from "./ports.ts"
+import { Beatport, MachineState, RekordboxReader, Shell, Spotify, VaultWatcher } from "./ports.ts"
 import { openProcessing } from "./processing.ts"
 import { openRekordbox, type Rekordbox } from "./rekordbox.ts"
 import type { Role } from "./role.ts"
@@ -89,6 +89,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     const machine = yield* MachineState
     const shell = yield* Shell
     const beatport = yield* Beatport
+    const spotify = yield* Spotify
     const context = yield* Effect.context<MuseFs | IdentityEngine | VaultWatcher | MachineState | RekordboxReader>()
     const appScope = yield* Effect.scope
     const state = yield* SubscriptionRef.make(NO_VAULT)
@@ -123,7 +124,10 @@ export const MuseServerLayer = MuseRpcs.toLayer(
         const journal = yield* openJournal(vault, role)
         const settings = yield* openVaultSettings(vault)
         const tracks = yield* openTracks(vault)
-        const enriching = Effect.map(SubscriptionRef.get(beatport.status), (status) => isEnriching(role, status))
+        const enriching = Effect.map(
+          Effect.all([SubscriptionRef.get(beatport.status), SubscriptionRef.get(spotify.status)]),
+          ([fromBeatport, fromSpotify]) => isEnriching(role, fromBeatport, fromSpotify),
+        )
         const inbox = yield* openInbox(vault, role, tracks, enriching)
         const stored = yield* openStored(vault, tracks)
         const works = yield* openWorks(vault, tracks)
@@ -139,10 +143,18 @@ export const MuseServerLayer = MuseRpcs.toLayer(
           writer.ensure,
         )
         const duplicates = yield* openDuplicates(vault, role, tracks, stored, inbox, works, processing, rekordbox)
-        const enrichment = yield* openEnrichment(role, tracks, inbox, processing, beatport, settings.enrichmentMode)
-        yield* SubscriptionRef.changes(beatport.status).pipe(
-          Stream.map((status) => isEnriching(role, status)),
-          Stream.changes,
+        const enrichment = yield* openEnrichment(
+          role,
+          tracks,
+          inbox,
+          processing,
+          beatport,
+          spotify,
+          settings.enrichmentMode,
+        )
+        yield* Stream.zipLatest(SubscriptionRef.changes(beatport.status), SubscriptionRef.changes(spotify.status)).pipe(
+          Stream.map(([fromBeatport, fromSpotify]) => isEnriching(role, fromBeatport, fromSpotify)),
+          Stream.changesWith((a, b) => a.beatport === b.beatport && a.spotify === b.spotify),
           Stream.drop(1),
           Stream.runForEach(() => inbox.refresh),
           Effect.forkIn(scope),
@@ -311,6 +323,10 @@ export const MuseServerLayer = MuseRpcs.toLayer(
       WatchBeatportRequests: () => Stream.fromPubSub(beatport.requests),
       SignIn: ({ username, password }) => beatport.signIn(username.trim(), Redacted.make(password)),
       SignOut: () => beatport.signOut,
+      WatchSpotify: () =>
+        SubscriptionRef.changes(spotify.status).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
+      ConnectSpotify: ({ clientId, secret }) => spotify.connect(clientId, Redacted.make(secret)),
+      DisconnectSpotify: () => spotify.disconnect,
       WatchEnrichment: () =>
         SubscriptionRef.changes(enrichmentStatus).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
       SetEnrichmentMode: ({ mode }) =>
