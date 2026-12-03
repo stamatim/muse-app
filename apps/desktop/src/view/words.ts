@@ -69,15 +69,17 @@ const COVER_REJECTED = {
   "too large": "That image file is over 25 MB.",
 }
 
+const NOT_YOURS = "That genre isn’t on your list. Add it in Settings first."
+
 const EDIT_REJECTED = {
   "not a date": "Write the date as 2026, 2026-11 or 2026-11-30.",
   "too long": `That’s over ${MAX_TAG_LENGTH} characters. Use fewer.`,
-  "not a genre of yours": "That genre isn’t on your list. Add it in Settings first.",
+  "not a genre of yours": NOT_YOURS,
 }
 
 const GENRE_REJECTED = {
   "too long": `A genre that long won’t fit in a tag. Keep it under ${MAX_TAG_LENGTH} characters.`,
-  "not a genre of yours": "That genre isn’t on your list. Add it in Settings first.",
+  "not a genre of yours": NOT_YOURS,
 }
 
 const SIGN_IN_FAILED = {

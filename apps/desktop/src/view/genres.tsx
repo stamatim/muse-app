@@ -38,10 +38,7 @@ export const useGenreActions = (onProblem: (text: string) => void) => {
     remove: (genre: string) => save((genres?.genres ?? []).filter((mine) => mine !== genre)),
     map,
     /** Makes a Beatport genre one of the user's, and maps it to itself. */
-    adopt: async (beatport: string) =>
-      (genres && isMine(genres, beatport)) || (await save([...(genres?.genres ?? []), beatport]))
-        ? map(beatport, beatport)
-        : false,
+    adopt: async (beatport: string) => report(await mapGenre({ payload: { beatport, genre: beatport, add: true } })),
   }
 }
 

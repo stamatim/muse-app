@@ -537,9 +537,12 @@ export class MuseRpcs extends RpcGroup.make(
     payload: { genres: Schema.Array(Schema.String) },
     error: Schema.Union([NotReady, NotWriter, GenreRejected, ChangeFailed]),
   }),
-  /** Maps a Beatport genre to one of the user's, for every track from then on. Null forgets the mapping. */
+  /**
+   * Maps a Beatport genre to one of the user's, for every track from then on. Null forgets the mapping. With `add`, a
+   * genre that isn't on the list yet is added to it in the same change.
+   */
   Rpc.make("MapGenre", {
-    payload: { beatport: Schema.String, genre: Schema.NullOr(Schema.String) },
+    payload: { beatport: Schema.String, genre: Schema.NullOr(Schema.String), add: Schema.optionalKey(Schema.Boolean) },
     error: Schema.Union([NotReady, NotWriter, GenreRejected, ChangeFailed]),
   }),
   /** Enriches every track in the Inbox that hasn't been, whatever the mode. */

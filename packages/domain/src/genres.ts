@@ -1,4 +1,4 @@
-import { Effect, SubscriptionRef } from "effect"
+import { Effect, Semaphore, SubscriptionRef } from "effect"
 import { join } from "node:path"
 import {
   ChangeFailed,
@@ -119,6 +119,8 @@ export const openGenres = (vault: Vault) =>
       Effect.map(documentOf),
     )
     const book = yield* SubscriptionRef.make(bookOf(yield* read))
+    // Each change starts from the one before it, so none is lost.
+    const oneAtATime = yield* Semaphore.make(1)
 
     const save = Effect.fnUntraced(function* (next: Genres) {
       const document = yield* read
@@ -130,26 +132,34 @@ export const openGenres = (vault: Vault) =>
       yield* SubscriptionRef.set(book, next)
     })
 
-    const setGenres = Effect.fnUntraced(function* (typed: readonly string[]) {
-      const genres = yield* cleanList(typed)
-      const { beatport } = yield* SubscriptionRef.get(book)
-      const kept = Object.entries(beatport).flatMap(([from, to]) => {
-        const own = genres.find((genre) => same(genre, to))
-        return own ? [[from, own] as const] : []
-      })
-      yield* save({ genres, beatport: Object.fromEntries(kept) })
-    })
+    const setGenres = (typed: readonly string[]) =>
+      oneAtATime.withPermits(1)(
+        Effect.gen(function* () {
+          const genres = yield* cleanList(typed)
+          const { beatport } = yield* SubscriptionRef.get(book)
+          const kept = Object.entries(beatport).flatMap(([from, to]) => {
+            const own = genres.find((genre) => same(genre, to))
+            return own ? [[from, own] as const] : []
+          })
+          yield* save({ genres, beatport: Object.fromEntries(kept) })
+        }),
+      )
 
-    const mapGenre = Effect.fnUntraced(function* (from: string, to: string | null) {
-      const now = yield* SubscriptionRef.get(book)
-      const key = cleanValue(from)
-      if (!key) return
-      const { [key]: _, ...rest } = now.beatport
-      if (to === null) return yield* save({ ...now, beatport: rest })
-      const own = ownGenre(now, to)
-      if (!own) return yield* new GenreRejected({ genre: to, reason: "not a genre of yours" })
-      yield* save({ ...now, beatport: { ...rest, [key]: own } })
-    })
+    /** With `add`, a genre not on the list yet goes on it in the same change. */
+    const mapGenre = (from: string, to: string | null, add = false) =>
+      oneAtATime.withPermits(1)(
+        Effect.gen(function* () {
+          const now = yield* SubscriptionRef.get(book)
+          const key = cleanValue(from)
+          if (!key) return
+          const { [key]: _, ...rest } = now.beatport
+          if (to === null) return yield* save({ ...now, beatport: rest })
+          const added = add && !ownGenre(now, to) ? [...now.genres, ...(yield* cleanList([to]))] : now.genres
+          const own = ownGenre({ ...now, genres: added }, to)
+          if (!own) return yield* new GenreRejected({ genre: to, reason: "not a genre of yours" })
+          yield* save({ genres: added, beatport: { ...rest, [key]: own } })
+        }),
+      )
 
     return { book, setGenres, mapGenre }
   })

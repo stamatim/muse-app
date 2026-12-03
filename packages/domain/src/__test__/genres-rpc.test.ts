@@ -226,6 +226,43 @@ describe("Beatport genre mapping", () => {
     ),
   )
 
+  it.effect("a Beatport genre can become one of mine and be mapped to itself in one go", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        yield* withGenres(muse, ["House"])
+        yield* place(muse, { isrc: ISRC })
+        yield* trackWhen(muse, (t) => t.unmappedGenre === "Tech House")
+        yield* muse.client.MapGenre({ beatport: "Tech House", genre: "Tech House", add: true })
+        expect(yield* genres(muse)).toEqual({
+          genres: ["House", "Tech House"],
+          beatport: { "Tech House": "Tech House" },
+        })
+        yield* trackWhen(muse, (t) => t.tags.genres === "Tech House" && t.unmappedGenre === null)
+      }),
+    ),
+  )
+
+  it.effect("changes close together are all kept", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        yield* withGenres(muse, ["House", "Techno"])
+        yield* Effect.all(
+          [
+            muse.client.MapGenre({ beatport: "Tech House", genre: "House" }),
+            muse.client.MapGenre({ beatport: "Peak Time", genre: "Techno" }),
+            muse.client.MapGenre({ beatport: "Minimal", genre: "Techno" }),
+          ],
+          { concurrency: "unbounded" },
+        )
+        expect((yield* genres(muse)).beatport).toEqual({
+          "Tech House": "House",
+          "Peak Time": "Techno",
+          Minimal: "Techno",
+        })
+      }),
+    ),
+  )
+
   it.effect("a reader can't map", () =>
     withHarness((muse) =>
       Effect.gen(function* () {

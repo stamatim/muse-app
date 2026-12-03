@@ -355,8 +355,8 @@ export const MuseServerLayer = MuseRpcs.toLayer(
         Effect.flatMap(writerRooms(""), ({ settings }) => settings.setEnrichmentMode(mode)),
       WatchGenres: () => SubscriptionRef.changes(genreBook).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
       SetGenres: ({ genres }) => Effect.flatMap(writerRooms(""), (rooms) => rooms.genres.setGenres(genres)),
-      MapGenre: ({ beatport, genre }) =>
-        Effect.flatMap(writerRooms(""), (rooms) => rooms.genres.mapGenre(beatport, genre)),
+      MapGenre: ({ beatport, genre, add }) =>
+        Effect.flatMap(writerRooms(""), (rooms) => rooms.genres.mapGenre(beatport, genre, add)),
       EnrichNow: () => Effect.flatMap(writerRooms(""), ({ enrichment }) => enrichment.ask("all")),
       OpenedInbox: () => Effect.suspend(() => open?.rooms.enrichment.opened ?? Effect.void),
       ResolveCard: ({ path, choice, keeper }) =>
