@@ -59,6 +59,13 @@ export const setEnrichmentModeAtom = MuseClient.mutation("SetEnrichmentMode")
 export const enrichNowAtom = MuseClient.mutation("EnrichNow")
 export const openedInboxAtom = MuseClient.mutation("OpenedInbox")
 
+/** The user's genres, and the Beatport genres mapped to them. */
+export const genresAtom = MuseClient.runtime.atom(
+  Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchGenres", undefined))),
+)
+export const setGenresAtom = MuseClient.mutation("SetGenres")
+export const mapGenreAtom = MuseClient.mutation("MapGenre")
+
 /** This Mac's connection to Spotify. */
 export const spotifyAtom = MuseClient.runtime.atom(
   Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchSpotify", undefined))),

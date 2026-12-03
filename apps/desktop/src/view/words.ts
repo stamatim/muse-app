@@ -72,6 +72,12 @@ const COVER_REJECTED = {
 const EDIT_REJECTED = {
   "not a date": "Write the date as 2026, 2026-11 or 2026-11-30.",
   "too long": `That’s over ${MAX_TAG_LENGTH} characters. Use fewer.`,
+  "not a genre of yours": "That genre isn’t on your list. Add it in Settings first.",
+}
+
+const GENRE_REJECTED = {
+  "too long": `A genre that long won’t fit in a tag. Keep it under ${MAX_TAG_LENGTH} characters.`,
+  "not a genre of yours": "That genre isn’t on your list. Add it in Settings first.",
 }
 
 const SIGN_IN_FAILED = {
@@ -96,6 +102,7 @@ export const errorText = (error: unknown): string => {
   }
   if (_tag === "CoverRejected") return COVER_REJECTED[reason as keyof typeof COVER_REJECTED]
   if (_tag === "EditRejected") return EDIT_REJECTED[reason as keyof typeof EDIT_REJECTED]
+  if (_tag === "GenreRejected") return GENRE_REJECTED[reason as keyof typeof GENRE_REJECTED]
   if (_tag === "SignInFailed") return SIGN_IN_FAILED[reason as keyof typeof SIGN_IN_FAILED]
   if (_tag === "CatalogFailed") return CATALOG_FAILED[reason as keyof typeof CATALOG_FAILED]
   if (_tag === "NameTaken") {

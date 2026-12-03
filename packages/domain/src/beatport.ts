@@ -1,5 +1,5 @@
 import { Cause, Clock, Effect, Exit, Layer, PubSub, Redacted, Schema, Semaphore, SubscriptionRef } from "effect"
-import { type BeatportRequest, type BeatportStatus, SignInFailed, type TagEdits } from "@muse/contract"
+import { type BeatportRequest, type BeatportStatus, SignInFailed, SUB_GENRE, type TagEdits } from "@muse/contract"
 
 import { Beatport, CatalogSignedOut, type CatalogTrack, CatalogUnreachable, Secrets } from "./ports.ts"
 
@@ -66,6 +66,7 @@ const BeatportTrack = Schema.Struct({
   catalog_number: optional(Schema.String),
   publish_date: optional(Schema.String),
   genre: optional(Named),
+  sub_genre: optional(Named),
   release: optional(
     Schema.Struct({
       name: optional(Schema.String),
@@ -87,6 +88,12 @@ const joined = (names: readonly string[]): string | null => names.join(", ") || 
 const fullTitle = (name: string, mix: string | null | undefined): string =>
   mix && !name.toLowerCase().includes(`(${mix.toLowerCase()})`) ? `${name} (${mix})` : name
 
+/** Mapped to one of the user's as one, so a sub-genre can go elsewhere than its genre (#65). */
+const genreOf = ({ genre, sub_genre }: typeof BeatportTrack.Type): string | null => {
+  const names = [genre?.name.trim(), sub_genre?.name.trim()].filter((name) => !!name)
+  return names.join(SUB_GENRE) || null
+}
+
 const toTrack = (track: typeof BeatportTrack.Type): CatalogTrack => {
   const { release } = track
   const artists = namesOf(track.artists)
@@ -99,7 +106,7 @@ const toTrack = (track: typeof BeatportTrack.Type): CatalogTrack => {
     albumArtist: joined(namesOf(release?.artists)),
     album: release?.name ?? null,
     date,
-    genres: track.genre?.name ?? null,
+    genres: genreOf(track),
     remixer: joined(remixers),
     label: release?.label?.name ?? null,
     isrc: track.isrc ?? null,

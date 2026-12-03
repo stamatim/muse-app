@@ -172,6 +172,11 @@ export const InboxTrack = Schema.Struct({
    * Upgrade available card; `replace` is the same question about a file that is no better.
    */
   swap: Schema.NullOr(Schema.Literals(["upgrade", "replace"])),
+  /**
+   * Beatport's genre for this track, when it isn't mapped to one of the user's genres yet (#65). Until it is, the
+   * track has no genre from Beatport.
+   */
+  unmappedGenre: Schema.NullOr(Schema.String),
 })
 export type InboxTrack = typeof InboxTrack.Type
 
@@ -254,8 +259,27 @@ export class CoverRejected extends Schema.TaggedError<CoverRejected>()("CoverRej
 export class EditRejected extends Schema.TaggedError<EditRejected>()("EditRejected", {
   path: Schema.String,
   field: TagField,
-  reason: Schema.Literals(["not a date", "too long"]),
+  reason: Schema.Literals(["not a date", "too long", "not a genre of yours"]),
 }) {}
+
+/** That genre can't be kept or mapped to. Nothing was changed. */
+export class GenreRejected extends Schema.TaggedError<GenreRejected>()("GenreRejected", {
+  genre: Schema.String,
+  reason: Schema.Literals(["too long", "not a genre of yours"]),
+}) {}
+
+/**
+ * The user's own genres, the only ones a Genre tag is ever written with, and what each Beatport genre is mapped to
+ * (#65). A Beatport genre with a sub-genre is `Genre › Sub-genre`.
+ */
+export const Genres = Schema.Struct({
+  genres: Schema.Array(Schema.String),
+  beatport: Schema.Record(Schema.String, Schema.String),
+})
+export type Genres = typeof Genres.Type
+
+/** Between a Beatport genre and its sub-genre. */
+export const SUB_GENRE = " › "
 
 export class SignInFailed extends Schema.TaggedError<SignInFailed>()("SignInFailed", {
   reason: Schema.Literals(["wrong login", "unreachable", "not understood", "not kept"]),
@@ -502,6 +526,21 @@ export class MuseRpcs extends RpcGroup.make(
   Rpc.make("SetEnrichmentMode", {
     payload: { mode: EnrichmentMode },
     error: Schema.Union([NotReady, NotWriter, ChangeFailed]),
+  }),
+  /** The user's genres and the Beatport genres mapped to them, then again after every change. */
+  Rpc.make("WatchGenres", { success: Genres, stream: true }),
+  /**
+   * Replaces the user's genre list. Spelling is kept as typed; one that differs only in case from another is dropped.
+   * Mappings to a genre that is no longer on it are dropped too.
+   */
+  Rpc.make("SetGenres", {
+    payload: { genres: Schema.Array(Schema.String) },
+    error: Schema.Union([NotReady, NotWriter, GenreRejected, ChangeFailed]),
+  }),
+  /** Maps a Beatport genre to one of the user's, for every track from then on. Null forgets the mapping. */
+  Rpc.make("MapGenre", {
+    payload: { beatport: Schema.String, genre: Schema.NullOr(Schema.String) },
+    error: Schema.Union([NotReady, NotWriter, GenreRejected, ChangeFailed]),
   }),
   /** Enriches every track in the Inbox that hasn't been, whatever the mode. */
   Rpc.make("EnrichNow", { error: Schema.Union([NotReady, NotWriter]) }),
