@@ -344,6 +344,15 @@ export const swappedText = (track: InboxTrack, path: string): string => {
 export const rekordboxText = ({ state, machines }: RekordboxUse): string =>
   ({ imported: LIST.format(machines), clear: "", unknown: "unknown", checking: "checking" })[state]
 
+/** Whether a Library track is in rekordbox, as the inspector says it. */
+export const inRekordboxText = ({ state, machines }: RekordboxUse): string =>
+  ({
+    clear: "Not in rekordbox",
+    imported: `On ${LIST.format(machines)}`,
+    unknown: "Muse can’t tell",
+    checking: "Checking",
+  })[state]
+
 /** When a Mac last said what its rekordbox has. */
 export const macText = ({ thisMac, isReadable, lastCheckIn }: RekordboxMac, now: number): string => {
   const when = thisMac ? "This Mac" : lastCheckIn ? `Last checked in ${ago(lastCheckIn, now)}` : "Never checked in"

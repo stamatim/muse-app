@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useRef } from "react"
+import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react"
 import { type InboxTrack, MAX_TAG_LENGTH, type Origin, type TagField, type TagValue } from "@muse/contract"
 
 import { Cover } from "./cover.tsx"
@@ -55,46 +55,78 @@ export const Inspector = ({
     </div>
 
     {triage.editing ? (
-      <TagForm key={track.path} track={track} typed={triage.editing} triage={triage} />
+      <TagForm
+        key={track.path}
+        track={track}
+        typed={triage.editing}
+        busy={triage.busy}
+        onType={triage.type}
+        onSave={() => void triage.save()}
+        onCancel={triage.cancel}
+      />
     ) : (
       <Details track={track} triage={triage} onSettings={onSettings} />
     )}
   </aside>
 )
 
+/** Each tag with its Origin, what the other Origins say, and the track's Source. */
+export const FieldRows = ({
+  track,
+  canUse,
+  onUse,
+  children,
+}: {
+  track: InboxTrack
+  /** Whether another Origin's value can be chosen. */
+  canUse: boolean
+  onUse: (field: TagField, origin: Origin) => void
+  children?: ReactNode
+}) => (
+  <dl className="flex flex-col text-body-sm">
+    {FIELDS.map(([label, field]) => {
+      const needed = isNeeded(track, label)
+      return (
+        <div
+          key={field}
+          className="grid grid-cols-[84px_minmax(0,1fr)_auto] items-baseline gap-2 border-b border-border-subtle py-1.5 last:border-b-0"
+        >
+          <dt className="text-fg-tertiary">{label}</dt>
+          <dd className={`break-words select-text ${needed ? "text-warning-fg" : ""}`}>
+            {track.tags[field] ?? (needed ? "Missing" : "")}
+          </dd>
+          <dd>
+            <OriginChip origin={track.origins[field]} />
+          </dd>
+          {track.others[field].length > 0 && (
+            <dd className="col-span-2 col-start-2 flex flex-col items-start gap-1">
+              {track.others[field].map((other) => (
+                <Other
+                  key={other.origin}
+                  label={label}
+                  other={other}
+                  disabled={!canUse}
+                  onUse={() => onUse(field, other.origin)}
+                />
+              ))}
+            </dd>
+          )}
+        </div>
+      )
+    })}
+    <div className="grid grid-cols-[84px_minmax(0,1fr)] gap-2 border-t border-border-subtle py-1.5">
+      <dt className="text-fg-tertiary">Source</dt>
+      <dd>{track.source}</dd>
+    </div>
+    {children}
+  </dl>
+)
+
 const Details = ({ track, triage, onSettings }: { track: InboxTrack; triage: TriageState; onSettings: () => void }) => {
   const { can } = triage
   return (
     <>
-      <dl className="flex flex-col text-body-sm">
-        {FIELDS.map(([label, field]) => {
-          const needed = isNeeded(track, label)
-          return (
-            <div
-              key={field}
-              className="grid grid-cols-[84px_minmax(0,1fr)_auto] items-baseline gap-2 border-b border-border-subtle py-1.5 last:border-b-0"
-            >
-              <dt className="text-fg-tertiary">{label}</dt>
-              <dd className={`break-words select-text ${needed ? "text-warning-fg" : ""}`}>
-                {track.tags[field] ?? (needed ? "Missing" : "")}
-              </dd>
-              <dd>
-                <OriginChip origin={track.origins[field]} />
-              </dd>
-              {track.others[field].length > 0 && (
-                <dd className="col-span-2 col-start-2 flex flex-col items-start gap-1">
-                  {track.others[field].map((other) => (
-                    <Other key={other.origin} label={label} field={field} other={other} triage={triage} />
-                  ))}
-                </dd>
-              )}
-            </div>
-          )
-        })}
-        <div className="grid grid-cols-[84px_minmax(0,1fr)] gap-2 border-t border-border-subtle py-1.5">
-          <dt className="text-fg-tertiary">Source</dt>
-          <dd>{track.source}</dd>
-        </div>
+      <FieldRows track={track} canUse={can.edit} onUse={triage.takeValue}>
         {matchText(track) && (
           <div className="grid grid-cols-[84px_minmax(0,1fr)] gap-2 border-t border-border-subtle py-1.5">
             <dt className="text-fg-tertiary">Beatport</dt>
@@ -107,7 +139,7 @@ const Details = ({ track, triage, onSettings }: { track: InboxTrack; triage: Tri
             <dd>{spotifyText(track)}</dd>
           </div>
         )}
-      </dl>
+      </FieldRows>
 
       {track.unmappedGenre && (
         <GenreMapping beatport={track.unmappedGenre} onProblem={triage.say} onSettings={onSettings} />
@@ -213,19 +245,19 @@ const Details = ({ track, triage, onSettings }: { track: InboxTrack; triage: Tri
 /** What another Origin says. Choosing it makes it the value. */
 const Other = ({
   label,
-  field,
   other: { origin, value },
-  triage,
+  disabled,
+  onUse,
 }: {
   label: string
-  field: TagField
   other: TagValue
-  triage: TriageState
+  disabled: boolean
+  onUse: () => void
 }) => (
   <button
     type="button"
-    disabled={!triage.can.edit}
-    onClick={() => triage.takeValue(field, origin)}
+    disabled={disabled}
+    onClick={onUse}
     aria-label={`Use ${label} from ${origin === "File" ? "the file" : origin}: ${value}`}
     className="max-w-full rounded-sm text-left text-caption break-words text-fg-tertiary transition-colors duration-(--duration-fast) hover:text-fg-primary disabled:text-fg-disabled"
   >
@@ -274,7 +306,7 @@ const SearchForm = ({ text, triage }: { text: string; triage: TriageState }) => 
   )
 }
 
-const OriginChip = ({ origin }: { origin: Origin | null }) =>
+export const OriginChip = ({ origin }: { origin: Origin | null }) =>
   origin && (
     <span
       title={origin === "You" ? "You set this" : `From ${origin === "File" ? "the file" : origin}`}
@@ -284,14 +316,21 @@ const OriginChip = ({ origin }: { origin: Origin | null }) =>
     </span>
   )
 
-const TagForm = ({
+/** The tags being typed. Escape cancels, Enter saves. */
+export const TagForm = ({
   track,
   typed,
-  triage,
+  busy,
+  onType,
+  onSave,
+  onCancel,
 }: {
   track: InboxTrack
   typed: Partial<Record<TagField, string>>
-  triage: TriageState
+  busy: boolean
+  onType: (field: TagField, text: string) => void
+  onSave: () => void
+  onCancel: () => void
 }) => {
   const [firstLabel] = FIELDS.find(([label]) => isNeeded(track, label)) ?? FIELDS[0]!
   const first = useRef<HTMLInputElement>(null)
@@ -305,7 +344,7 @@ const TagForm = ({
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.nativeEvent.isComposing) return
     event.preventDefault()
-    triage.cancel()
+    onCancel()
   }
 
   return (
@@ -314,7 +353,7 @@ const TagForm = ({
       onKeyDown={onKeyDown}
       onSubmit={(event) => {
         event.preventDefault()
-        void triage.save()
+        onSave()
       }}
       className="flex flex-1 flex-col gap-4"
     >
@@ -323,15 +362,12 @@ const TagForm = ({
           <label key={field} className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-2">
             <span className={isNeeded(track, label) ? "text-warning-fg" : "text-fg-tertiary"}>{label}</span>
             {field === "genres" ? (
-              <GenreField
-                value={typed[field] ?? track.tags[field] ?? ""}
-                onChange={(genre) => triage.type(field, genre)}
-              />
+              <GenreField value={typed[field] ?? track.tags[field] ?? ""} onChange={(genre) => onType(field, genre)} />
             ) : (
               <input
                 ref={label === firstLabel ? first : undefined}
                 value={typed[field] ?? track.tags[field] ?? ""}
-                onChange={(event) => triage.type(field, event.target.value)}
+                onChange={(event) => onType(field, event.target.value)}
                 placeholder={field === "date" ? "YYYY-MM-DD" : undefined}
                 maxLength={MAX_TAG_LENGTH}
                 autoComplete="off"
@@ -348,10 +384,10 @@ const TagForm = ({
         What you type is kept, whatever the file or a catalog says later.
       </p>
       <div className="mt-auto flex flex-col gap-2">
-        <Button variant="primary" type="submit" disabled={triage.busy}>
+        <Button variant="primary" type="submit" disabled={busy}>
           Save <Kbd>↵</Kbd>
         </Button>
-        <Button disabled={triage.busy} onClick={triage.cancel}>
+        <Button disabled={busy} onClick={onCancel}>
           Cancel <Kbd>esc</Kbd>
         </Button>
       </div>

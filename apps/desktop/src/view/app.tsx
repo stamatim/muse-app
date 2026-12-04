@@ -208,7 +208,7 @@ const Rooms = ({
             ) : place === "Settings" ? (
               <Settings onProblem={sayProblem} />
             ) : place === "Library" ? (
-              <Library asking={askingMac} onAsk={setAskingMac} />
+              <Library asking={askingMac} onAsk={setAskingMac} paused={paletteOpen || signingIn || connectingSpotify} />
             ) : place === "Cold storage" ? (
               <ColdStorage onUndo={undo} />
             ) : (

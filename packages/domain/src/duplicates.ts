@@ -98,8 +98,11 @@ export const openDuplicates = (
       const shelved = yield* Effect.forEach(inRoom, (read) =>
         Effect.map(rekordbox.useOf([tracks.placeOf(read)]), (use): LibraryTrack => ({
           path: read.path,
+          fileName: basename(read.path),
           title: read.tags.title,
           artist: read.tags.artist,
+          label: read.tags.label,
+          catalogNumber: read.tags.catalogNumber,
           format: read.format,
           durationSecs: read.playable ? read.durationSecs : null,
           rekordbox: use,

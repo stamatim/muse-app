@@ -169,12 +169,12 @@ export const openInbox = (
     const spotifyQueryOf = (read: CachedRead, { edits }: WorkSaid) =>
       spotifyQueryFor(read.spotifyId, mergeTags({ You: edits, File: read.tags }).tags, read.durationSecs)
 
-    /** Reads what the Work's file says now. */
-    const seeNow = Effect.fnUntraced(function* (read: CachedRead, source: Source) {
+    /** Reads what the Work's file says now. `enriching` overrides whether its catalogs are being asked. */
+    const seeNow = Effect.fnUntraced(function* (read: CachedRead, source: Source, enriching?: Enriching) {
       const work = read.identity
         ? yield* readSaid(vault.settings, read.identity).pipe(Effect.provideService(MuseFs, fs))
         : NOTHING_SAID
-      return see(read, source, work, yield* isEnriching, yield* genres)
+      return see(read, source, work, enriching ?? (yield* isEnriching), yield* genres)
     })
 
     /** Whether another file of this Work and format is still on disk, and so already owns the recorded Source. */

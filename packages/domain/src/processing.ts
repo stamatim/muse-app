@@ -25,7 +25,7 @@ import { formatFromPath, isAudioFile } from "./audio.ts"
 import { type CatalogRecord, type RecordedTrack, NO_RECORD, withAsked } from "./catalog-record.ts"
 import { normaliseCover, thumbnail } from "./cover.ts"
 import { MuseFs } from "./fs.ts"
-import { isEnriched } from "./enrichment-rules.ts"
+import { type Enriching, isEnriched } from "./enrichment-rules.ts"
 import { IdentityEngine } from "./identity.ts"
 import type { Inbox, Seen } from "./inbox.ts"
 import { isIgnoredPath } from "./inbox-files.ts"
@@ -67,10 +67,13 @@ const THUMBNAIL_SIDE = 96
 /** Cold storage's folders say why a file is there (ADR-0005). */
 export const COLD_FOLDERS: Record<ColdReason, string> = { duplicate: "Duplicates", replaced: "Replaced" }
 
-/** An Inbox track, with the read it is based on. */
+/** An Inbox or Library track, with the read it is based on. */
 type Found = Seen & { readonly read: CachedRead }
 
 type Refused = ApprovedAll["refused"][number]
+
+/** A Library track's catalogs are never asked. */
+const NOT_ENRICHING: Enriching = { beatport: false, spotify: false }
 
 /** Null takes the cover out. */
 type NewCover = { readonly mime: string; readonly bytes: Uint8Array } | null
@@ -118,7 +121,28 @@ export const openProcessing = (
     const failed = (path: string) =>
       Effect.mapError((error: { readonly cause: string }) => new ChangeFailed({ path, reason: error.cause }))
 
-    /** The track and the read it is based on, if the file is still the one the UI is showing. */
+    /** Whether a path names a file inside the Library. */
+    const isLibraryPath = (path: string): boolean => {
+      const [first, ...rest] = path.split("/")
+      return first === basename(vault.library) && rest.length > 0 && !isIgnoredPath(rest)
+    }
+
+    /**
+     * A Library track as the inspector shows it, and the read it is based on. Null when nothing has been read there.
+     * Never enriched, which is the Inbox's work, so the Inbox's lane, match and filename are left out.
+     */
+    const libraryTrackAt = Effect.fnUntraced(function* (path: string) {
+      const read = isLibraryPath(path) ? tracks.reads.get(path) : undefined
+      if (!read) return null
+      const sources = read.identity
+        ? yield* readSources(vault.settings, read.identity).pipe(Effect.provideService(MuseFs, fs), failed(path))
+        : {}
+      const seen = yield* inbox.seeNow(read, sources[read.format] ?? "Other", NOT_ENRICHING).pipe(failed(path))
+      const track: InboxTrack = { ...seen.track, lane: null, match: null, spotify: null, targetName: null }
+      return { ...seen, track, read } satisfies Found
+    })
+
+    /** The Inbox track and the read it is based on, if the file is still the one the UI is showing. */
     const current = Effect.fnUntraced(function* (path: string) {
       const found = yield* inbox.find(path)
       if (!found) return yield* new NotReady({ path, reason: "That track isn’t in the Inbox any more." })
@@ -556,7 +580,7 @@ export const openProcessing = (
       asOneChange(
         Effect.gen(function* () {
           if (image.byteLength > MAX_COVER_BYTES) return yield* new CoverRejected({ path, reason: "too large" })
-          const { track, read, work } = yield* current(path)
+          const { track, read, work } = yield* inPlace(path)
           if (track.state === "unplayable" || !read.identity) {
             return yield* new NotReady({ path, reason: "Muse can’t read that file." })
           }
@@ -607,14 +631,30 @@ export const openProcessing = (
       return { entry: id }
     })
 
-    /** A track whose tags can be changed. */
-    const editable = Effect.fnUntraced(function* (path: string) {
-      const found = yield* current(path)
-      if (found.track.state === "unplayable" || !found.read.identity) {
-        return yield* new NotReady({ path, reason: "Muse can’t read that file." })
+    /**
+     * An Inbox or Library track whose tags or cover can be changed where it is. Only those changes take a Library
+     * path: anything that moves a file or asks a catalog stays with `current`, which knows only the Inbox.
+     */
+    const inPlace = Effect.fnUntraced(function* (path: string) {
+      if (!isLibraryPath(path)) return yield* current(path)
+      const found = yield* libraryTrackAt(path)
+      if (!found) return yield* new NotReady({ path, reason: "That track isn’t in the Library any more." })
+      if (!(yield* tracks.isCurrent(found.read))) {
+        return yield* new NotReady({ path, reason: "The file just changed. Muse is reading it again." })
       }
       return found
     })
+
+    const decoded = (path: string, found: Found) =>
+      found.track.state === "unplayable" || !found.read.identity
+        ? Effect.fail(new NotReady({ path, reason: "Muse can’t read that file." }))
+        : Effect.succeed(found)
+
+    /** A track whose tags can be changed. */
+    const editable = (path: string) => Effect.flatMap(inPlace(path), (found) => decoded(path, found))
+
+    /** An Inbox track whose match can be changed. */
+    const matchable = (path: string) => Effect.flatMap(current(path), (found) => decoded(path, found))
 
     const editTags = (path: string, edits: TagEdits) =>
       asOneChange(
@@ -666,7 +706,7 @@ export const openProcessing = (
     const resolveMatch = (path: string, pick: string | null) =>
       asOneChange(
         Effect.gen(function* () {
-          const { read, track, work } = yield* editable(path)
+          const { read, track, work } = yield* matchable(path)
           if (!track.match) return yield* new NotReady({ path, reason: "Muse doesn’t enrich that track." })
           const before = work.beatport
           const stays = before && before.candidates.length > 0 ? before.match : null
@@ -696,7 +736,7 @@ export const openProcessing = (
       asOneChange(
         Effect.gen(function* () {
           yield* mayMatch(path)
-          const { read, track, work } = yield* editable(path)
+          const { read, track, work } = yield* matchable(path)
           const now = work.beatport ?? NO_RECORD
           const key = keyOf(inbox.queryOf(read, track.source, work))
           yield* changeMatch(read, work.beatport, { ...now, asked: withAsked(now.asked, key), candidates })
@@ -919,9 +959,10 @@ export const openProcessing = (
 
     const getCover = Effect.fnUntraced(
       function* (path: string, size: "small" | "full") {
-        const found = yield* inbox.find(path)
+        const inInbox = yield* inbox.find(path)
+        const found = inInbox ? yield* inbox.seeNow(inInbox.read, inInbox.track.source) : yield* libraryTrackAt(path)
         if (!found) return null
-        const { coverUrl } = yield* inbox.seeNow(found.read, found.track.source)
+        const { coverUrl } = found
         const theirs = coverUrl ? yield* tracks.cover(coverUrl) : null
         const cover = theirs ? { bytes: theirs } : yield* coverOf(path)
         if (!cover) return null
@@ -948,6 +989,13 @@ export const openProcessing = (
       recordMatch,
       undo,
       getCover,
+      /** What the inspector shows of a Library track. Null when there is none at that path. */
+      libraryTrack: (path: string) =>
+        libraryTrackAt(path).pipe(
+          Effect.map((found) => found?.track ?? null),
+          Effect.tapError((error) => Effect.logWarning(`What is known of ${path}`, error)),
+          Effect.catch(() => Effect.succeed(null)),
+        ),
     }
   })
 

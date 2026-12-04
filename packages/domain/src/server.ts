@@ -98,6 +98,8 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     const history = yield* SubscriptionRef.make<readonly HistoryEntry[]>([])
     const cold = yield* SubscriptionRef.make<readonly ColdTrack[]>([])
     const library = yield* SubscriptionRef.make<readonly LibraryTrack[]>([])
+    /** Goes up whenever what the inspector shows of a Library track may have changed. */
+    const libraryTick = yield* SubscriptionRef.make(0)
     const macs = yield* SubscriptionRef.make<readonly RekordboxMac[]>([])
     const writerStatus = yield* SubscriptionRef.make<WriterStatus | null>(null)
     const enrichmentStatus = yield* SubscriptionRef.make<EnrichmentStatus>({ mode: "automatic", waiting: [] })
@@ -169,7 +171,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
           Stream.runForEach(() => inbox.refresh),
           Effect.forkIn(scope),
         )
-        return { role, scope, inbox, journal, processing, duplicates, settings, enrichment, genres }
+        return { role, scope, inbox, journal, processing, duplicates, settings, enrichment, genres, tracks }
       }).pipe(
         Scope.provide(scope),
         Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
@@ -179,8 +181,13 @@ export const MuseServerLayer = MuseRpcs.toLayer(
 
     const show = Effect.fnUntraced(function* (
       vault: Vault,
-      { inbox, journal, duplicates, enrichment, genres, scope }: Rooms,
+      { inbox, journal, duplicates, enrichment, genres, tracks, scope }: Rooms,
     ) {
+      // A file read or written, or a different genre list. Both include an edit, which ends by reading the file.
+      yield* Stream.merge(SubscriptionRef.changes(tracks.version), SubscriptionRef.changes(genres.book)).pipe(
+        Stream.runForEach(() => SubscriptionRef.update(libraryTick, (n) => n + 1)),
+        Effect.forkIn(scope),
+      )
       yield* SubscriptionRef.changes(genres.book).pipe(
         Stream.runForEach((book) => SubscriptionRef.set(genreBook, book)),
         Effect.forkIn(scope),
@@ -366,6 +373,15 @@ export const MuseServerLayer = MuseRpcs.toLayer(
       Unprocess: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.unprocess(path)),
       Restore: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.restore(path)),
       WatchColdStorage: () => SubscriptionRef.changes(cold).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
+      WatchLibraryTrack: ({ path }) =>
+        SubscriptionRef.changes(libraryTick).pipe(
+          Stream.buffer({ capacity: 1, strategy: "sliding" }),
+          Stream.mapEffect(() =>
+            Effect.suspend(() => (open ? open.rooms.processing.libraryTrack(path) : Effect.succeed(null))),
+          ),
+          Stream.changesWith((a, b) => Bun.deepEquals(a, b)),
+          Stream.buffer({ capacity: 1, strategy: "sliding" }),
+        ),
       WatchLibrary: () => SubscriptionRef.changes(library).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
       SetCover: ({ path, image }) => Effect.flatMap(asWriter(path), (open) => open.setCover(path, image)),
       Undo: ({ entry }) => Effect.flatMap(asWriter(""), (open) => open.undo(entry)),

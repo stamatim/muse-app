@@ -12,7 +12,18 @@ const CoverImage = ({ track, size }: { track: InboxTrack; size: "small" | "full"
 }
 
 /** Loads the cover only once it is near the screen. */
-export const Cover = ({ track, size, className }: { track: InboxTrack; size: "small" | "full"; className: string }) => {
+export const Cover = ({
+  track,
+  size,
+  className,
+  inLibrary = false,
+}: {
+  track: InboxTrack
+  size: "small" | "full"
+  className: string
+  /** A Library track, which has no lane: it is never enriched. */
+  inLibrary?: boolean
+}) => {
   const box = useRef<HTMLDivElement>(null)
   const [near, setNear] = useState(false)
   useEffect(() => {
@@ -23,7 +34,7 @@ export const Cover = ({ track, size, className }: { track: InboxTrack; size: "sm
     observer.observe(box.current)
     return () => observer.disconnect()
   }, [near])
-  const hasCover = track.lane !== null && track.coverSide !== null
+  const hasCover = (inLibrary || track.lane !== null) && track.coverSide !== null
   return (
     <div ref={box} aria-hidden className={`shrink-0 overflow-hidden bg-sunken ${className}`}>
       {near && hasCover && <CoverImage track={track} size={size} />}
