@@ -2,6 +2,7 @@ import { type KeyboardEvent, useEffect, useRef } from "react"
 import { type InboxTrack, MAX_TAG_LENGTH, type Origin, type TagField, type TagValue } from "@muse/contract"
 
 import { Cover } from "./cover.tsx"
+import { GenreField, GenreMapping } from "./genres.tsx"
 import { Button, inputClass, Kbd } from "./ui.tsx"
 import type { TriageState } from "./use-triage.ts"
 import {
@@ -24,10 +25,12 @@ export const Inspector = ({
   track,
   triage,
   dropping,
+  onSettings,
 }: {
   track: InboxTrack
   triage: TriageState
   dropping: boolean
+  onSettings: () => void
 }) => (
   <aside
     aria-label="Inspector"
@@ -54,12 +57,12 @@ export const Inspector = ({
     {triage.editing ? (
       <TagForm key={track.path} track={track} typed={triage.editing} triage={triage} />
     ) : (
-      <Details track={track} triage={triage} />
+      <Details track={track} triage={triage} onSettings={onSettings} />
     )}
   </aside>
 )
 
-const Details = ({ track, triage }: { track: InboxTrack; triage: TriageState }) => {
+const Details = ({ track, triage, onSettings }: { track: InboxTrack; triage: TriageState; onSettings: () => void }) => {
   const { can } = triage
   return (
     <>
@@ -105,6 +108,10 @@ const Details = ({ track, triage }: { track: InboxTrack; triage: TriageState }) 
           </div>
         )}
       </dl>
+
+      {track.unmappedGenre && (
+        <GenreMapping beatport={track.unmappedGenre} onProblem={triage.say} onSettings={onSettings} />
+      )}
 
       {track.targetName && (
         <div className="flex flex-col gap-1">
@@ -315,18 +322,25 @@ const TagForm = ({
         {FIELDS.map(([label, field]) => (
           <label key={field} className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-2">
             <span className={isNeeded(track, label) ? "text-warning-fg" : "text-fg-tertiary"}>{label}</span>
-            <input
-              ref={label === firstLabel ? first : undefined}
-              value={typed[field] ?? track.tags[field] ?? ""}
-              onChange={(event) => triage.type(field, event.target.value)}
-              placeholder={field === "date" ? "YYYY-MM-DD" : undefined}
-              maxLength={MAX_TAG_LENGTH}
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              className={inputClass}
-            />
+            {field === "genres" ? (
+              <GenreField
+                value={typed[field] ?? track.tags[field] ?? ""}
+                onChange={(genre) => triage.type(field, genre)}
+              />
+            ) : (
+              <input
+                ref={label === firstLabel ? first : undefined}
+                value={typed[field] ?? track.tags[field] ?? ""}
+                onChange={(event) => triage.type(field, event.target.value)}
+                placeholder={field === "date" ? "YYYY-MM-DD" : undefined}
+                maxLength={MAX_TAG_LENGTH}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                className={inputClass}
+              />
+            )}
           </label>
         ))}
       </div>

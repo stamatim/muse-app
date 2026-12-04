@@ -15,6 +15,7 @@ import { chooseVaultAtom, coldStorageAtom, inboxAtom, openVaultAtom } from "./cl
 import { ColdStorage, useRestore } from "./cold-storage.tsx"
 import { useCommands } from "./commands.ts"
 import { useEnrichmentActions, useOpenedInbox } from "./enrichment.tsx"
+import { Settings, useGenreActions } from "./genres.tsx"
 import { History } from "./history.tsx"
 import { isTyping } from "./keys.ts"
 import { Library } from "./library.tsx"
@@ -131,6 +132,8 @@ const Rooms = ({
   const [connectingSpotify, setConnectingSpotify] = useState(false)
   const disconnectSpotify = useDisconnectSpotify((description) => toasts.add({ description, priority: "high" }))
   const enrichment = useEnrichmentActions((description) => toasts.add({ description, priority: "high" }))
+  const sayProblem = (description: string) => toasts.add({ description, priority: "high" })
+  const genres = useGenreActions(sayProblem)
   useOpenedInbox(source !== undefined)
   const { choose } = useVaultActions()
   const { takeOver } = useTakeOver()
@@ -153,6 +156,7 @@ const Rooms = ({
     chooseVault: () => leaveTo(choose),
     enrichNow: () => void enrichment.enrichNow(),
     setEnrichmentMode: (mode) => void enrichment.setMode(mode),
+    mapGenre: (beatport, genre) => void genres.map(beatport, genre),
   })
 
   const onUndoKey = useEffectEvent(() => {
@@ -201,6 +205,8 @@ const Rooms = ({
           <div className="flex min-h-0 flex-1">
             {place === "History" ? (
               <History onUndo={undo} />
+            ) : place === "Settings" ? (
+              <Settings onProblem={sayProblem} />
             ) : place === "Library" ? (
               <Library asking={askingMac} onAsk={setAskingMac} />
             ) : place === "Cold storage" ? (
@@ -210,6 +216,7 @@ const Rooms = ({
                 triage={triage}
                 paused={paletteOpen || signingIn || connectingSpotify}
                 onEnrichNow={() => void enrichment.enrichNow()}
+                onSettings={() => go("Settings")}
               />
             )}
           </div>
@@ -297,6 +304,7 @@ const Sidebar = ({
           count={AsyncResult.isSuccess(cold) ? cold.value.length : 0}
         />
         <PlaceToggle value="History" label="History" />
+        <PlaceToggle value="Settings" label="Settings" />
       </ToggleGroup>
       <div className="mt-auto flex flex-col gap-1 border-t border-border-default px-2 pt-3">
         {problem && (

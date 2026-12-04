@@ -1,13 +1,14 @@
 import { Effect, FiberMap, Schedule, Semaphore, Stream, SubscriptionRef } from "effect"
 import { basename, dirname, extname, join, relative, sep } from "node:path"
 import { createHash } from "node:crypto"
-import type { InboxTrack, Source } from "@muse/contract"
+import type { Genres, InboxTrack, Source } from "@muse/contract"
 
 import { formatFromPath } from "./audio.ts"
 import { NO_RECORD, toMatch, toSpotifyMatch } from "./catalog-record.ts"
 import { COVER_MIN } from "./cover.ts"
 import { libraryFilename } from "./filename.ts"
 import { MuseFs, type FileInfo } from "./fs.ts"
+import { withOwnGenres } from "./genres.ts"
 import { isArrival, isIgnoredPath, sourceFromFolder } from "./inbox-files.ts"
 import { type Enriching, isEnriched, isOnSpotify } from "./enrichment-rules.ts"
 import { isSpotifyUnasked, isUnasked, queryFor, spotifyQueryFor } from "./matching.ts"
@@ -38,6 +39,8 @@ export const openInbox = (
   files: Tracks,
   /** Which catalogs tracks are being enriched from, so that one that hasn't been asked yet has to wait. */
   isEnriching: Effect.Effect<Enriching>,
+  /** The user's genres, the only ones a track can have. */
+  genres: Effect.Effect<Genres>,
 ) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
@@ -85,18 +88,23 @@ export const openInbox = (
       durationSecs: null,
       keeper: null,
       swap: null,
+      unmappedGenre: null,
     })
 
-    const see = (read: CachedRead, source: Source, work: WorkSaid, enriching: Enriching): Seen => {
+    const see = (read: CachedRead, source: Source, work: WorkSaid, enriching: Enriching, book: Genres): Seen => {
       const path = fromVaultPath(vault, read.path)
       const record = isEnriched(source) ? work.beatport : null
       const spotifyRecord = isOnSpotify(source) ? work.spotify : null
-      const said: Said = {
-        You: work.edits,
-        Beatport: record?.match?.tags ?? {},
-        Spotify: spotifyRecord?.match?.tags ?? {},
-        File: read.tags,
-      }
+      const { said, unmapped } = withOwnGenres(
+        {
+          You: work.edits,
+          Beatport: record?.match?.tags ?? {},
+          Spotify: spotifyRecord?.match?.tags ?? {},
+          File: read.tags,
+        },
+        book,
+        source,
+      )
       const { tags, origins, others } = mergeTags(said)
       const isOwnCover = work.ownCovers.includes(formatFromPath(path))
       const found = record?.match && record.cover?.url === record.match.cover ? record.cover : null
@@ -146,6 +154,7 @@ export const openInbox = (
         targetName: read.playable ? libraryFilename(tags, extname(path)) : null,
         format: read.format,
         durationSecs: read.playable ? read.durationSecs : null,
+        unmappedGenre: read.playable ? unmapped : null,
       }
       return { track, said, work, coverUrl }
     }
@@ -165,7 +174,7 @@ export const openInbox = (
       const work = read.identity
         ? yield* readSaid(vault.settings, read.identity).pipe(Effect.provideService(MuseFs, fs))
         : NOTHING_SAID
-      return see(read, source, work, yield* isEnriching)
+      return see(read, source, work, yield* isEnriching, yield* genres)
     })
 
     /** Whether another file of this Work and format is still on disk, and so already owns the recorded Source. */
@@ -199,7 +208,9 @@ export const openInbox = (
       const source = yield* settleSource(read, folder)
       const { track } = yield* seeNow(read, source).pipe(
         Effect.tapError((error) => Effect.logWarning(`What is known of ${read.path}`, error)),
-        Effect.catch(() => Effect.map(isEnriching, (isOn) => see(read, source, NOTHING_SAID, isOn))),
+        Effect.catch(() =>
+          Effect.map(Effect.all([isEnriching, genres]), ([isOn, book]) => see(read, source, NOTHING_SAID, isOn, book)),
+        ),
       )
       yield* show(track)
     })

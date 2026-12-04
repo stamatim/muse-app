@@ -359,6 +359,8 @@ export const useTriage = ({
     setCover: (path: string, file: File) => void actions.setCover(path, file),
     chooseCover: () => coverInput.current?.click(),
     wrongDrop: () => void actions.say("Drop an image to set a cover."),
+    /** Tells the user something went wrong. */
+    say: actions.say,
     editing: isEditing ? draft.tags : null,
     startEditing,
     type: (field: TagField, text: string) => setDraft((now) => now && { ...now, tags: { ...now.tags, [field]: text } }),

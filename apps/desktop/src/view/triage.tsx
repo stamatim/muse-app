@@ -35,10 +35,12 @@ export const Triage = ({
   triage,
   paused,
   onEnrichNow,
+  onSettings,
 }: {
   triage: TriageState
   paused: boolean
   onEnrichNow: () => void
+  onSettings: () => void
 }) => {
   const { source, filter, counts, shown, selected, list, libraryLeft, can } = triage
   const enrichment = useEnrichment()
@@ -248,7 +250,9 @@ export const Triage = ({
           ))}
         </footer>
       </main>
-      {selected && <Inspector track={selected} triage={triage} dropping={dropOn === selected.path} />}
+      {selected && (
+        <Inspector track={selected} triage={triage} dropping={dropOn === selected.path} onSettings={onSettings} />
+      )}
     </>
   )
 }

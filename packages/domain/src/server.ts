@@ -5,6 +5,7 @@ import {
   CatalogFailed,
   type ColdTrack,
   type EnrichmentStatus,
+  type Genres,
   type HistoryEntry,
   type InboxState,
   type LibraryTrack,
@@ -20,6 +21,7 @@ import { IdentityEngine } from "./identity.ts"
 import { recordedTrack } from "./catalog-record.ts"
 import { besideKeeper, openDuplicates } from "./duplicates.ts"
 import { isEnriching, openEnrichment } from "./enrichment.ts"
+import { NO_GENRES, openGenres, ownGenreEdits } from "./genres.ts"
 import { openInbox } from "./inbox.ts"
 import { openJournal } from "./journal.ts"
 import { find } from "./matching.ts"
@@ -99,6 +101,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     const macs = yield* SubscriptionRef.make<readonly RekordboxMac[]>([])
     const writerStatus = yield* SubscriptionRef.make<WriterStatus | null>(null)
     const enrichmentStatus = yield* SubscriptionRef.make<EnrichmentStatus>({ mode: "automatic", waiting: [] })
+    const genreBook = yield* SubscriptionRef.make<Genres>(NO_GENRES)
     const oneAtATime = yield* Semaphore.make(1)
 
     let open: {
@@ -128,7 +131,8 @@ export const MuseServerLayer = MuseRpcs.toLayer(
           Effect.all([SubscriptionRef.get(beatport.status), SubscriptionRef.get(spotify.status)]),
           ([fromBeatport, fromSpotify]) => isEnriching(role, fromBeatport, fromSpotify),
         )
-        const inbox = yield* openInbox(vault, role, tracks, enriching)
+        const genres = yield* openGenres(vault)
+        const inbox = yield* openInbox(vault, role, tracks, enriching, SubscriptionRef.get(genres.book))
         const stored = yield* openStored(vault, tracks)
         const works = yield* openWorks(vault, tracks)
         const processing = yield* openProcessing(
@@ -159,7 +163,13 @@ export const MuseServerLayer = MuseRpcs.toLayer(
           Stream.runForEach(() => inbox.refresh),
           Effect.forkIn(scope),
         )
-        return { role, scope, inbox, journal, processing, duplicates, settings, enrichment }
+        // Every track's genre may be different now.
+        yield* SubscriptionRef.changes(genres.book).pipe(
+          Stream.drop(1),
+          Stream.runForEach(() => inbox.refresh),
+          Effect.forkIn(scope),
+        )
+        return { role, scope, inbox, journal, processing, duplicates, settings, enrichment, genres }
       }).pipe(
         Scope.provide(scope),
         Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
@@ -167,7 +177,14 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     })
     type Rooms = Effect.Success<ReturnType<typeof openRooms>>
 
-    const show = Effect.fnUntraced(function* (vault: Vault, { inbox, journal, duplicates, enrichment, scope }: Rooms) {
+    const show = Effect.fnUntraced(function* (
+      vault: Vault,
+      { inbox, journal, duplicates, enrichment, genres, scope }: Rooms,
+    ) {
+      yield* SubscriptionRef.changes(genres.book).pipe(
+        Stream.runForEach((book) => SubscriptionRef.set(genreBook, book)),
+        Effect.forkIn(scope),
+      )
       yield* SubscriptionRef.changes(enrichment.status).pipe(
         Stream.runForEach((status) => SubscriptionRef.set(enrichmentStatus, status)),
         Effect.forkIn(scope),
@@ -313,7 +330,12 @@ export const MuseServerLayer = MuseRpcs.toLayer(
     return {
       Approve: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.approve(path)),
       ApproveAll: ({ paths }) => Effect.flatMap(asWriter(""), (open) => open.approveAll(paths)),
-      EditTags: ({ path, edits }) => Effect.flatMap(asWriter(path), (open) => open.editTags(path, edits)),
+      EditTags: ({ path, edits }) =>
+        Effect.gen(function* () {
+          const { processing, genres } = yield* writerRooms(path)
+          const own = yield* ownGenreEdits(path, edits, yield* SubscriptionRef.get(genres.book))
+          return yield* processing.editTags(path, own)
+        }),
       UseValue: ({ path, field, origin }) =>
         Effect.flatMap(asWriter(path), (open) => open.useValue(path, field, origin)),
       ResolveMatch: ({ path, id }) => resolveMatch(path, id),
@@ -331,6 +353,10 @@ export const MuseServerLayer = MuseRpcs.toLayer(
         SubscriptionRef.changes(enrichmentStatus).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
       SetEnrichmentMode: ({ mode }) =>
         Effect.flatMap(writerRooms(""), ({ settings }) => settings.setEnrichmentMode(mode)),
+      WatchGenres: () => SubscriptionRef.changes(genreBook).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
+      SetGenres: ({ genres }) => Effect.flatMap(writerRooms(""), (rooms) => rooms.genres.setGenres(genres)),
+      MapGenre: ({ beatport, genre, add }) =>
+        Effect.flatMap(writerRooms(""), (rooms) => rooms.genres.mapGenre(beatport, genre, add)),
       EnrichNow: () => Effect.flatMap(writerRooms(""), ({ enrichment }) => enrichment.ask("all")),
       OpenedInbox: () => Effect.suspend(() => open?.rooms.enrichment.opened ?? Effect.void),
       ResolveCard: ({ path, choice, keeper }) =>

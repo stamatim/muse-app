@@ -6,6 +6,7 @@ import { useBeatport } from "./beatport.tsx"
 import { useSpotify } from "./spotify.tsx"
 import { coldStorageAtom, historyAtom, rekordboxMacsAtom } from "./client.ts"
 import { useEnrichment } from "./enrichment.tsx"
+import { useGenres } from "./genres.tsx"
 import type { CommandGroup } from "./palette.tsx"
 import type { Place } from "./places.ts"
 import type { TriageState } from "./use-triage.ts"
@@ -39,6 +40,7 @@ export const useCommands = ({
   chooseVault,
   enrichNow,
   setEnrichmentMode,
+  mapGenre,
 }: {
   triage: TriageState
   isInboxOpen: boolean
@@ -54,7 +56,9 @@ export const useCommands = ({
   chooseVault: () => void
   enrichNow: () => void
   setEnrichmentMode: (mode: EnrichmentMode) => void
+  mapGenre: (beatport: string, genre: string) => void
 }): (() => readonly CommandGroup[]) => {
+  const genres = useGenres()
   const writer = useWriter()
   const beatport = useBeatport()
   const spotify = useSpotify()
@@ -127,6 +131,7 @@ export const useCommands = ({
         { id: "library", label: "Library", keys: "⌘2", run: () => go("Library") },
         { id: "cold", label: "Cold storage", keys: "⌘3", run: () => go("Cold storage") },
         { id: "history", label: "History", run: () => go("History") },
+        { id: "settings", label: "Settings", run: () => go("Settings") },
       ],
     },
     {
@@ -154,6 +159,19 @@ export const useCommands = ({
           run: () => setEnrichmentMode(mode),
         })),
       ],
+    },
+    {
+      value: "Map Beatport’s genre",
+      isLong: true,
+      items:
+        selected?.unmappedGenre && genres
+          ? genres.genres.map((genre) => ({
+              id: `map genre ${genre}`,
+              label: `Map ${selected.unmappedGenre} to ${genre}`,
+              disabled: !isWriter,
+              run: () => mapGenre(selected.unmappedGenre!, genre),
+            }))
+          : [],
     },
     {
       value: "Use another value",

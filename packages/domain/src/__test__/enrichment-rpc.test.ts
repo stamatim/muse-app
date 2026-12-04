@@ -61,10 +61,14 @@ const place = (
 
 const settled = (track: Track) => track.state === "read" && track.match?.state !== "waiting"
 
+/** Only these ever become a track's Genre (#65). */
+const MY_GENRES = ["House", "Electronic"]
+
 /** A signed-in vault, and one file in it that has been looked up. */
 const enriched = (muse: Harness, tags: Partial<AudioTags> = {}, options: Parameters<typeof place>[2] = {}) =>
   Effect.gen(function* () {
     yield* muse.open
+    yield* muse.client.SetGenres({ genres: MY_GENRES })
     yield* muse.beatport.signIn
     yield* place(muse, tags, options)
     return yield* trackWhen(muse, (track) => settled(track) && track.match !== null, options.path ?? PATH)
@@ -495,6 +499,7 @@ describe("Origins", () => {
         muse.beatport.has([OXBOW])
         muse.beatport.goDown(true)
         yield* muse.open
+        yield* muse.client.SetGenres({ genres: MY_GENRES })
         yield* muse.beatport.signIn
         yield* place(muse, { isrc: ISRC, genres: "Electronic" })
         yield* trackWhen(muse, (t) => t.match?.state === "waiting")
@@ -601,6 +606,7 @@ describe("Origins", () => {
         Effect.gen(function* () {
           const tags = { title: "Oxbow (Saule Remix)", artist: "AC/DC, Noor Hask", genres, isrc: ISRC }
           yield* muse.open
+          yield* muse.client.SetGenres({ genres: [genres] })
           yield* muse.beatport.signIn
           muse.beatport.has([beatportTrack("1", tags)])
           copyFileSync(new URL("../../../../crates/identity/tests/fixtures/tone.mp3", import.meta.url), muse.abs(PATH))

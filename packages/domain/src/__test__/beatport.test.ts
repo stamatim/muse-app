@@ -280,6 +280,15 @@ describe("Beatport’s catalog", () => {
     }),
   )
 
+  it.effect("a genre with a sub-genre keeps both, to be mapped as one", () =>
+    Effect.gen(function* () {
+      const { beatport, replies } = yield* signedIn
+      const track = { ...JSON.parse(recorded("track.json")), sub_genre: { id: 3, name: "Psy-Trance" } }
+      replies[`GET ${TRACK}`] = () => ({ body: JSON.stringify(track) })
+      expect((yield* beatport.track("23011269"))?.tags.genres).toBe("Trance (Main Floor) › Psy-Trance")
+    }),
+  )
+
   it.effect("by ISRC, and only that ISRC", () =>
     Effect.gen(function* () {
       const { beatport, requests } = yield* signedIn
