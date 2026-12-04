@@ -47,7 +47,7 @@ import type { FileMoveFailed } from "../errors.ts"
 import { MuseFs } from "../fs.ts"
 import { IdentityEngine } from "../identity.ts"
 import { NativeIdentityLive } from "../identity-native.ts"
-import { FakeIdentity, TestLayer } from "./test-fakes.ts"
+import { FakeIdentity, TestLayer, TestTrash } from "./test-fakes.ts"
 import { writeSineWav } from "./test-wav.ts"
 
 /** Real time, whatever the test clock says: lets file I/O and fibers make progress. */
@@ -169,6 +169,7 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
   // Built once, so the native fake keeps its tags and counts across app restarts.
   const faked = yield* Layer.build(fakes)
   const identity = Context.get(faked, FakeIdentity)
+  const trashFiles = join(Context.get(faked, TestTrash).dataHome, "Trash", "files")
   const engine = options.native
     ? Context.get(yield* Layer.build(NativeIdentityLive), IdentityEngine)
     : Context.get(faked, IdentityEngine)
@@ -382,6 +383,9 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
 
     abs,
     exists: (path: string) => existsSync(abs(path)),
+    /** What is in the OS Trash, which in tests is a temp folder. */
+    trashed: () => (existsSync(trashFiles) ? readdirSync(trashFiles).sort() : []),
+    trashedPath: (name: string) => join(trashFiles, name),
     list: (path: string) => readdirSync(abs(path)).sort(),
     read: (path: string) => readFileSync(abs(path), "utf8"),
     /** All YAML under `.muse/works`, joined. */

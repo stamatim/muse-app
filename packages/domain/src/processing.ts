@@ -563,6 +563,31 @@ export const openProcessing = (
 
     const unprocess = (path: string) => toInbox(path, vault.library, "unprocess")
 
+    /** Sends an Unplayable Inbox file to the OS Trash (#71). The user has been asked. */
+    const trashUnplayable = (path: string) =>
+      asOneChange(
+        Effect.gen(function* () {
+          const found = yield* inbox.find(path)
+          if (!found) return yield* new NotReady({ path, reason: "That track isn’t in the Inbox any more." })
+          if (found.track.state !== "unplayable") {
+            return yield* new NotReady({ path, reason: "Only a file that won’t play can be moved to the Trash." })
+          }
+          // Syncthing may have brought a good copy since the card was shown.
+          if (!(yield* tracks.isCurrent(found.read))) {
+            yield* inbox.look(path)
+            return yield* new NotReady({ path, reason: "The file just changed. Muse is reading it again." })
+          }
+          const id = yield* journal.newId
+          yield* journaled(
+            path,
+            id,
+            { action: "trash", changes: [{ trash: { path } }] },
+            fs.trash(fromVaultPath(vault, path)).pipe(failed(path), Effect.andThen(inbox.look(path))),
+          )
+          return { entry: id }
+        }),
+      )
+
     const restore = (path: string) => toInbox(path, vault.coldStorage, "restore")
 
     /** The Inbox and Cold storage take any name, so a clash only needs a number. */
@@ -978,6 +1003,7 @@ export const openProcessing = (
       approveAll,
       resolveCard,
       unprocess,
+      trashUnplayable,
       restore,
       resolve,
       setCover,

@@ -39,6 +39,9 @@ const Move = Schema.Struct({
   move: Schema.Struct({ from: VaultPath, to: VaultPath, identity: Schema.optionalKey(Schema.String) }),
 })
 
+/** A file sent to the OS Trash. Muse can't follow it there. */
+const TrashMove = Schema.Struct({ trash: Schema.Struct({ path: VaultPath }) })
+
 /** `after` is the new cover's SHA-256. The old cover's bytes are beside the entry, in `<id>.cover`. */
 const CoverWrite = Schema.Struct({
   cover: Schema.Struct({
@@ -83,7 +86,7 @@ const Entry = Schema.Struct({
   state: Schema.Literals(["started", "done", "failed"]),
   reason: Schema.optionalKey(Schema.String),
   /** In the order they run. Once done, only the ones that happened. */
-  changes: Schema.NonEmptyArray(Schema.Union([Move, CoverWrite, TagsWrite, MatchWrite])),
+  changes: Schema.NonEmptyArray(Schema.Union([Move, CoverWrite, TagsWrite, MatchWrite, TrashMove])),
 })
 
 export type JournalEntry = typeof Entry.Type
@@ -92,6 +95,7 @@ export type MoveChange = typeof Move.Type
 export type CoverChange = typeof CoverWrite.Type
 export type TagsChange = typeof TagsWrite.Type
 export type MatchChange = typeof MatchWrite.Type
+export type TrashChange = typeof TrashMove.Type
 export type Plan = Pick<JournalEntry, "action" | "undoes" | "batch" | "changes">
 
 const decodeEntry = Schema.decodeUnknownEffect(Entry)
@@ -104,6 +108,8 @@ export const isTags = (change: JournalChange): change is TagsChange => "tags" in
 
 export const isMatch = (change: JournalChange): change is MatchChange => "match" in change
 
+export const isTrash = (change: JournalChange): change is TrashChange => "trash" in change
+
 /** Where the file was that a change is about, or was moved from. */
 const pathOf = (change: JournalChange): string =>
   isMove(change)
@@ -112,7 +118,9 @@ const pathOf = (change: JournalChange): string =>
       ? change.cover.path
       : isTags(change)
         ? change.tags.path
-        : change.match.path
+        : isMatch(change)
+          ? change.match.path
+          : change.trash.path
 
 /** The part of a record that the user decides. */
 const decided = (record: CatalogRecord | null) =>
@@ -240,6 +248,13 @@ export const openJournal = (vault: Vault, role: Role) =>
           if ((yield* hasArrived(entry, change)) || happened.length > 0) happened.unshift(change)
           continue
         }
+        if (isTrash(change)) {
+          // Gone from where it was is all that can be known: the Trash is outside the vault.
+          if (!(yield* fs.exists(fromVaultPath(vault, change.trash.path))) || happened.length > 0) {
+            happened.unshift(change)
+          }
+          continue
+        }
         if (isMatch(change)) {
           const now = yield* readSaid(vault.settings, change.match.identity).pipe(
             Effect.map(({ beatport }) => beatport),
@@ -363,6 +378,8 @@ export const openJournal = (vault: Vault, role: Role) =>
     const isUndoable = (all: readonly JournalEntry[], entry: JournalEntry) =>
       entry.state === "done" &&
       entry.action !== "undo" &&
+      // Finder's Put Back undoes it.
+      !entry.changes.some(isTrash) &&
       !isUndone(all, entry.id) &&
       // A file that has moved on is put back by undoing that move first. Tags count too: a Processed
       // track's name and Required fields came from them.

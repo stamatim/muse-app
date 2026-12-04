@@ -206,7 +206,16 @@ const Details = ({ track, triage, onSettings }: { track: InboxTrack; triage: Tri
             {declineLabel(track)} <Kbd>0</Kbd>
           </Button>
         )}
-        {track.swap ? (
+        {track.state === "unplayable" ? (
+          <Button
+            variant="primary"
+            disabled={!can.trash}
+            onClick={() => triage.askTrash()}
+            aria-label={`Move ${track.fileName} to the Trash…`}
+          >
+            Move to Trash… <Kbd>⌘⌫</Kbd>
+          </Button>
+        ) : track.swap ? (
           <>
             <Button
               variant="primary"

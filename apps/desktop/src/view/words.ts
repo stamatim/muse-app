@@ -250,6 +250,7 @@ const ATTEMPTS = {
   replace: "Replace the Keeper",
   restore: "Restore from Cold storage",
   keep: "Keep the current file",
+  trash: "Move to the Trash",
 }
 const ACTIONS = {
   approve: "Approved",
@@ -261,6 +262,7 @@ const ACTIONS = {
   replace: "Replaced the Keeper",
   restore: "Restored from Cold storage",
   keep: "Moved to Cold storage, kept the Keeper",
+  trash: "Moved to the Trash",
 }
 
 export const actionText = ({ action, state }: HistoryEntry): string => (state === "failed" ? ATTEMPTS : ACTIONS)[action]

@@ -27,6 +27,7 @@ import { openJournal } from "./journal.ts"
 import { find } from "./matching.ts"
 import { Beatport, MachineState, RekordboxReader, Shell, Spotify, VaultWatcher } from "./ports.ts"
 import { openProcessing } from "./processing.ts"
+import { readAudio } from "./preview.ts"
 import { openRekordbox, type Rekordbox } from "./rekordbox.ts"
 import type { Role } from "./role.ts"
 import { openStored } from "./stored.ts"
@@ -372,6 +373,12 @@ export const MuseServerLayer = MuseRpcs.toLayer(
       ForgetMac: ({ id }) => forgetMac(id),
       Unprocess: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.unprocess(path)),
       Restore: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.restore(path)),
+      TrashUnplayable: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.trashUnplayable(path)),
+      // A reader may listen too: it changes nothing.
+      ReadAudio: ({ path }) =>
+        Stream.unwrap(
+          Effect.suspend(() => (open ? Effect.succeed(readAudio(open.vault, path)) : Effect.fail(noVault(path)))),
+        ).pipe(Stream.provideContext(context)),
       WatchColdStorage: () => SubscriptionRef.changes(cold).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
       WatchLibraryTrack: ({ path }) =>
         SubscriptionRef.changes(libraryTick).pipe(

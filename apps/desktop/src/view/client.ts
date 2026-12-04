@@ -4,6 +4,7 @@ import { MuseRpcs } from "@muse/contract"
 import { clientProtocol } from "@muse/contract/channel"
 
 import { channel } from "./channel-electrobun.ts"
+import { audioMime } from "./preview-time.ts"
 
 class MuseClient extends AtomRpc.Service<MuseClient>()("muse/MuseClient", {
   group: MuseRpcs,
@@ -104,6 +105,7 @@ export const forgetMacAtom = MuseClient.mutation("ForgetMac")
 export const resolveCardAtom = MuseClient.mutation("ResolveCard")
 export const resolveMatchAtom = MuseClient.mutation("ResolveMatch")
 export const restoreAtom = MuseClient.mutation("Restore")
+export const trashUnplayableAtom = MuseClient.mutation("TrashUnplayable")
 export const undoAtom = MuseClient.mutation("Undo")
 export const setCoverAtom = MuseClient.mutation("SetCover")
 export const takeValueAtom = MuseClient.mutation("UseValue")
@@ -129,3 +131,23 @@ const coverFamily = Atom.family((key: string) => {
 
 /** A URL for a track's cover. The revision is part of the key, so a new cover is a new atom. */
 export const coverAtom = ({ path, revision, size }: CoverKey) => coverFamily(JSON.stringify({ path, revision, size }))
+
+type AudioKey = { readonly path: string; readonly revision: string }
+
+// Dropped as soon as nothing plays it, so a long preview never stays in memory.
+const audioFamily = Atom.family((key: string) => {
+  const { path } = JSON.parse(key) as AudioKey
+  return MuseClient.runtime.atom(
+    Effect.gen(function* () {
+      const client = yield* MuseClient
+      const chunks = yield* client("ReadAudio", { path }).pipe(Stream.runCollect)
+      return yield* Effect.acquireRelease(
+        Effect.sync(() => URL.createObjectURL(new Blob(chunks as BlobPart[], { type: audioMime(path) }))),
+        (url) => Effect.sync(() => URL.revokeObjectURL(url)),
+      )
+    }),
+  )
+})
+
+/** A URL for a track's audio, for the quick preview. The revision is part of the key, so a new file is fetched again. */
+export const audioAtom = ({ path, revision }: AudioKey) => audioFamily(JSON.stringify({ path, revision }))

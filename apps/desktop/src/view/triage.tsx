@@ -1,3 +1,4 @@
+import { AlertDialog } from "@base-ui/react/alert-dialog"
 import { Toggle } from "@base-ui/react/toggle"
 import { ToggleGroup } from "@base-ui/react/toggle-group"
 import { memo, type ReactNode, useEffect, useEffectEvent, useState } from "react"
@@ -7,9 +8,19 @@ import { Cover } from "./cover.tsx"
 import { EnrichmentNotice, isWaitingForYou, useEnrichment } from "./enrichment.tsx"
 import { Inspector } from "./inspector.tsx"
 import { isTyping } from "./keys.ts"
+import { PreviewBar, usePreview } from "./preview.tsx"
 import { Badge, Button, Kbd, SectionTitle } from "./ui.tsx"
 import type { Filter, TriageState } from "./use-triage.ts"
-import { candidateDetail, cardBadge, cardSentence, duration, placeInInbox, relinkSteps, trackName } from "./words.ts"
+import {
+  candidateDetail,
+  cardBadge,
+  cardSentence,
+  duration,
+  fileName,
+  placeInInbox,
+  relinkSteps,
+  trackName,
+} from "./words.ts"
 
 const imageIn = (data: DataTransfer | null): File | undefined =>
   [...(data?.files ?? [])].find((file) => file.type.startsWith("image/"))
@@ -24,6 +35,7 @@ const HINTS = [
   [["J", "K", "↑", "↓"], "move"],
   [["↵"], "approve"],
   [["⇧↵"], "approve all Ready"],
+  [["Space"], "preview"],
   [["E"], "edit tags"],
   [["1", "2", "3"], "pick a match"],
   [["F"], "find a match"],
@@ -45,11 +57,20 @@ export const Triage = ({
   const { source, filter, counts, shown, selected, list, libraryLeft, can } = triage
   const enrichment = useEnrichment()
   const [dropOn, setDropOn] = useState<string | null>(null)
+  const preview = usePreview(triage.say)
+  const isAsking = paused || triage.askingTrash !== null
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (paused || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+    if (isAsking || event.defaultPrevented || event.ctrlKey || event.altKey) return
     const target = event.target as HTMLElement
     if (isTyping(target)) return
+    // Finder's own shortcut for Move to Trash. It only ever asks.
+    if (event.metaKey && !event.shiftKey && event.key === "Backspace") {
+      event.preventDefault()
+      if (!event.repeat) triage.askTrash()
+      return
+    }
+    if (event.metaKey) return
     // Elsewhere, Enter and the arrow keys belong to what has the focus.
     const onRow = target === document.body || Boolean(list.current?.contains(target) && target.dataset.track)
     const key = event.key.toLowerCase()
@@ -64,6 +85,15 @@ export const Triage = ({
       event.preventDefault()
       // Holding the key must not approve track after track.
       if (!event.repeat) void triage.approve()
+    } else if (event.key === " " && onRow) {
+      event.preventDefault()
+      if (!event.repeat) preview.toggle(selected)
+    } else if (preview.isOpen && onRow && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault()
+      preview.seek(event.key === "ArrowLeft" ? -1 : 1)
+    } else if (preview.isOpen && onRow && event.key === "Escape") {
+      event.preventDefault()
+      preview.stop()
     } else if (isNext || isPrevious) {
       event.preventDefault()
       triage.step(isNext ? 1 : -1)
@@ -103,7 +133,7 @@ export const Triage = ({
   })
   const onPaste = useEffectEvent((event: ClipboardEvent) => {
     const image = imageIn(event.clipboardData)
-    if (image && selected && !paused) triage.setCover(selected.path, image)
+    if (image && selected && !isAsking) triage.setCover(selected.path, image)
   })
 
   useEffect(() => {
@@ -179,7 +209,15 @@ export const Triage = ({
                         track === selected ? "shadow-[0_0_0_2px_var(--brand-solid)]" : "shadow-sm"
                       } ${ring(track)}`}
                     >
-                      <Card track={track} />
+                      {track.state === "unplayable" ? (
+                        <UnplayableCard
+                          track={track}
+                          canTrash={triage.isWriter && !triage.busy}
+                          onTrash={() => triage.askTrash(track.path)}
+                        />
+                      ) : (
+                        <Card track={track} />
+                      )}
                     </div>
                   ))}
                 </div>
@@ -236,6 +274,7 @@ export const Triage = ({
             )}
           </div>
         )}
+        <PreviewBar preview={preview} />
         <footer
           aria-label="Keyboard shortcuts"
           className="flex shrink-0 flex-wrap gap-x-4 gap-y-1 border-t border-border-default px-8 py-2 text-caption text-fg-secondary"
@@ -253,6 +292,7 @@ export const Triage = ({
       {selected && (
         <Inspector track={selected} triage={triage} dropping={dropOn === selected.path} onSettings={onSettings} />
       )}
+      <TrashDialog triage={triage} />
     </>
   )
 }
@@ -282,16 +322,10 @@ const Lane = ({
 // Typing a tag re-renders the list, so what is in a row is kept.
 const Card = memo(({ track }: { track: InboxTrack }) => (
   <>
-    {track.state === "unplayable" ? (
-      <Badge tone="danger">Unplayable</Badge>
-    ) : (
-      <Badge tone="warning">{cardBadge(track)}</Badge>
-    )}
+    <Badge tone="warning">{cardBadge(track)}</Badge>
     <div className="w-full min-w-0">
       <div className="truncate text-heading-sm">{trackName(track)}</div>
-      <div className="text-body-sm text-fg-secondary">
-        {track.state === "unplayable" ? "Muse can’t decode this file." : cardSentence(track)}
-      </div>
+      <div className="text-body-sm text-fg-secondary">{cardSentence(track)}</div>
       {track.match?.state === "pick" && (
         <ol className="my-2 flex flex-col gap-1.5">
           {track.match.candidates.map((candidate, i) => (
@@ -320,6 +354,73 @@ const Card = memo(({ track }: { track: InboxTrack }) => (
     </div>
   </>
 ))
+
+/** A file that won't decode. It can only leave, for the Trash, and only once the user says so. */
+const UnplayableCard = ({
+  track,
+  canTrash,
+  onTrash,
+}: {
+  track: InboxTrack
+  canTrash: boolean
+  onTrash: () => void
+}) => (
+  <>
+    <Badge tone="danger">Unplayable</Badge>
+    <div className="w-full min-w-0">
+      <div className="truncate text-heading-sm">{track.fileName}</div>
+      <div className="text-body-sm text-fg-secondary">
+        Muse can’t decode this file, so it can’t be processed.
+        {track.unplayableReason && ` ${track.unplayableReason}`}
+      </div>
+      <div className="truncate font-mono text-caption leading-[18px] text-fg-tertiary">
+        {track.source} · {placeInInbox(track)}
+      </div>
+    </div>
+    <Button
+      size="sm"
+      disabled={!canTrash}
+      onClick={onTrash}
+      tabIndex={-1}
+      aria-label={`Move ${track.fileName} to the Trash…`}
+    >
+      Move to Trash… <Kbd>⌘⌫</Kbd>
+    </Button>
+  </>
+)
+
+/** Nothing goes to the Trash without this. */
+const TrashDialog = ({ triage }: { triage: TriageState }) => {
+  const path = triage.askingTrash
+  // Kept while the dialog closes, so its words don't change on the way out.
+  const [shown, setShown] = useState(path)
+  if (path !== null && path !== shown) setShown(path)
+  return (
+    <AlertDialog.Root open={path !== null} onOpenChange={(isOpen) => !isOpen && triage.cancelTrash()}>
+      <AlertDialog.Portal>
+        <AlertDialog.Backdrop className="fixed inset-0 z-(--z-overlay) bg-(--overlay)" />
+        <AlertDialog.Viewport className="fixed inset-0 z-(--z-modal) flex items-start justify-center px-4 pt-[18vh] pb-4">
+          <AlertDialog.Popup className="flex w-full max-w-[400px] flex-col gap-4 rounded-2xl bg-modal p-6 shadow-lg">
+            <AlertDialog.Title className="text-heading-lg break-words">
+              Move {fileName(shown ?? "")} to the Trash?
+            </AlertDialog.Title>
+            <AlertDialog.Description className="text-body-sm text-fg-secondary">
+              Muse can’t decode it, so it can’t be processed. It goes to the Trash, not away for good: Finder can put it
+              back until you empty the Trash.
+            </AlertDialog.Description>
+            {/* Cancel comes first, so it has the focus: Enter alone never sends a file away. */}
+            <div className="flex justify-end gap-2">
+              <AlertDialog.Close render={<Button disabled={triage.busy} />}>Cancel</AlertDialog.Close>
+              <Button variant="primary" disabled={triage.busy} onClick={() => void triage.confirmTrash()}>
+                Move to Trash
+              </Button>
+            </div>
+          </AlertDialog.Popup>
+        </AlertDialog.Viewport>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
+  )
+}
 
 const ReadyRow = memo(({ track }: { track: InboxTrack }) => (
   <>
