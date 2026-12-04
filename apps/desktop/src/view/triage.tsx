@@ -212,7 +212,7 @@ export const Triage = ({
                       {track.state === "unplayable" ? (
                         <UnplayableCard
                           track={track}
-                          canTrash={triage.isWriter && !triage.busy}
+                          canTrash={triage.canChange}
                           onTrash={() => triage.askTrash(track.path)}
                         />
                       ) : (

@@ -123,7 +123,7 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
     trash: async (path: string): Promise<boolean> => {
       const exit = await run(trashUnplayable({ payload: { path } }))
       if (Exit.isFailure(exit)) return false
-      say(`${fileName(path)} moved to the Trash. Put it back from there in Finder if you need it.`)
+      say(`${fileName(path)} moved to the Trash. It stays there until you empty the Trash.`)
       return true
     },
     takeValue: (path: string, field: TagField, origin: Origin) =>
@@ -283,6 +283,12 @@ export const useTriage = ({
 
   const focusSoon = () => requestAnimationFrame(focusSelected)
 
+  // Once the file has left the Inbox, or plays after all, there is nothing to ask. Forgotten, so a file that comes
+  // back at the same path never opens the question by itself.
+  const isAskingTrash =
+    askingTrash !== null && all.some(({ path, state }) => path === askingTrash && state === "unplayable")
+  if (askingTrash !== null && !isAskingTrash) setAskingTrash(null)
+
   const startEditing = () => {
     if (!can.edit || !selected) return
     setSearchFor(null)
@@ -331,14 +337,15 @@ export const useTriage = ({
     coverInput,
     busy: actions.busy,
     isWriter,
+    /** Whether anything can be changed now. */
+    canChange,
     can,
     pick,
     select,
     step,
     approve,
     approveAll,
-    /** The Unplayable file the user is being asked about, if it is still in the Inbox. */
-    askingTrash: askingTrash !== null && all.some(({ path }) => path === askingTrash) ? askingTrash : null,
+    askingTrash: isAskingTrash ? askingTrash : null,
     /** Asks before moving a track's file to the Trash. The selected one, unless another is named. */
     askTrash: (path?: string) => {
       const track = path === undefined ? selected : all.find((track) => track.path === path)
