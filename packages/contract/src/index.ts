@@ -209,10 +209,14 @@ export const ColdTrack = Schema.Struct({
 })
 export type ColdTrack = typeof ColdTrack.Type
 
+/** A row of the Library table. Its tags are what the file says. */
 export const LibraryTrack = Schema.Struct({
   path: Schema.String,
+  fileName: Schema.String,
   title: Text,
   artist: Text,
+  label: Text,
+  catalogNumber: Text,
   format: Schema.String,
   durationSecs: Schema.NullOr(Schema.Number),
   rekordbox: RekordboxUse,
@@ -477,6 +481,15 @@ export class MuseRpcs extends RpcGroup.make(
   Rpc.make("WatchColdStorage", { success: Schema.Array(ColdTrack), stream: true }),
   /** Every file in the Library that has been read, then again after every change. */
   Rpc.make("WatchLibrary", { success: Schema.Array(LibraryTrack), stream: true }),
+  /**
+   * A Library track as the inspector shows it, with its Origins, then again after every change. Null when nothing
+   * of the Library has been read at that path. Its Inbox-only parts (lane, match, keeper) are left empty.
+   */
+  Rpc.make("WatchLibraryTrack", {
+    payload: { path: Schema.String },
+    success: Schema.NullOr(InboxTrack),
+    stream: true,
+  }),
   /** The Macs that share their rekordbox status, then again after every change. */
   Rpc.make("WatchRekordboxMacs", { success: Schema.Array(RekordboxMac), stream: true }),
   /** Drops what another Mac shared. One that still runs Muse shares it again. */
@@ -484,12 +497,12 @@ export class MuseRpcs extends RpcGroup.make(
     payload: { id: Schema.String },
     error: Schema.Union([NotReady, NotWriter, ChangeFailed]),
   }),
-  /** Makes an image the cover of an Inbox track. */
+  /** Makes an image the cover of an Inbox or Library track. */
   Rpc.make("SetCover", {
     payload: { path: Schema.String, image: Schema.Uint8Array },
     error: Schema.Union([NotReady, NotWriter, CoverRejected, ChangeFailed]),
   }),
-  /** Changes tags of an Inbox track. They are the user's from then on. Null when nothing is different. */
+  /** Changes tags of an Inbox or Library track, in place. They are the user's from then on. Null when nothing is different. */
   Rpc.make("EditTags", {
     payload: { path: Schema.String, edits: TagEdits },
     success: Schema.NullOr(Schema.Struct({ entry: Schema.String })),
@@ -572,7 +585,7 @@ export class MuseRpcs extends RpcGroup.make(
   }),
   /** Recent actions, newest first, then again after every change. */
   Rpc.make("WatchHistory", { success: Schema.Array(HistoryEntry), stream: true }),
-  /** An Inbox track's cover, or a small version of it. */
+  /** An Inbox or Library track's cover, or a small version of it. */
   Rpc.make("GetCover", {
     payload: { path: Schema.String, size: Schema.Literals(["small", "full"]) },
     success: Schema.NullOr(Cover),

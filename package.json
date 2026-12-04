@@ -8,7 +8,7 @@
     "native:build:release": "bun run --filter @muse/identity build:release",
     "test": "bun run native:build && cargo test --workspace && bun run test:js",
     "dev": "bun run native:build && bun run --cwd apps/desktop dev",
-    "test:js": "bun run --filter @muse/contract test && bun run --filter @muse/domain test && bun test native/identity native/load-addon.test.ts",
+    "test:js": "bun run --filter @muse/contract test && bun run --filter @muse/domain test && bun run --filter @muse/desktop test && bun test native/identity native/load-addon.test.ts",
     "typecheck": "bun run --filter '*' typecheck",
     "lint": "oxlint .",
     "format": "oxfmt packages apps/desktop",

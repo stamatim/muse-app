@@ -8,7 +8,8 @@
     "build:view": "vite build",
     "dev": "bun run build:view && electrobun dev",
     "build": "bun run build:view && electrobun build --env=dev",
-    "typecheck": "electrobun sync && tsc --noEmit"
+    "typecheck": "electrobun sync && tsc --noEmit",
+    "test": "bun test src/view"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

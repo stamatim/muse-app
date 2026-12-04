@@ -30,6 +30,14 @@ export const libraryAtom = MuseClient.runtime.atom(
   Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchLibrary", undefined))),
 )
 
+// Dropped as soon as it isn't shown, so stepping through the Library leaves nothing watching behind it.
+const libraryTrackFamily = Atom.family((path: string) =>
+  MuseClient.runtime.atom(Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchLibraryTrack", { path })))),
+)
+
+/** One Library track as the inspector shows it, with its Origins. Null when nothing has been read there. */
+export const libraryTrackAtom = (path: string) => libraryTrackFamily(path)
+
 /** The Macs that share what their rekordbox has. */
 export const rekordboxMacsAtom = MuseClient.runtime.atom(
   Stream.unwrap(Effect.map(MuseClient, (client) => client("WatchRekordboxMacs", undefined))),
