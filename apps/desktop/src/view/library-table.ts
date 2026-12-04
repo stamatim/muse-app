@@ -13,7 +13,10 @@ export type LibraryIndex = readonly { readonly track: LibraryTrack; readonly tex
 export const indexLibrary = (tracks: readonly LibraryTrack[]): LibraryIndex =>
   tracks.map((track) => ({
     track,
-    text: fold([track.title, track.artist, track.label, track.catalogNumber].filter(Boolean).join("\n")),
+    // A track without a title shows its file's name, so that is what it is found by.
+    text: fold(
+      [track.title ?? track.fileName, track.artist, track.label, track.catalogNumber].filter(Boolean).join("\n"),
+    ),
   }))
 
 /** The tracks whose title, artist, label or catalog number hold every word typed, in Library order. */

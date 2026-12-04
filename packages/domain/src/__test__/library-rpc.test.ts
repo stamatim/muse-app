@@ -180,6 +180,30 @@ describe("editing a Library track", () => {
     ),
   )
 
+  it.effect("is the only change a Library path takes: nothing that moves it or asks a catalog", () =>
+    withHarness(
+      (muse) =>
+        Effect.gen(function* () {
+          yield* shelve(muse)
+          const keeper = {
+            path: SHELVED,
+            format: "mp3",
+            files: [SHELVED],
+            rekordbox: { state: "clear" as const, machines: [], unreadable: [], behind: [], paths: [] },
+          }
+          for (const choice of ["keep", "swap"] as const) {
+            const refused = yield* Effect.flip(muse.client.ResolveCard({ path: SHELVED, choice, keeper }))
+            expect(refused._tag).toBe("NotReady")
+          }
+          expect((yield* Effect.flip(muse.client.Approve({ path: SHELVED })))._tag).toBe("NotReady")
+          expect((yield* Effect.flip(muse.client.ResolveMatch({ path: SHELVED, id: null })))._tag).toBe("NotReady")
+          expect(muse.list("Library")).toEqual(["Noor Hask - Oxbow.mp3"])
+          expect(yield* muse.history).toHaveLength(1)
+        }),
+      native,
+    ),
+  )
+
   it.effect("is refused for a file that isn't in the Library", () =>
     withHarness(
       (muse) =>

@@ -26,6 +26,7 @@ describe("searching the Library", () => {
     track(1, { title: "Night Ferry", artist: "Halden Rue, Saule", label: "Undertow", catalogNumber: "UND001" }),
     track(2, { title: "Oxbow", artist: "Noor Hask", label: "Riverside", catalogNumber: "RVR-042" }),
     track(3, { title: "Café Noir", artist: "Élodie", label: null, catalogNumber: null }),
+    track(4, { title: null, fileName: "untitled bounce.wav", artist: null, label: null, catalogNumber: null }),
   ]
   const index = indexLibrary(library)
   const find = (text: string) => paths(searchLibrary(index, text))
@@ -35,6 +36,11 @@ describe("searching the Library", () => {
     expect(find("noor")).toEqual([library[1]!.path])
     expect(find("undertow")).toEqual([library[0]!.path])
     expect(find("rvr-042")).toEqual([library[1]!.path])
+  })
+
+  test("the file's name when there is no title, as that is what the row shows", () => {
+    expect(find("bounce")).toEqual([library[3]!.path])
+    expect(find("artist 1 title")).toEqual([])
   })
 
   test("not the path or format", () => {
@@ -53,6 +59,12 @@ describe("searching the Library", () => {
 
   test("blank text shows everything, in order", () => {
     expect(find("   ")).toEqual(paths(library))
+  })
+
+  test("indexes 10,000 tracks quickly enough to redo on every change to the Library", () => {
+    const start = performance.now()
+    indexLibrary(TEN_THOUSAND)
+    expect(performance.now() - start).toBeLessThan(50)
   })
 
   test("stays within a frame at 10,000 tracks", () => {

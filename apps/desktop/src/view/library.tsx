@@ -19,7 +19,6 @@ import {
   type LibraryTrack,
   type Origin,
   type RekordboxMac,
-  type RekordboxUse,
   TAG_FIELDS,
   type TagField,
 } from "@muse/contract"
@@ -38,7 +37,7 @@ import { isTyping } from "./keys.ts"
 import { indexLibrary, searchLibrary, windowOf } from "./library-table.ts"
 import { Badge, Button, inputClass, Kbd, SectionTitle } from "./ui.tsx"
 import { useIsWriter, useNow } from "./writer.tsx"
-import { duration, errorText, macText, missingSentence, rekordboxText, storedName } from "./words.ts"
+import { duration, errorText, inRekordboxText, macText, missingSentence, rekordboxText, storedName } from "./words.ts"
 
 /** Every row is this tall, so only the ones in view need drawing. */
 const ROW_HEIGHT = 52
@@ -277,7 +276,7 @@ export const Library = ({
           </div>
         )}
         {tracks.length === 0 ? (
-          <Empty title="The Library is empty">Approved tracks go here.</Empty>
+          <Empty title="The Library is empty">Processed tracks go here.</Empty>
         ) : found.length === 0 ? (
           <Empty title="Nothing matches">{`No title, artist, label or catalog number has “${query.trim()}” in it.`}</Empty>
         ) : (
@@ -434,14 +433,6 @@ const Row = ({ track }: { track: LibraryTrack }) => (
   </>
 )
 
-const inRekordbox = (use: RekordboxUse): string =>
-  ({
-    clear: "Not in rekordbox",
-    imported: `On ${new Intl.ListFormat("en").format(use.machines)}`,
-    unknown: "Muse can’t tell",
-    checking: "Checking",
-  })[use.state]
-
 /** The same fields, Origins and editing as the Inbox's. Edits are written into the file where it is. */
 const Inspector = ({
   row,
@@ -474,7 +465,7 @@ const Inspector = ({
   >
     <div className="flex items-center gap-3">
       {track ? (
-        <Cover track={track} size="full" shelved className="size-16 rounded-lg" />
+        <Cover track={track} size="full" inLibrary className="size-16 rounded-lg" />
       ) : (
         <div className="size-16 shrink-0 rounded-lg bg-sunken" />
       )}
@@ -506,7 +497,9 @@ const Inspector = ({
         <FieldRows track={track} canUse={canEdit} onUse={onUse}>
           <div className="grid grid-cols-[84px_minmax(0,1fr)] gap-2 border-t border-border-subtle py-1.5">
             <dt className="text-fg-tertiary">rekordbox</dt>
-            <dd className={row.rekordbox.state === "unknown" ? "text-warning-fg" : ""}>{inRekordbox(row.rekordbox)}</dd>
+            <dd className={row.rekordbox.state === "unknown" ? "text-warning-fg" : ""}>
+              {inRekordboxText(row.rekordbox)}
+            </dd>
           </div>
           <div className="grid grid-cols-[84px_minmax(0,1fr)] gap-2 border-t border-border-subtle py-1.5">
             <dt className="text-fg-tertiary">Format</dt>

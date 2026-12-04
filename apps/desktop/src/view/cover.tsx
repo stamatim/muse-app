@@ -16,13 +16,13 @@ export const Cover = ({
   track,
   size,
   className,
-  shelved = false,
+  inLibrary = false,
 }: {
   track: InboxTrack
   size: "small" | "full"
   className: string
   /** A Library track, which has no lane: it is never enriched. */
-  shelved?: boolean
+  inLibrary?: boolean
 }) => {
   const box = useRef<HTMLDivElement>(null)
   const [near, setNear] = useState(false)
@@ -34,7 +34,7 @@ export const Cover = ({
     observer.observe(box.current)
     return () => observer.disconnect()
   }, [near])
-  const hasCover = (shelved || track.lane !== null) && track.coverSide !== null
+  const hasCover = (inLibrary || track.lane !== null) && track.coverSide !== null
   return (
     <div ref={box} aria-hidden className={`shrink-0 overflow-hidden bg-sunken ${className}`}>
       {near && hasCover && <CoverImage track={track} size={size} />}
