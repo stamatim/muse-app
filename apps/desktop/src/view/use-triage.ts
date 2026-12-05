@@ -22,6 +22,7 @@ import {
   resolveMatchAtom,
   setCoverAtom,
   takeValueAtom,
+  trashUnplayableAtom,
 } from "./client.ts"
 import { useBeatport } from "./beatport.tsx"
 import { useIsWriter } from "./writer.tsx"
@@ -38,6 +39,7 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
   const findMatches = useAtomSet(findMatchesAtom, { mode: "promiseExit" })
   const takeValue = useAtomSet(takeValueAtom, { mode: "promiseExit" })
   const setCover = useAtomSet(setCoverAtom, { mode: "promiseExit" })
+  const trashUnplayable = useAtomSet(trashUnplayableAtom, { mode: "promiseExit" })
   const [running, setRunning] = useState(0)
 
   const say = (description: string) => toasts.add({ description, priority: "high" })
@@ -117,6 +119,13 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
       if (exit.value === 0) say("Beatport has nothing for that. Try fewer words.")
       return exit.value > 0
     },
+    /** Whether it went. */
+    trash: async (path: string): Promise<boolean> => {
+      const exit = await run(trashUnplayable({ payload: { path } }))
+      if (Exit.isFailure(exit)) return false
+      say(`${fileName(path)} moved to the Trash. It stays there until you empty the Trash.`)
+      return true
+    },
     takeValue: (path: string, field: TagField, origin: Origin) =>
       void run(takeValue({ payload: { path, field, origin } })),
     setCover: async (path: string, file: File) => {
@@ -157,6 +166,8 @@ export const useTriage = ({
   const [picked, setPicked] = useState<string | null>(null)
   const [place, setPlace] = useState(0)
   const [draft, setDraft] = useState<Draft | null>(null)
+  /** The Unplayable file the user is being asked about. */
+  const [askingTrash, setAskingTrash] = useState<string | null>(null)
   /** The save under way. A click can ask for the same one twice. */
   const saving = useRef<Promise<boolean> | null>(null)
 
@@ -242,6 +253,7 @@ export const useTriage = ({
     edit: canChange && selected?.state === "read" && !isEditing,
     setCover: canChange && selected?.state === "read",
     resolve: canApprove && Boolean(selected?.swap) && !isEditing,
+    trash: canChange && selected?.state === "unplayable",
     pick: canChange && selected?.match?.state === "pick" && !isEditing,
     decline: canChange && selected !== null && declineLabel(selected) !== null && !isEditing,
     search:
@@ -270,6 +282,12 @@ export const useTriage = ({
   }
 
   const focusSoon = () => requestAnimationFrame(focusSelected)
+
+  // Once the file has left the Inbox, or plays after all, there is nothing to ask. Forgotten, so a file that comes
+  // back at the same path never opens the question by itself.
+  const isAskingTrash =
+    askingTrash !== null && all.some(({ path, state }) => path === askingTrash && state === "unplayable")
+  if (askingTrash !== null && !isAskingTrash) setAskingTrash(null)
 
   const startEditing = () => {
     if (!can.edit || !selected) return
@@ -319,12 +337,32 @@ export const useTriage = ({
     coverInput,
     busy: actions.busy,
     isWriter,
+    /** Whether anything can be changed now. */
+    canChange,
     can,
     pick,
     select,
     step,
     approve,
     approveAll,
+    askingTrash: isAskingTrash ? askingTrash : null,
+    /** Asks before moving a track's file to the Trash. The selected one, unless another is named. */
+    askTrash: (path?: string) => {
+      const track = path === undefined ? selected : all.find((track) => track.path === path)
+      if (!track || track.state !== "unplayable" || !canChange) return
+      if (track !== selected) pick(track.path)
+      setAskingTrash(track.path)
+    },
+    cancelTrash: () => {
+      setAskingTrash(null)
+      focusSoon()
+    },
+    confirmTrash: async () => {
+      if (askingTrash === null || actions.busy) return
+      const isGone = await actions.trash(askingTrash)
+      setAskingTrash(null)
+      if (isGone) focusSoon()
+    },
     resolve: (choice: SwapChoice) => {
       if (selected && can.resolve) void actions.resolve(selected, choice)
     },

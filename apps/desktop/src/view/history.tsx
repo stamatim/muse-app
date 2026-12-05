@@ -65,6 +65,9 @@ export const History = ({ onUndo }: { onUndo: (entry: string) => Promise<void> }
                       <Badge tone="danger">Didn’t finish</Badge>
                     ) : entry.state === "undone" ? (
                       <Badge>Undone</Badge>
+                    ) : entry.action === "trash" ? (
+                      // Finder's Put Back undoes it.
+                      <Badge>In the Trash</Badge>
                     ) : (
                       // It has moved again since, so that move has the Undo button.
                       <Badge>Moved since</Badge>

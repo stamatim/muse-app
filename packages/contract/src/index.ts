@@ -358,7 +358,10 @@ export const Cover = Schema.Struct({ mime: Schema.String, bytes: Schema.Uint8Arr
 /** Largest image file the UI may send for a cover. */
 export const MAX_COVER_BYTES = 25_000_000
 
-/** `duplicate` and `replace` are Muse's own doing. `keep` is the user turning a swap down. */
+/**
+ * `duplicate` and `replace` are Muse's own doing. `keep` is the user turning a swap down. `trash` sends an Unplayable
+ * file to the OS Trash, which only the Trash can put back.
+ */
 export const Action = Schema.Literals([
   "approve",
   "unprocess",
@@ -369,6 +372,7 @@ export const Action = Schema.Literals([
   "replace",
   "restore",
   "keep",
+  "trash",
 ])
 export type Action = typeof Action.Type
 
@@ -470,6 +474,22 @@ export class MuseRpcs extends RpcGroup.make(
     payload: { path: Schema.String },
     success: Moved,
     error: Schema.Union([NotReady, NotWriter, ChangeFailed]),
+  }),
+  /**
+   * Moves an Unplayable Inbox file to the OS Trash, never deleting it. The UI asks the user first. Muse can't undo it:
+   * Finder's Put Back can.
+   */
+  Rpc.make("TrashUnplayable", {
+    payload: { path: Schema.String },
+    success: Schema.Struct({ entry: Schema.String }),
+    error: Schema.Union([NotReady, NotWriter, ChangeFailed]),
+  }),
+  /** The bytes of an audio file in the Inbox, Library or Cold storage, in pieces, for the quick preview. */
+  Rpc.make("ReadAudio", {
+    payload: { path: Schema.String },
+    success: Schema.Uint8Array,
+    error: NotReady,
+    stream: true,
   }),
   /** Moves a file from Cold storage to its Source's Inbox folder. */
   Rpc.make("Restore", {

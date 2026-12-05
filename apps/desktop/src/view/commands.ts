@@ -102,6 +102,13 @@ export const useCommands = ({
           disabled: !can.decline,
           run: triage.decline,
         },
+        {
+          id: "trash",
+          label: "Move to Trash…",
+          keys: "⌘⌫",
+          disabled: !can.trash,
+          run: inbox(() => triage.askTrash()),
+        },
         { id: "swap", label: "Swap the Keeper", disabled: !can.resolve, run: () => triage.resolve("swap") },
         { id: "keep", label: "Keep the current file", disabled: !can.resolve, run: () => triage.resolve("keep") },
       ],
