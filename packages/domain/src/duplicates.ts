@@ -1,9 +1,17 @@
 import { Effect, Queue, Stream, SubscriptionRef } from "effect"
 import { basename } from "node:path"
-import type { ColdReason, ColdTrack, InboxKeeper, InboxTrack, Keeper, LibraryTrack } from "@muse/contract"
+import type {
+  ColdReason,
+  ColdTrack,
+  InboxKeeper,
+  InboxTrack,
+  Keeper,
+  LibraryTrack,
+  VersionCandidate,
+} from "@muse/contract"
 
 import { formatFromPath } from "./audio.ts"
-import type { Inbox } from "./inbox.ts"
+import { type Inbox, isConverted } from "./inbox.ts"
 import { COLD_FOLDERS, type Processing } from "./processing.ts"
 import type { Rekordbox } from "./rekordbox.ts"
 import type { Role } from "./role.ts"
@@ -18,8 +26,7 @@ const PAUSE_MILLIS = 500
 
 const reasonOf = (path: string): ColdReason | null => {
   const folder = path.split("/")[1]
-  if (folder === COLD_FOLDERS.duplicate) return "duplicate"
-  return folder === COLD_FOLDERS.replaced ? "replaced" : null
+  return (Object.keys(COLD_FOLDERS) as ColdReason[]).find((reason) => COLD_FOLDERS[reason] === folder) ?? null
 }
 
 const keeperOf = (copies: readonly CachedRead[]): Keeper | null => {
@@ -27,12 +34,21 @@ const keeperOf = (copies: readonly CachedRead[]): Keeper | null => {
   return best && { path: best.path, format: best.format }
 }
 
-/** The track with its Keeper. One that rekordbox may have turns Ready into a question. */
-export const besideKeeper = (track: InboxTrack, keeper: InboxKeeper | null): InboxTrack => {
+/**
+ * The track with its Keeper, and the old Version it may replace. One that rekordbox may have turns Ready into a
+ * question, and so does a Version the user hasn't said yes or no to.
+ */
+export const besideKeeper = (
+  track: InboxTrack,
+  keeper: InboxKeeper | null,
+  version: VersionCandidate | null = null,
+): InboxTrack => {
+  if (version) return { ...track, keeper, version, lane: track.lane && "attention" }
   const isAsking =
     track.lane === "ready" && (keeper?.rekordbox.state === "imported" || keeper?.rekordbox.state === "unknown")
   if (!keeper || !isAsking) return { ...track, keeper }
-  const isBetter = formatRank(track.format) > formatRank(keeper.format)
+  const format = isConverted(track.source, track.format) ? "aiff" : track.format
+  const isBetter = formatRank(format) > formatRank(keeper.format)
   return { ...track, keeper, lane: "attention", swap: isBetter ? "upgrade" : "replace" }
 }
 
@@ -49,6 +65,7 @@ export const openDuplicates = (
 ) =>
   Effect.gen(function* () {
     const keepers = yield* SubscriptionRef.make<ReadonlyMap<string, InboxKeeper>>(new Map())
+    const versions = yield* SubscriptionRef.make<ReadonlyMap<string, VersionCandidate>>(new Map())
     const cold = yield* SubscriptionRef.make<readonly ColdTrack[]>([])
     const library = yield* SubscriptionRef.make<readonly LibraryTrack[]>([])
     const libraryLeft = yield* SubscriptionRef.make<number | null>(null)
@@ -87,12 +104,25 @@ export const openDuplicates = (
       const list = yield* inbox.list
       const inLibrary = works.inLibrary()
       const found = new Map<string, InboxKeeper>()
-      for (const { track, read } of list) {
-        const copies = yield* inLibrary(read)
+      const asked = new Map<string, VersionCandidate>()
+      for (const seen of list) {
+        const { track } = seen
+        const copies = yield* processing.copiesOf(seen).pipe(
+          Effect.tapError((error) => Effect.logWarning(`Versions of ${track.path}`, error)),
+          Effect.catch(() => inLibrary(seen.read)),
+        )
         const keeper = yield* processing.keeperOf(copies)
         if (keeper) found.set(track.path, keeper)
+        const { suggested } = yield* processing
+          .versionsOf(seen)
+          .pipe(Effect.catch(() => Effect.succeed({ suggested: null })))
+        if (suggested) {
+          const { path, format, tags } = suggested
+          asked.set(track.path, { path, format, title: tags.title, artist: tags.artist })
+        }
       }
       yield* show(keepers, found)
+      yield* show(versions, asked)
 
       const inRoom = [...tracks.reads.values()].filter(({ path }) => path.startsWith(`${basename(vault.library)}/`))
       const shelved = yield* Effect.forEach(inRoom, (read) =>
@@ -149,6 +179,7 @@ export const openDuplicates = (
 
     return {
       keepers: SubscriptionRef.changes(keepers),
+      versions: SubscriptionRef.changes(versions),
       library: SubscriptionRef.changes(library),
       coldStorage: SubscriptionRef.changes(cold),
       libraryLeft: SubscriptionRef.changes(libraryLeft),

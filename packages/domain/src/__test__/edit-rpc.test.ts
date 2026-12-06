@@ -141,10 +141,10 @@ describe("editing tags", () => {
       Effect.gen(function* () {
         expect((yield* Effect.flip(edit(muse, { title: "X" })))._tag).toBe("NotReady")
         yield* muse.open
-        muse.place("Inbox/WIP/bad.wav", "not audio")
-        muse.emit("Inbox/WIP/bad.wav")
-        yield* trackWhen(muse, "Inbox/WIP/bad.wav", (t) => t.state === "unplayable")
-        for (const path of ["Inbox/WIP/bad.wav", "Inbox/WIP/gone.wav", "Library/x.wav", "../x.wav"]) {
+        muse.place("Inbox/WIP/bad.aiff", "not audio")
+        muse.emit("Inbox/WIP/bad.aiff")
+        yield* trackWhen(muse, "Inbox/WIP/bad.aiff", (t) => t.state === "unplayable")
+        for (const path of ["Inbox/WIP/bad.aiff", "Inbox/WIP/gone.aiff", "Library/x.wav", "../x.wav"]) {
           expect((yield* Effect.flip(edit(muse, { title: "X" }, path)))._tag).toBe("NotReady")
         }
         expect(muse.works().join()).not.toContain("edits")
@@ -193,13 +193,13 @@ describe("editing tags", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* put(muse, "Inbox/WIP/a.wav")
-        yield* trackWhen(muse, "Inbox/WIP/a.wav", (t) => t.state === "read")
-        const before = readFileSync(muse.abs("Inbox/WIP/a.wav"))
+        yield* put(muse, "Inbox/WIP/a.aiff")
+        yield* trackWhen(muse, "Inbox/WIP/a.aiff", (t) => t.state === "read")
+        const before = readFileSync(muse.abs("Inbox/WIP/a.aiff"))
         muse.damageAudio()
-        const error = yield* Effect.flip(edit(muse, { title: "X" }, "Inbox/WIP/a.wav"))
+        const error = yield* Effect.flip(edit(muse, { title: "X" }, "Inbox/WIP/a.aiff"))
         expect(error).toMatchObject({ _tag: "ChangeFailed", reason: expect.stringContaining("changed the audio") })
-        expect(readFileSync(muse.abs("Inbox/WIP/a.wav")).equals(before)).toBe(true)
+        expect(readFileSync(muse.abs("Inbox/WIP/a.aiff")).equals(before)).toBe(true)
       }),
     ),
   )
@@ -279,12 +279,12 @@ describe("an edit", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* put(muse, "Inbox/WIP/a.wav")
-        yield* trackWhen(muse, "Inbox/WIP/a.wav", (t) => t.lane === "ready")
-        yield* edit(muse, { title: "Night Ferry" }, "Inbox/WIP/a.wav")
-        const { path } = yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" })
+        yield* put(muse, "Inbox/WIP/a.aiff")
+        yield* trackWhen(muse, "Inbox/WIP/a.aiff", (t) => t.lane === "ready")
+        yield* edit(muse, { title: "Night Ferry" }, "Inbox/WIP/a.aiff")
+        const { path } = yield* muse.client.Approve({ path: "Inbox/WIP/a.aiff" })
         yield* muse.client.Unprocess({ path })
-        const back = "Inbox/WIP/Noor Hask - Night Ferry.wav"
+        const back = "Inbox/WIP/Noor Hask - Night Ferry.aiff"
         expect((yield* trackWhen(muse, back, (t) => t.state === "read")).origins.title).toBe("You")
         // The same recording in another format.
         muse.place("Inbox/WIP/b.aiff", { freq: 440 })
@@ -507,7 +507,7 @@ describe("the Work’s file", () => {
 describe("approving every Ready track", () => {
   const ready = (muse: Harness, ...names: string[]) =>
     Effect.gen(function* () {
-      const paths = names.map((name) => `Inbox/WIP/${name}.wav`)
+      const paths = names.map((name) => `Inbox/WIP/${name}.aiff`)
       for (const [n, name] of names.entries()) yield* put(muse, paths[n]!, { title: name, freq: 300 + n * 10 })
       yield* muse.inboxWhen((s) => paths.every((path) => s.tracks.some((t) => t.path === path && t.lane === "ready")))
       return paths
@@ -519,7 +519,7 @@ describe("approving every Ready track", () => {
         yield* muse.open
         const paths = yield* ready(muse, "A", "B", "C")
         const { batch, approved, refused } = yield* muse.client.ApproveAll({ paths: [...paths, paths[0]!] })
-        expect(approved.map(({ path }) => path)).toEqual(["A", "B", "C"].map((t) => `Library/Noor Hask - ${t}.wav`))
+        expect(approved.map(({ path }) => path)).toEqual(["A", "B", "C"].map((t) => `Library/Noor Hask - ${t}.aiff`))
         expect(refused).toEqual([])
         expect(files(muse)).toHaveLength(3)
         expect((yield* muse.history).map(({ undoable }) => undoable)).toEqual([true, true, true])
@@ -550,16 +550,16 @@ describe("approving every Ready track", () => {
       Effect.gen(function* () {
         yield* muse.open
         const paths = yield* ready(muse, "A", "B", "C")
-        muse.place("Library/Noor Hask - A.wav", "someone else’s")
-        const bare = "Inbox/WIP/bare.wav"
+        muse.place("Library/Noor Hask - A.aiff", "someone else’s")
+        const bare = "Inbox/WIP/bare.aiff"
         yield* put(muse, bare, { freq: 500, cover: null })
         yield* trackWhen(muse, bare, (t) => t.lane === "attention")
-        const result = yield* muse.client.ApproveAll({ paths: [bare, "Inbox/WIP/gone.wav", ...paths] })
+        const result = yield* muse.client.ApproveAll({ paths: [bare, "Inbox/WIP/gone.aiff", ...paths] })
         expect(result.approved).toHaveLength(2)
         expect(result.refused.map(({ path, error }) => [path, error._tag])).toEqual([
           [bare, "NotReady"],
           [paths[0], "NameTaken"],
-          ["Inbox/WIP/gone.wav", "NotReady"],
+          ["Inbox/WIP/gone.aiff", "NotReady"],
         ])
         expect(muse.exists(paths[0]!)).toBe(true)
       }),

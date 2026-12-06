@@ -384,10 +384,15 @@ describe("a better format", () => {
       Effect.gen(function* () {
         yield* withKeeper(muse, `Library/k.${keeper}`)
         yield* put(muse, `Inbox/WIP/x.${arrival}`)
+        // A WIP's WAV goes in as an AIFF, and the WAV to Cold storage beside the Keeper it replaced (#70).
+        const replaced =
+          arrival === "wav"
+            ? ["Library/Noor Hask - Oxbow.aiff", "Cold storage/Replaced/x.wav"]
+            : [`Library/Noor Hask - Oxbow.${arrival}`]
         yield* filesBecome(
           muse,
           outcome === "replaces"
-            ? [`Library/Noor Hask - Oxbow.${arrival}`, `Cold storage/Replaced/k.${keeper}`]
+            ? [...replaced, `Cold storage/Replaced/k.${keeper}`]
             : [`Library/k.${keeper}`, `Cold storage/Duplicates/x.${arrival}`],
         )
       }),
@@ -1053,11 +1058,14 @@ describe("no recording is ever lost", () => {
           const pick = (below: number) => Math.floor((seed = (seed * 48271) % 2147483647) / 65536) % below
           const formats = ["mp3", "aiff", "wav"]
           let added = 0
+          const placed = new Set<string>()
           for (let turn = 0; turn < 60; turn++) {
             if (turn % 4 === 0) {
               const work = pick(3)
               const format = formats[pick(3)]!
-              yield* put(muse, `Inbox/WIP/${added++}.${format}`, { freq: 300 + 60 * work, title: `T${work}` })
+              const path = `Inbox/WIP/${added++}.${format}`
+              yield* put(muse, path, { freq: 300 + 60 * work, title: `T${work}` })
+              placed.add(bytes(muse, path))
             }
             const there = files(muse)
             const path = there[pick(there.length)]!
@@ -1078,7 +1086,14 @@ describe("no recording is ever lost", () => {
             ]
             yield* Effect.ignore(commands[pick(commands.length)]!)
             if (turn % 3 === 0) yield* muse.pass(1_000)
-            expect(files(muse), `turn ${turn}`).toHaveLength(added)
+            // Every file put there is still there. The only others are AIFFs Muse made of a WIP's WAV.
+            const [theirs, made] = [[], []] as [string[], string[]]
+            for (const path of files(muse)) (placed.has(bytes(muse, path)) ? theirs : made).push(path)
+            expect(theirs, `turn ${turn}`).toHaveLength(added)
+            expect(
+              made.filter((path) => !path.endsWith(".aiff")),
+              `turn ${turn}`,
+            ).toEqual([])
             const works = muse.list("Library").map((name) => name.replace(/\.\w+$/, ""))
             expect(new Set(works).size, `turn ${turn}: ${works.join()}`).toBe(works.length)
           }

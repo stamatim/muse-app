@@ -119,6 +119,21 @@ export const InboxKeeper = Schema.Struct({
 })
 export type InboxKeeper = typeof InboxKeeper.Type
 
+/**
+ * A WIP in the Library that an Inbox WIP may be a newer Version of, judged by artist and title (#70). The user says
+ * whether it is: linked, the new one becomes the Keeper and the old one goes to Cold storage.
+ */
+export const VersionCandidate = Schema.Struct({
+  path: Schema.String,
+  format: Schema.String,
+  title: Text,
+  artist: Text,
+})
+export type VersionCandidate = typeof VersionCandidate.Type
+
+export const VersionChoice = Schema.Literals(["link", "separate"])
+export type VersionChoice = typeof VersionChoice.Type
+
 /** One Mac that shares what its rekordbox has. */
 export const RekordboxMac = Schema.Struct({
   id: Schema.String,
@@ -172,6 +187,8 @@ export const InboxTrack = Schema.Struct({
    * Upgrade available card; `replace` is the same question about a file that is no better.
    */
   swap: Schema.NullOr(Schema.Literals(["upgrade", "replace"])),
+  /** Set on the Version link card: a WIP in the Library this one may be a newer Version of. Only ever for a WIP. */
+  version: Schema.NullOr(VersionCandidate),
   /**
    * Beatport's genre for this track, when it isn't mapped to one of the user's genres yet (#65). Until it is, the
    * track has no genre from Beatport.
@@ -191,7 +208,8 @@ export const InboxState = Schema.Struct({
 })
 export type InboxState = typeof InboxState.Type
 
-export const ColdReason = Schema.Literals(["duplicate", "replaced"])
+/** `version` is an old Version of a WIP, replaced by a newer one the user linked to it. */
+export const ColdReason = Schema.Literals(["duplicate", "replaced", "version"])
 export type ColdReason = typeof ColdReason.Type
 
 export const ColdTrack = Schema.Struct({
@@ -360,7 +378,7 @@ export const MAX_COVER_BYTES = 25_000_000
 
 /**
  * `duplicate` and `replace` are Muse's own doing. `keep` is the user turning a swap down. `trash` sends an Unplayable
- * file to the OS Trash, which only the Trash can put back.
+ * file to the OS Trash, which only the Trash can put back. `link` and `separate` answer a Version link card.
  */
 export const Action = Schema.Literals([
   "approve",
@@ -373,6 +391,8 @@ export const Action = Schema.Literals([
   "restore",
   "keep",
   "trash",
+  "link",
+  "separate",
 ])
 export type Action = typeof Action.Type
 
@@ -466,6 +486,16 @@ export class MuseRpcs extends RpcGroup.make(
   Rpc.make("ResolveCard", {
     /** `keeper` is what the card showed. A swap is refused when that has changed. */
     payload: { path: Schema.String, choice: SwapChoice, keeper: InboxKeeper },
+    success: Moved,
+    error: MoveError,
+  }),
+  /**
+   * Answers a Version link card. `link` makes the WIP a newer Version of the one the card showed: once it has every
+   * Required field it becomes the Keeper, and the old Version goes to Cold storage, asking first if rekordbox may have
+   * it. `separate` keeps them as two Works. Refused when the card would show another Version now.
+   */
+  Rpc.make("ResolveVersion", {
+    payload: { path: Schema.String, choice: VersionChoice, version: Schema.String },
     success: Moved,
     error: MoveError,
   }),

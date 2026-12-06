@@ -12,6 +12,7 @@ import { storedName, coldSentence, duration, errorText, fileName } from "./words
 const GROUPS = [
   ["Duplicates", "duplicate"],
   ["Replaced", "replaced"],
+  ["Old versions", "version"],
   ["Other files", null],
 ] as const
 
@@ -60,7 +61,9 @@ export const ColdStorage = ({ onUndo }: { onUndo: (entry: string) => Promise<voi
         <div className="grid flex-1 place-items-center px-8 pb-24 text-center">
           <div className="flex max-w-sm flex-col gap-1">
             <p className="text-heading-sm">Cold storage is empty</p>
-            <p className="text-fg-secondary">Duplicates and replaced files go here instead of being deleted.</p>
+            <p className="text-fg-secondary">
+              Duplicates, replaced files and old Versions go here instead of being deleted.
+            </p>
           </div>
         </div>
       ) : (

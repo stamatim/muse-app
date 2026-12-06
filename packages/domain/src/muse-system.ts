@@ -209,6 +209,36 @@ export const setEdits = (settings: ResolvedSettings, identity: string, fields: r
     yield* fs.writeAtomic(path, document.toString())
   }).pipe(alone)
 
+/** What the user said of a Version link card: this Work is a newer Version of that one, or another track. */
+export type VersionLink = "linked" | "separate"
+
+const isVersionLink = (value: unknown): value is VersionLink => value === "linked" || value === "separate"
+
+/** The Works this one was linked to as a newer Version, or kept apart from, by their identity. */
+export const readVersionLinks = (settings: ResolvedSettings, identity: string) =>
+  Effect.map(openWork(settings, identity), ({ document }) => {
+    const versions = (document.toJS() as { versions?: unknown } | null)?.versions
+    const entries = versions && typeof versions === "object" ? Object.entries(versions) : []
+    return Object.fromEntries(
+      entries.filter((entry): entry is [string, VersionLink] => isVersionLink(entry[1])),
+    ) as Readonly<Record<string, VersionLink>>
+  })
+
+/** Null forgets what was said. Keeps everything else in the file. */
+export const setVersionLink = (settings: ResolvedSettings, identity: string, of: string, link: VersionLink | null) =>
+  Effect.gen(function* () {
+    const fs = yield* MuseFs
+    if (((yield* readVersionLinks(settings, identity))[of] ?? null) === link) return
+    const { document, path } = yield* openWork(settings, identity)
+    if (document.contents === null) document.contents = document.createNode({ identity }) as never
+    const current = document.get("versions")
+    if (!current || typeof current !== "object") document.set("versions", document.createNode({}))
+    if (link) document.setIn(["versions", of], link)
+    else document.deleteIn(["versions", of])
+    if (Object.keys((document.toJS() as { versions: object }).versions).length === 0) document.delete("versions")
+    yield* fs.writeAtomic(path, document.toString())
+  }).pipe(alone)
+
 const decodeRecord = Schema.decodeUnknownEffect(CatalogRecord)
 
 /** Everything a Work's file says that a track's tags and cover depend on. */

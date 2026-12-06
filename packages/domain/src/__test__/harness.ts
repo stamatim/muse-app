@@ -205,6 +205,7 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
               .pipe(Effect.tap(() => Effect.sync(afterCoverWrite))),
           ),
         removeCover: (path) => write(engine.removeCover(path)),
+        convertWavToAiff: (source, dest) => write(engine.convertWavToAiff(source, dest)),
         writeTags: (path, tags) =>
           write(Effect.tap(engine.writeTags(path, tags), () => (damagesAudio ? appendDamage(path) : Effect.void))),
       }),
@@ -411,15 +412,18 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
       emit(abs(path))
     },
     breathe,
-    /** All of it at once. A machine that sleeps gets nothing done meanwhile, whatever timers are due. */
-    sleep: (millis: number) =>
+    /**
+     * All of it at once. A machine that sleeps gets nothing done meanwhile, whatever timers are due.
+     * With `settle: false` the test acts the moment it wakes, before anything due gets a turn.
+     */
+    sleep: (millis: number, { settle = true }: { readonly settle?: boolean } = {}) =>
       Effect.gen(function* () {
         yield* breathe()
         let wake = () => {}
         awake = new Promise((done) => (wake = done))
         yield* TestClock.adjust(millis)
         wake()
-        yield* breathe()
+        if (settle) yield* breathe()
       }),
     /** Passes time on the test clock, giving real file I/O a moment either side. */
     pass: (millis: number) => breathe().pipe(Effect.andThen(TestClock.adjust(millis)), Effect.andThen(breathe())),

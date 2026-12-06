@@ -19,6 +19,7 @@ import {
   type TagEdits,
   type TagField,
   type Undone,
+  type VersionChoice,
 } from "@muse/contract"
 
 import { formatFromPath, isAudioFile } from "./audio.ts"
@@ -27,21 +28,26 @@ import { normaliseCover, thumbnail } from "./cover.ts"
 import { MuseFs } from "./fs.ts"
 import { type Enriching, isEnriched } from "./enrichment-rules.ts"
 import { IdentityEngine } from "./identity.ts"
-import type { Inbox, Seen } from "./inbox.ts"
+import { type Inbox, isConverted, type Seen } from "./inbox.ts"
 import { isIgnoredPath } from "./inbox-files.ts"
 import {
+  type ConvertChange,
   type CoverChange,
+  isConvert,
   isCover,
   isMatch,
   isMove,
   isSameDecision,
   isTags,
+  isVersion,
   type Journal,
   type JournalChange,
   type MatchChange,
   partialCopy,
   sha256,
   type TagsChange,
+  type UnmadeChange,
+  type VersionChange,
 } from "./journal.ts"
 import {
   type RecordedCatalog,
@@ -49,6 +55,8 @@ import {
   readLeaveAlone,
   readSaid,
   readSources,
+  readVersionLinks,
+  rememberSource,
   setCatalogRecord,
   setLeaveAlone,
 } from "./muse-system.ts"
@@ -60,12 +68,23 @@ import type { Stored } from "./stored.ts"
 import type { CachedRead } from "./track-cache.ts"
 import type { Tracks } from "./tracks.ts"
 import { fromVaultPath, toVaultPath, type Vault } from "./vault.ts"
+import { versionLikeness } from "./versions.ts"
 import { bestOf, formatRank, type Works } from "./works.ts"
 
 const THUMBNAIL_SIDE = 96
 
 /** Cold storage's folders say why a file is there (ADR-0005). */
-export const COLD_FOLDERS: Record<ColdReason, string> = { duplicate: "Duplicates", replaced: "Replaced" }
+export const COLD_FOLDERS: Record<ColdReason, string> = {
+  duplicate: "Duplicates",
+  replaced: "Replaced",
+  version: "Old versions",
+}
+
+/** Both lists, without a second file at the same path. */
+const withoutRepeats = (first: readonly CachedRead[], then: readonly CachedRead[]): CachedRead[] => [
+  ...first,
+  ...then.filter((read) => !first.some(({ path }) => path === read.path)),
+]
 
 /** An Inbox or Library track, with the read it is based on. */
 type Found = Seen & { readonly read: CachedRead }
@@ -77,6 +96,16 @@ const NOT_ENRICHING: Enriching = { beatport: false, spotify: false }
 
 /** Null takes the cover out. */
 type NewCover = { readonly mime: string; readonly bytes: Uint8Array } | null
+
+/** What an Inbox WIP is to the Library's WIPs (#70). */
+export type Versions = {
+  /** The one the Version link card asks about. Null once the user has linked this Work to one. */
+  readonly suggested: CachedRead | null
+  /** The Library files of the Works the user said this is a newer Version of. */
+  readonly linked: readonly CachedRead[]
+}
+
+const NO_VERSIONS: Versions = { suggested: null, linked: [] }
 
 /** Where an action left the file that one of its changes was made to. */
 const whereAfter = (changes: readonly JournalChange[], path: string): string =>
@@ -259,8 +288,52 @@ export const openProcessing = (
       )
     })
 
-    /** The Library's files of this Work, known to be what they were when they were compared. */
-    const keepersOf = Effect.fnUntraced(function* (read: CachedRead) {
+    /** Every Library file, read and playable, of a Work other than this one. */
+    const otherWorksInLibrary = (identity: string) =>
+      [...tracks.reads.values()].filter(
+        (other) => isLibraryPath(other.path) && other.playable && other.identity !== "" && other.identity !== identity,
+      )
+
+    /**
+     * The Library WIPs an Inbox WIP has been linked to as a newer Version, or that the Version link card asks about:
+     * the likeliest by artist and title, of those the user hasn't answered about yet.
+     */
+    const versionsOf = Effect.fnUntraced(function* ({ track, read }: Pick<Found, "track" | "read">) {
+      if (track.source !== "WIP" || track.state !== "read" || !read.identity) return NO_VERSIONS
+      const links = yield* readVersionLinks(vault.settings, read.identity).pipe(
+        Effect.provideService(MuseFs, fs),
+        failed(read.path),
+      )
+      const others = otherWorksInLibrary(read.identity)
+      const linked = others.filter(({ identity }) => links[identity] === "linked")
+      if (Object.values(links).includes("linked")) return { suggested: null, linked }
+      const alike = others
+        .flatMap((other) => {
+          const score = other.identity in links ? 0 : versionLikeness(track.tags, other.tags)
+          return score > 0 ? [{ other, score }] : []
+        })
+        .sort((a, b) => b.score - a.score || (a.other.path < b.other.path ? -1 : 1))
+      for (const { other } of alike) {
+        // A Library file is a WIP only when its Work's file says so. One that can't be read is not offered.
+        const sources = yield* readSources(vault.settings, other.identity).pipe(
+          Effect.provideService(MuseFs, fs),
+          Effect.catch(() => Effect.succeed<Record<string, string>>({})),
+        )
+        if (Object.values(sources).includes("WIP")) return { suggested: other, linked }
+      }
+      return { suggested: null, linked }
+    })
+
+    /** The Library's files of this Work, and of the old Versions it replaces. */
+    const copiesOf = Effect.fnUntraced(function* (found: Pick<Found, "track" | "read">) {
+      const same = yield* works.inLibrary()(found.read)
+      const { linked } = yield* versionsOf(found)
+      return withoutRepeats(same, linked)
+    })
+
+    /** The Library's files of this Work and its old Versions, known to be what they were when they were compared. */
+    const keepersOf = Effect.fnUntraced(function* (found: Found, also: readonly CachedRead[] = []) {
+      const { read } = found
       const left = stored.libraryLeft()
       if (left !== 0) {
         const count = left === null ? "" : ` ${left} ${left === 1 ? "file" : "files"} to go.`
@@ -269,7 +342,8 @@ export const openProcessing = (
           reason: `Muse is still reading the Library to check for duplicates.${count}`,
         })
       }
-      const copies = yield* works.inLibrary()(read)
+      const linked = yield* copiesOf(found)
+      const copies = withoutRepeats(linked, also)
       for (const copy of copies) {
         if (!(yield* tracks.isCurrent(copy))) {
           return yield* new NotReady({
@@ -318,12 +392,57 @@ export const openProcessing = (
       (effect) => Effect.ignore(effect),
     )
 
-    /** Renames and moves a Ready track into the Library. What it replaces goes to Cold storage. */
+    /**
+     * A WAV's samples in an AIFF beside `target`, with these tags and cover, known to be the same audio. The WAV is
+     * untouched, and the AIFF is hidden until it is moved into place.
+     */
+    const convertCopy = Effect.fnUntraced(function* (
+      id: string,
+      read: CachedRead,
+      target: string,
+      tags: TagEdits,
+      art: NewCover,
+    ) {
+      const copy = partialCopy(id, target)
+      return yield* Effect.gen(function* () {
+        yield* identity
+          .convertWavToAiff(fromVaultPath(vault, read.path), copy)
+          .pipe(
+            Effect.mapError(
+              ({ cause }) =>
+                new ChangeFailed({ path: read.path, reason: `Muse can’t make an AIFF of it without loss. ${cause}` }),
+            ),
+          )
+        if (art) yield* identity.writeCover(copy, art.mime, art.bytes).pipe(failed(read.path))
+        yield* identity.readTags(copy).pipe(
+          Effect.flatMap((now) => identity.writeTags(copy, { ...now, ...tags })),
+          failed(read.path),
+        )
+        const after = yield* tracks.decode(copy, yield* fs.stat(copy).pipe(failed(read.path)))
+        if (!after.playable || after.identity !== read.identity) {
+          return yield* new ChangeFailed({ path: read.path, reason: "Converting it would have changed the audio." })
+        }
+        if (!hasTags(after.tags, tags)) {
+          return yield* new ChangeFailed({ path: read.path, reason: "The AIFF can’t hold those tags." })
+        }
+        if (!(yield* tracks.isCurrent(read))) {
+          return yield* new ChangeFailed({ path: read.path, reason: "The file changed in the meantime." })
+        }
+        return { copy, after }
+      }).pipe(Effect.onError(() => Effect.ignore(fs.remove(copy))))
+    })
+
+    /**
+     * Renames and moves a Ready track into the Library. What it replaces goes to Cold storage: the Keeper it replaces
+     * to Replaced, an old Version to Old versions. A WIP's WAV goes in as an AIFF, and the WAV to Replaced. `link` is
+     * the user linking it to an old Version, recorded once the files have moved.
+     */
     const admit = Effect.fnUntraced(function* (
       found: Found,
       copies: readonly CachedRead[],
-      action: "approve" | "replace",
+      action: "approve" | "replace" | "link",
       batch: string | null = null,
+      link: VersionChange | null = null,
     ) {
       const { track, read } = found
       const { path } = track
@@ -347,12 +466,56 @@ export const openProcessing = (
       const jpeg = isEmbedded ? null : (theirs ?? own)
 
       const out: { read: CachedRead; to: string }[] = []
+      const same = yield* works.inLibrary()(read)
       for (const copy of copies) {
         const taken = out.map((move) => fromVaultPath(vault, move.to))
-        out.push({ read: copy, to: yield* coldPlace("replaced", copy.path, taken) })
+        const reason = same.some(({ path }) => path === copy.path) ? "replaced" : "version"
+        out.push({ read: copy, to: yield* coldPlace(reason, copy.path, taken) })
       }
 
       const id = yield* journal.newId
+      const linking: readonly JournalChange[] = link ? [link] : []
+      const recordLink = link ? journal.keepVersion(link).pipe(failed(path)) : Effect.void
+
+      if (isConverted(track.source, read.format)) {
+        const taken = out.map((move) => fromVaultPath(vault, move.to))
+        const aside = yield* coldPlace("replaced", path, taken)
+        const art: NewCover = theirs
+          ? { mime: "image/jpeg", bytes: theirs }
+          : own
+            ? { mime: "image/jpeg", bytes: own }
+            : cover
+        const made: ConvertChange = { convert: { from: path, to, identity: read.identity } }
+        const changes: readonly JournalChange[] = [
+          ...out.map(({ read, to }) => ({ move: { from: read.path, to, identity: read.identity } })),
+          made,
+          { move: { from: path, to: aside, identity: read.identity } },
+          ...linking,
+        ]
+        const [first, ...rest] = changes
+        return yield* journaled(
+          path,
+          id,
+          { action, ...(batch === null ? {} : { batch }), changes: [first!, ...rest] },
+          Effect.gen(function* () {
+            const { copy, after } = yield* convertCopy(id, read, target, track.tags, art)
+            // Un-processing the AIFF takes it back to its Source's folder.
+            yield* rememberSource(vault.settings, read.identity, "aiff", track.source).pipe(
+              Effect.provideService(MuseFs, fs),
+              Effect.onError(() => Effect.ignore(fs.remove(copy))),
+              failed(path),
+            )
+            yield* moveAll(out).pipe(Effect.onError(() => Effect.ignore(fs.remove(copy))))
+            yield* fs.move(copy, target).pipe(failed(path))
+            yield* inbox.accept({ ...after, path: to })
+            yield* moveTrack(read, aside)
+            yield* noLongerLeftAlone(read)
+            yield* recordLink
+            return { path: to, entry: id }
+          }),
+        )
+      }
+
       const moves = [
         ...out.map(({ read, to }) => ({ move: { from: read.path, to, identity: read.identity } })),
         { move: { from: path, to, identity: read.identity } },
@@ -370,6 +533,7 @@ export const openProcessing = (
           : []),
         ...(jpeg ? [yield* coverChange(id, read, jpeg)] : []),
         ...moves,
+        ...linking,
       ]
       const [first, ...rest] = changes
 
@@ -390,6 +554,7 @@ export const openProcessing = (
             Effect.tapError(() => inbox.accept(ready)),
           )
           yield* noLongerLeftAlone(read)
+          yield* recordLink
           return { path: to, entry: id }
         }),
       )
@@ -423,7 +588,12 @@ export const openProcessing = (
         asOneChange(
           Effect.gen(function* () {
             const found = yield* current(path)
-            const copies = yield* keepersOf(found.read)
+            const { suggested } = yield* versionsOf(found)
+            if (suggested) {
+              const reason = `Say whether it’s a new Version of ${basename(suggested.path)} first.`
+              return yield* new NotReady({ path, reason })
+            }
+            const copies = yield* keepersOf(found)
             const sibling = copies.find((copy) => admitted.has(copy.path))
             if (sibling) {
               const reason = `${basename(sibling.path)} is the same recording and was approved instead.`
@@ -465,7 +635,7 @@ export const openProcessing = (
         asOneChange(
           Effect.gen(function* () {
             const found = yield* current(path)
-            const copies = yield* keepersOf(found.read)
+            const copies = yield* keepersOf(found)
             if (copies.length === 0) {
               return yield* new NotReady({ path, reason: "The Library doesn’t have this track any more." })
             }
@@ -484,6 +654,54 @@ export const openProcessing = (
             const to = yield* toDuplicates(found.read, id, "keep")
             yield* noLongerLeftAlone(found.read)
             return { path: to, entry: id }
+          }),
+        ),
+      )
+
+    /**
+     * The user's answer to a Version link card. Linked, the WIP replaces the old Version at once if it can: it has every
+     * Required field and rekordbox doesn't have the old one. Otherwise the link is kept, and it replaces it once it can,
+     * or asks on an Upgrade available card.
+     */
+    const resolveVersion = (path: string, choice: VersionChoice, shown: string) =>
+      Effect.andThen(
+        choice === "link" ? fetchCover(path) : Effect.void,
+        asOneChange(
+          Effect.gen(function* () {
+            const found = yield* current(path)
+            const { suggested } = yield* versionsOf(found)
+            if (!suggested || suggested.path !== shown || !(yield* tracks.isCurrent(suggested))) {
+              return yield* new NotReady({
+                path,
+                reason: "The Library changed since you saw the card. Look at it again.",
+              })
+            }
+            const link: VersionChange = {
+              version: {
+                path,
+                identity: found.read.identity,
+                of: suggested.identity,
+                before: null,
+                after: choice === "link" ? "linked" : "separate",
+              },
+            }
+            if (choice === "link") {
+              const old = otherWorksInLibrary(found.read.identity).filter(
+                ({ identity }) => identity === suggested.identity,
+              )
+              const copies = yield* keepersOf(found, old)
+              if (found.track.lane === "ready" && (yield* isClear(copies))) {
+                return yield* admit(found, copies, "link", null, link)
+              }
+            }
+            const id = yield* journal.newId
+            yield* journaled(
+              path,
+              id,
+              { action: choice, changes: [link] },
+              journal.keepVersion(link).pipe(failed(path), Effect.andThen(tracks.changed)),
+            )
+            return { path, entry: id }
           }),
         ),
       )
@@ -518,7 +736,12 @@ export const openProcessing = (
           const found = yield* current(path)
           const { track, read } = found
           if (track.state !== "read" || (yield* isLeftAlone(read))) return
-          const copies = yield* keepersOf(read)
+          const copies = yield* keepersOf(found)
+          // The user linked it to an old Version, so it replaces that as soon as it can, and is never a Duplicate.
+          if ((yield* versionsOf(found)).linked.length > 0) {
+            if (track.lane === "ready" && (yield* isClear(copies))) yield* admit(found, copies, "replace")
+            return
+          }
           const keeper = bestOf(copies)
           const isBetter = !keeper || formatRank(read.format) > formatRank(keeper.format)
           if (keeper && isBetter && (yield* isClear(copies))) {
@@ -865,6 +1088,20 @@ export const openProcessing = (
       return { read, change }
     })
 
+    /** What puts a Version link card's answer back. It may be back already. */
+    const versionUndo = Effect.fnUntraced(function* ({ version }: VersionChange) {
+      const now = yield* readVersionLinks(vault.settings, version.identity).pipe(
+        Effect.map((links) => links[version.of] ?? null),
+        Effect.provideService(MuseFs, fs),
+        failed(version.path),
+      )
+      if (now !== version.after && now !== version.before) {
+        return yield* new NotReady({ path: version.path, reason: "What you said of its Versions has changed since." })
+      }
+      const change: VersionChange = { version: { ...version, before: now, after: version.before } }
+      return change
+    })
+
     /** Covers and tags go back first, so an undo cut off before the file moves can simply be tried again. */
     const undoOne = (wanted: string, isNamed: boolean) =>
       asOneChange(
@@ -874,10 +1111,11 @@ export const openProcessing = (
           const { entry, batch, shown, now } = found
           // ⌘Z names no file, so it must not take one from rekordbox by surprise. A Mac that only hasn't
           // checked in doesn't count, or ⌘Z would fail after every approval while that Mac is off.
-          const leaving = entry.changes
-            .filter(isMove)
-            .map(({ move }) => move.to)
-            .filter((to) => to.startsWith(`${basename(vault.library)}/`))
+          const made = entry.changes.find(isConvert)?.convert
+          const leaving = [
+            ...entry.changes.filter(isMove).map(({ move }) => move.to),
+            ...(made ? [made.to] : []),
+          ].filter((to) => to.startsWith(`${basename(vault.library)}/`))
           if (!isNamed && leaving.length > 0) {
             yield* rekordbox.check
             const use = yield* rekordbox.useOf(leaving.map((path) => ({ path, since: 0 })))
@@ -899,15 +1137,24 @@ export const openProcessing = (
           const decided = entry.changes.find(isMatch)
           const match = decided && (yield* matchUndo(decided, placeNow(decided.match.path)))
 
-          const made = entry.changes.filter(isMove).toReversed()
-          const moves = yield* Effect.forEach(made, ({ move }) =>
+          const linked = entry.changes.find(isVersion)
+          const version = linked && (yield* versionUndo(linked))
+
+          // The AIFF made of a WAV goes, unless it has gone already. The WAV it was made from comes back first.
+          const unmade: UnmadeChange | null =
+            made && (yield* fs.exists(fromVaultPath(vault, made.to)))
+              ? { unmake: { path: made.to, identity: (yield* left(made.to, made.identity)).identity } }
+              : null
+
+          const moved = entry.changes.filter(isMove).toReversed()
+          const moves = yield* Effect.forEach(moved, ({ move }) =>
             Effect.gen(function* () {
               const read = yield* left(move.to, move.identity)
               const { identity } = read
               let to = move.from
               if (to.startsWith(`${basename(vault.library)}/`)) {
-                const others = (yield* works.inLibrary()(read)).filter(({ path }) =>
-                  made.every((other) => other.move.to !== path),
+                const others = (yield* works.inLibrary()(read)).filter(
+                  ({ path }) => moved.every((other) => other.move.to !== path) && path !== made?.to,
                 )
                 if (others[0]) {
                   return yield* new NotReady({
@@ -916,7 +1163,7 @@ export const openProcessing = (
                   })
                 }
               }
-              const makesWay = made.some((other) => other.move.to === to)
+              const makesWay = moved.some((other) => other.move.to === to) || made?.to === to
               if (!makesWay && (yield* fs.exists(fromVaultPath(vault, to)))) {
                 const target = fromVaultPath(vault, to)
                 if (!target.startsWith(vault.inbox + sep)) return yield* new NameTaken({ path: move.to, taken: to })
@@ -926,11 +1173,18 @@ export const openProcessing = (
             }),
           )
 
+          // The WAV comes back before its AIFF goes, and the AIFF goes before what it replaced comes back to its name.
+          const isWav = ({ move }: (typeof moves)[number]) => made !== undefined && move.to === made.from
+          const firstMoves = moves.filter(isWav)
+          const thenMoves = moves.filter((move) => !isWav(move))
           const changes: readonly JournalChange[] = [
             ...(tags ? [tags.change] : []),
             ...(cover ? [cover.change] : []),
             ...(match ? [match.change] : []),
-            ...moves,
+            ...firstMoves,
+            ...(unmade ? [unmade] : []),
+            ...thenMoves,
+            ...(version ? [version] : []),
           ]
           const [first, ...rest] = changes
           if (!first) return yield* new NotReady({ path: shown.to, reason: "Nothing to undo." })
@@ -950,12 +1204,21 @@ export const openProcessing = (
                 }
                 yield* showEdited("cover" in next || "tags" in next ? yield* rewrite(id, read, next) : read)
               }
-              const ready = yield* Effect.forEach(moves, ({ move }) =>
-                Effect.map(left(move.from, move.identity), (read) => ({ read, to: move.to })),
-              )
+              const readyOf = (list: typeof moves) =>
+                Effect.forEach(list, ({ move }) =>
+                  Effect.map(left(move.from, move.identity), (read) => ({ read, to: move.to })),
+                )
+              const [first, then] = [yield* readyOf(firstMoves), yield* readyOf(thenMoves)]
+              const ready = [...first, ...then]
               for (const { read, to } of ready) yield* leaveAlone(read, to)
-              yield* moveAll(ready)
+              yield* moveAll(first)
+              if (unmade) {
+                yield* fs.remove(fromVaultPath(vault, unmade.unmake.path)).pipe(failed(unmade.unmake.path))
+                yield* tracks.forget([unmade.unmake.path])
+              }
+              yield* moveAll(then)
               for (const { read } of ready) yield* noLongerLeftAlone(read)
+              if (version) yield* journal.keepVersion(version).pipe(failed(shown.to), Effect.andThen(tracks.changed))
             }),
           )
           return { ...shown, state: "undone" as const, undoable: false, batch }
@@ -1002,6 +1265,9 @@ export const openProcessing = (
       approve: (path: string) => approve(path),
       approveAll,
       resolveCard,
+      resolveVersion,
+      versionsOf,
+      copiesOf,
       unprocess,
       trashUnplayable,
       restore,

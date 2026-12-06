@@ -64,7 +64,8 @@ describe("Required fields", () => {
           lane: "ready",
           missing: [],
           coverSide: 800,
-          targetName: "Halden Rue, Saule - Night Ferry (Original Mix).wav",
+          // A WIP's WAV goes into the Library as an AIFF (#70).
+          targetName: `Halden Rue, Saule - Night Ferry (Original Mix).${source === "WIP" ? "aiff" : "wav"}`,
         })
       }),
     ),
@@ -132,15 +133,15 @@ describe("approve", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav")
+        yield* arrive(muse, "Inbox/Other/a.wav")
         expect(journal(muse)).toEqual([])
         const seen: { entries: number; fileThere: boolean }[] = []
         muse.onMove(() =>
           Effect.sync(() => {
-            seen.push({ entries: journal(muse).length, fileThere: muse.exists("Inbox/WIP/a.wav") })
+            seen.push({ entries: journal(muse).length, fileThere: muse.exists("Inbox/Other/a.wav") })
           }),
         )
-        yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" })
+        yield* muse.client.Approve({ path: "Inbox/Other/a.wav" })
         expect(seen).toEqual([{ entries: 1, fileThere: true }])
       }),
     ),
@@ -211,11 +212,11 @@ describe("approve", () => {
         yield* muse.open
         const taken = "Library/Halden Rue, Saule - Night Ferry (Original Mix).wav"
         muse.place(taken, "already here")
-        yield* arrive(muse, "Inbox/WIP/a.wav")
-        const error = yield* Effect.flip(muse.client.Approve({ path: "Inbox/WIP/a.wav" }))
+        yield* arrive(muse, "Inbox/Other/a.wav")
+        const error = yield* Effect.flip(muse.client.Approve({ path: "Inbox/Other/a.wav" }))
         expect(error).toMatchObject({ _tag: "NameTaken", taken })
         expect(muse.read(taken)).toBe("already here")
-        expect(muse.exists("Inbox/WIP/a.wav")).toBe(true)
+        expect(muse.exists("Inbox/Other/a.wav")).toBe(true)
         expect(journal(muse)).toEqual([])
       }),
     ),
@@ -225,17 +226,17 @@ describe("approve", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav", { freq: 300 })
-        yield* arrive(muse, "Inbox/WIP/b.wav", { freq: 310 })
+        yield* arrive(muse, "Inbox/Other/a.wav", { freq: 300 })
+        yield* arrive(muse, "Inbox/Other/b.wav", { freq: 310 })
         const results = yield* Effect.all(
-          [muse.client.Approve({ path: "Inbox/WIP/a.wav" }), muse.client.Approve({ path: "Inbox/WIP/b.wav" })].map(
+          [muse.client.Approve({ path: "Inbox/Other/a.wav" }), muse.client.Approve({ path: "Inbox/Other/b.wav" })].map(
             (approve) => Effect.match(approve, { onSuccess: () => "moved", onFailure: (e) => e._tag }),
           ),
           { concurrency: "unbounded" },
         )
         expect(results.sort()).toEqual(["NameTaken", "moved"])
         expect(muse.list("Library")).toHaveLength(1)
-        expect(muse.list("Inbox/WIP")).toHaveLength(1)
+        expect(muse.list("Inbox/Other")).toHaveLength(1)
       }),
     ),
   )
@@ -277,10 +278,10 @@ describe("approve", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav")
+        yield* arrive(muse, "Inbox/Other/a.wav")
         let moving = false
         muse.onMove(() => Effect.sync(() => (moving = true)).pipe(Effect.andThen(muse.breathe(80))))
-        const approving = yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" }).pipe(Effect.forkChild)
+        const approving = yield* muse.client.Approve({ path: "Inbox/Other/a.wav" }).pipe(Effect.forkChild)
         while (!moving) yield* muse.breathe(5)
         yield* Fiber.interrupt(approving)
         yield* muse.breathe(150)

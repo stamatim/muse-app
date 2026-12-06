@@ -11,6 +11,7 @@ import {
   TAG_FIELDS,
   type TagEdits,
   type TagField,
+  type VersionChoice,
 } from "@muse/contract"
 
 import {
@@ -20,6 +21,7 @@ import {
   findMatchesAtom,
   resolveCardAtom,
   resolveMatchAtom,
+  resolveVersionAtom,
   setCoverAtom,
   takeValueAtom,
   trashUnplayableAtom,
@@ -35,6 +37,7 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
   const approveAll = useAtomSet(approveAllAtom, { mode: "promiseExit" })
   const editTags = useAtomSet(editTagsAtom, { mode: "promiseExit" })
   const resolveCard = useAtomSet(resolveCardAtom, { mode: "promiseExit" })
+  const resolveVersion = useAtomSet(resolveVersionAtom, { mode: "promiseExit" })
   const resolveMatch = useAtomSet(resolveMatchAtom, { mode: "promiseExit" })
   const findMatches = useAtomSet(findMatchesAtom, { mode: "promiseExit" })
   const takeValue = useAtomSet(takeValueAtom, { mode: "promiseExit" })
@@ -100,6 +103,16 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
       // Relinking is still to be done, so that one stays longer.
       if (choice === "swap") offerUndo(entry, swappedText(track, to), 30_000)
       else offerUndo(entry, `${fileName(path)} moved to Cold storage`)
+    },
+    resolveVersion: async (track: InboxTrack, choice: VersionChoice) => {
+      const { version, path } = track
+      if (!version) return
+      const exit = await run(resolveVersion({ payload: { path, choice, version: version.path } }))
+      if (Exit.isFailure(exit)) return
+      const { entry, path: to } = exit.value
+      if (choice === "separate") offerUndo(entry, `${fileName(path)} stays a Work of its own`)
+      else if (to === path) offerUndo(entry, `Linked. ${fileName(path)} replaces ${fileName(version.path)} once it can`)
+      else offerUndo(entry, `${fileName(to)} is the Keeper now, ${fileName(version.path)} in Cold storage`)
     },
     resolveMatch: async (track: InboxTrack, id: string | null) => {
       const exit = await run(resolveMatch({ payload: { path: track.path, id } }))
@@ -253,6 +266,7 @@ export const useTriage = ({
     edit: canChange && selected?.state === "read" && !isEditing,
     setCover: canChange && selected?.state === "read",
     resolve: canApprove && Boolean(selected?.swap) && !isEditing,
+    version: canApprove && Boolean(selected?.version) && !isEditing,
     trash: canChange && selected?.state === "unplayable",
     pick: canChange && selected?.match?.state === "pick" && !isEditing,
     decline: canChange && selected !== null && declineLabel(selected) !== null && !isEditing,
@@ -365,6 +379,9 @@ export const useTriage = ({
     },
     resolve: (choice: SwapChoice) => {
       if (selected && can.resolve) void actions.resolve(selected, choice)
+    },
+    resolveVersion: (choice: VersionChoice) => {
+      if (selected && can.version) void actions.resolveVersion(selected, choice)
     },
     /** The first is 1, as on the card. */
     pickMatch: (place: number) => {

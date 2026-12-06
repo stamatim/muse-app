@@ -84,6 +84,7 @@ export const NativeIdentityLive = Layer.effect(
           }),
         writeCover: (path, mime, bytes) => wrap(path, () => native.writeCover(path, mime, Buffer.from(bytes))),
         removeCover: (path) => wrap(path, () => native.removeCover(path)),
+        convertWavToAiff: (source, dest) => wrap(source, () => native.convertWavToAiff(source, dest)),
       })
     },
     catch: (cause) =>

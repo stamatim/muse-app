@@ -14,6 +14,7 @@ import {
   spotifyText,
   missingSentence,
   swapSentence,
+  versionSentence,
   trackName,
 } from "./words.ts"
 
@@ -167,8 +168,12 @@ const Details = ({ track, triage, onSettings }: { track: InboxTrack; triage: Tri
         {track.state === "read" && triage.isWriter && " Drop or paste an image to change the cover."}
       </p>
 
-      {track.keeper && (
-        <p className="text-body-sm text-warning-fg">{track.swap ? swapSentence(track) : keeperSentence(track)}</p>
+      {track.version ? (
+        <p className="text-body-sm text-warning-fg">{versionSentence(track)}</p>
+      ) : (
+        track.keeper && (
+          <p className="text-body-sm text-warning-fg">{track.swap ? swapSentence(track) : keeperSentence(track)}</p>
+        )
       )}
 
       {track.match?.state === "pick" && (
@@ -215,6 +220,24 @@ const Details = ({ track, triage, onSettings }: { track: InboxTrack; triage: Tri
           >
             Move to Trash… <Kbd>⌘⌫</Kbd>
           </Button>
+        ) : track.version ? (
+          <>
+            <Button
+              variant="primary"
+              disabled={!can.version}
+              onClick={() => triage.resolveVersion("link")}
+              aria-label={`Link ${trackName(track)} as a new Version`}
+            >
+              Link as a new Version
+            </Button>
+            <Button
+              disabled={!can.version}
+              onClick={() => triage.resolveVersion("separate")}
+              aria-label={`Keep ${trackName(track)} apart`}
+            >
+              Keep apart
+            </Button>
+          </>
         ) : track.swap ? (
           <>
             <Button

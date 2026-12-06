@@ -23,6 +23,9 @@ import { fromVaultPath, toVaultPath, type Vault } from "./vault.ts"
 
 const NOTHING_SAID: WorkSaid = { edits: {}, beatport: null, spotify: null, ownCovers: [] }
 
+/** A WIP's WAV goes into the Library as an AIFF, whose tags rekordbox reads (#70). */
+export const isConverted = (source: Source, format: string): boolean => source === "WIP" && format === "wav"
+
 /** Everything that decides how a track looks, and what it is based on. */
 export type Seen = {
   readonly track: InboxTrack
@@ -88,6 +91,7 @@ export const openInbox = (
       durationSecs: null,
       keeper: null,
       swap: null,
+      version: null,
       unmappedGenre: null,
     })
 
@@ -151,7 +155,9 @@ export const openInbox = (
               ? "ready"
               : "attention",
         missing,
-        targetName: read.playable ? libraryFilename(tags, extname(path)) : null,
+        targetName: read.playable
+          ? libraryFilename(tags, isConverted(source, read.format) ? ".aiff" : extname(path))
+          : null,
         format: read.format,
         durationSecs: read.playable ? read.durationSecs : null,
         unmappedGenre: read.playable ? unmapped : null,
