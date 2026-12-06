@@ -80,6 +80,12 @@ export const COLD_FOLDERS: Record<ColdReason, string> = {
   version: "Old versions",
 }
 
+/** Both lists, without a second file at the same path. */
+const withoutRepeats = (first: readonly CachedRead[], then: readonly CachedRead[]): CachedRead[] => [
+  ...first,
+  ...then.filter((read) => !first.some(({ path }) => path === read.path)),
+]
+
 /** An Inbox or Library track, with the read it is based on. */
 type Found = Seen & { readonly read: CachedRead }
 
@@ -308,7 +314,12 @@ export const openProcessing = (
         })
         .sort((a, b) => b.score - a.score || (a.other.path < b.other.path ? -1 : 1))
       for (const { other } of alike) {
-        if (yield* works.isWip(other)) return { suggested: other, linked }
+        // A Library file is a WIP only when its Work's file says so. One that can't be read is not offered.
+        const sources = yield* readSources(vault.settings, other.identity).pipe(
+          Effect.provideService(MuseFs, fs),
+          Effect.catch(() => Effect.succeed<Record<string, string>>({})),
+        )
+        if (Object.values(sources).includes("WIP")) return { suggested: other, linked }
       }
       return { suggested: null, linked }
     })
@@ -317,7 +328,7 @@ export const openProcessing = (
     const copiesOf = Effect.fnUntraced(function* (found: Pick<Found, "track" | "read">) {
       const same = yield* works.inLibrary()(found.read)
       const { linked } = yield* versionsOf(found)
-      return [...same, ...linked.filter((old) => !same.some(({ path }) => path === old.path))]
+      return withoutRepeats(same, linked)
     })
 
     /** The Library's files of this Work and its old Versions, known to be what they were when they were compared. */
@@ -332,7 +343,7 @@ export const openProcessing = (
         })
       }
       const linked = yield* copiesOf(found)
-      const copies = [...linked, ...also.filter((old) => !linked.some(({ path }) => path === old.path))]
+      const copies = withoutRepeats(linked, also)
       for (const copy of copies) {
         if (!(yield* tracks.isCurrent(copy))) {
           return yield* new NotReady({

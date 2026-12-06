@@ -6,7 +6,7 @@ import { convertWavToAiff } from "@muse/identity"
 
 import { sha256 } from "../journal.ts"
 import { type Harness, withHarness } from "./harness.ts"
-import { filesBecome, libraryRead, type Options, put, seen, staysSo, until } from "./keepers.ts"
+import { files, filesBecome, libraryRead, type Options, put, seen, staysSo, until } from "./keepers.ts"
 import { picture } from "./pictures.ts"
 
 const FIXTURES = new URL("../../../../crates/identity/tests/fixtures/", import.meta.url)
@@ -301,6 +301,32 @@ describe("a WIP WAV", () => {
         expect((yield* muse.history)[0]).toMatchObject({ state: "failed" })
       }),
     ),
+  )
+
+  it.effect.each([1, 2, 3, 4])(
+    "undone, cut off after %i writes, leaves the track in the Inbox or the Library",
+    (writes) =>
+      withHarness((muse) =>
+        Effect.gen(function* () {
+          yield* muse.open
+          yield* put(muse, WAV)
+          yield* seen(muse, WAV, ({ lane }) => lane === "ready")
+          const wav = bytes(muse, WAV)
+          yield* muse.client.Approve({ path: WAV })
+          yield* filesBecome(muse, [AIFF, KEPT])
+          muse.crashAfterWrites(writes)
+          yield* Effect.forkChild(muse.client.Undo({ entry: null }))
+          yield* until(muse, "the crash", Effect.sync(muse.hasCrashed))
+          yield* muse.recover
+          yield* muse.open
+          yield* muse.pass(2_000)
+          const left = files(muse)
+          expect(left.includes(WAV) || left.includes(AIFF), left.join()).toBe(true)
+          // The WAV, which holds the audio, is never lost.
+          const wavNow = left.find((path) => path.endsWith(".wav"))
+          expect(wavNow && bytes(muse, wavNow)).toBe(wav)
+        }),
+      ),
   )
 
   it.effect("with the real native module, becomes an AIFF of the very same audio", () =>

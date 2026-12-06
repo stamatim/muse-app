@@ -368,8 +368,11 @@ export const openJournal = (vault: Vault, role: Role) =>
       const finished = happened.length === entry.changes.length
       // A Keeper must not stay in Cold storage when what replaces it never arrived. An AIFF made from a WAV that is
       // still in the Inbox goes again: its samples are the WAV's.
+      // Once an undo has taken an AIFF away, going back would leave the Work in no room: what it did stays, and the
+      // WAV it came back with stays in the Inbox.
       const undoable = (change: JournalChange) => isMove(change) || isConvert(change)
-      for (const change of finished ? [] : happened.filter(undoable).toReversed()) {
+      const isPastReturn = happened.some(isUnmade)
+      for (const change of finished || isPastReturn ? [] : happened.filter(undoable).toReversed()) {
         const isBack = isMove(change)
           ? yield* fs.move(fromVaultPath(vault, change.move.to), fromVaultPath(vault, change.move.from)).pipe(
               Effect.as(true),

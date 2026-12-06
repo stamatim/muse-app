@@ -36,6 +36,9 @@ _Avoid_: master, primary, original
 A second file with the same audio as an existing file. In the same format it is rejected; in another format it competes to become the Keeper.
 _Avoid_: copy, dupe
 
+**Version link**:
+The Attention card asking whether a new WIP is a newer Version of a WIP in the Library with the same artist and title. Linked, it becomes the Keeper and the old Version goes to Cold storage; kept apart, the two are separate Works.
+
 **Upgrade available**:
 The state of a Keeper that is in rekordbox, or may be, when a better-format file of the same audio arrives. Muse never swaps such a Keeper silently.
 
