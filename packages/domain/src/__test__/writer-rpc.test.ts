@@ -501,8 +501,8 @@ describe("after sleep or a crash", () => {
       Effect.gen(function* () {
         yield* muse.open
         yield* arrive(muse)
-        // No tick gets to run first.
-        yield* TestClock.adjust(LAPSE_MILLIS + 60_000)
+        // No tick gets to run first, and none sees the clock partway through.
+        yield* muse.sleep(LAPSE_MILLIS + 60_000, { settle: false })
         expect(yield* Effect.flip(muse.client.Approve({ path: SONG }))).toMatchObject(refused)
       }),
     ),
