@@ -89,6 +89,8 @@ export const openWorks = (vault: Vault, tracks: Tracks) =>
       /** A lookup over the Library as it is now. */
       inLibrary: () => among(inRoom(vault.library)),
       inInbox: () => among(inRoom(vault.inbox)),
+      /** Whether a file is a WIP: in the Inbox's WIP folder, or recorded as one. True when that can't be told. */
+      isWip,
     }
   })
 

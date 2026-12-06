@@ -9,7 +9,15 @@ import { formatFromPath } from "./audio.ts"
 import { CatalogRecord } from "./catalog-record.ts"
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
-import { readEdits, readSaid, setCatalogRecord, setEdits, setOwnCover } from "./muse-system.ts"
+import {
+  readEdits,
+  readSaid,
+  readVersionLinks,
+  setCatalogRecord,
+  setEdits,
+  setOwnCover,
+  setVersionLink,
+} from "./muse-system.ts"
 import { fieldsOf, hasTags, pickTags } from "./origins.ts"
 import type { Role } from "./role.ts"
 import { trackTags } from "./tracks.ts"
@@ -75,6 +83,21 @@ const TagsWrite = Schema.Struct({
   }),
 })
 
+const Link = Schema.NullOr(Schema.Literals(["linked", "separate"]))
+
+/** What the user said of a Version link card: `identity` is a newer Version of `of`, or not. No file changes. */
+const VersionWrite = Schema.Struct({
+  version: Schema.Struct({ path: VaultPath, identity: Schema.String, of: Schema.String, before: Link, after: Link }),
+})
+
+/** A new AIFF with a WAV's samples and the track's tags and cover (#70). The WAV itself is untouched. */
+const ConvertWrite = Schema.Struct({
+  convert: Schema.Struct({ from: VaultPath, to: VaultPath, identity: Schema.String }),
+})
+
+/** A file Muse made, taken away again by an undo. Its audio is still in the file it was made from. */
+const Unmade = Schema.Struct({ unmake: Schema.Struct({ path: VaultPath, identity: Schema.String }) })
+
 const Entry = Schema.Struct({
   id: Schema.String,
   at: Schema.String,
@@ -86,7 +109,9 @@ const Entry = Schema.Struct({
   state: Schema.Literals(["started", "done", "failed"]),
   reason: Schema.optionalKey(Schema.String),
   /** In the order they run. Once done, only the ones that happened. */
-  changes: Schema.NonEmptyArray(Schema.Union([Move, CoverWrite, TagsWrite, MatchWrite, TrashMove])),
+  changes: Schema.NonEmptyArray(
+    Schema.Union([Move, CoverWrite, TagsWrite, MatchWrite, TrashMove, VersionWrite, ConvertWrite, Unmade]),
+  ),
 })
 
 export type JournalEntry = typeof Entry.Type
@@ -96,6 +121,9 @@ export type CoverChange = typeof CoverWrite.Type
 export type TagsChange = typeof TagsWrite.Type
 export type MatchChange = typeof MatchWrite.Type
 export type TrashChange = typeof TrashMove.Type
+export type VersionChange = typeof VersionWrite.Type
+export type ConvertChange = typeof ConvertWrite.Type
+export type UnmadeChange = typeof Unmade.Type
 export type Plan = Pick<JournalEntry, "action" | "undoes" | "batch" | "changes">
 
 const decodeEntry = Schema.decodeUnknownEffect(Entry)
@@ -110,6 +138,12 @@ export const isMatch = (change: JournalChange): change is MatchChange => "match"
 
 export const isTrash = (change: JournalChange): change is TrashChange => "trash" in change
 
+export const isVersion = (change: JournalChange): change is VersionChange => "version" in change
+
+export const isConvert = (change: JournalChange): change is ConvertChange => "convert" in change
+
+export const isUnmade = (change: JournalChange): change is UnmadeChange => "unmake" in change
+
 /** Where the file was that a change is about, or was moved from. */
 const pathOf = (change: JournalChange): string =>
   isMove(change)
@@ -120,7 +154,13 @@ const pathOf = (change: JournalChange): string =>
         ? change.tags.path
         : isMatch(change)
           ? change.match.path
-          : change.trash.path
+          : isVersion(change)
+            ? change.version.path
+            : isConvert(change)
+              ? change.convert.from
+              : isUnmade(change)
+                ? change.unmake.path
+                : change.trash.path
 
 /** The part of a record that the user decides. */
 const decided = (record: CatalogRecord | null) =>
@@ -134,6 +174,9 @@ export const sha256 = (bytes: Uint8Array): string => createHash("sha256").update
 /** Where a file is written before it is swapped in. Recovery finds it by name. */
 export const partialCopy = (id: string, path: string): string =>
   join(dirname(path), `.${id}.muse-partial${extname(path)}`)
+
+/** Where the native module writes a conversion before it renames it into place. */
+const nativePartial = (path: string): string => `${path}.muse-partial`
 
 /**
  * One file per action in `.muse/journal`, written before anything else is touched. Opening it
@@ -215,6 +258,19 @@ export const openJournal = (vault: Vault, role: Role) =>
     const keepMatch = ({ match }: MatchChange) =>
       setCatalogRecord(vault.settings, match.identity, "beatport", match.after).pipe(Effect.provideService(MuseFs, fs))
 
+    const keepVersion = ({ version }: VersionChange) =>
+      setVersionLink(vault.settings, version.identity, version.of, version.after).pipe(
+        Effect.provideService(MuseFs, fs),
+      )
+
+    /** Whether the file at a path is one with this audio. False when there is none, or it can't be read. */
+    const isAudioOf = (path: string, identityHint: string) =>
+      fs.exists(path).pipe(
+        Effect.flatMap((isThere) => (isThere ? identity.probe(path) : Effect.succeed(null))),
+        Effect.map((probe) => probe !== null && probe.playable && probe.identityHint === identityHint),
+        Effect.catch(() => Effect.succeed(false)),
+      )
+
     /** Makes the edits agree with whether the tags were written. An edit made since is newer, so it stays. */
     const settleEdits = Effect.fnUntraced(function* (change: TagsChange, isWritten: boolean) {
       const { edits, identity } = change.tags
@@ -255,6 +311,29 @@ export const openJournal = (vault: Vault, role: Role) =>
           }
           continue
         }
+        if (isVersion(change)) {
+          const now = yield* readVersionLinks(vault.settings, change.version.identity).pipe(
+            Effect.map((links) => links[change.version.of] ?? null),
+            Effect.provideService(MuseFs, fs),
+            Effect.catch(() => Effect.succeed(change.version.before)),
+          )
+          if (happened.length > 0 || now === change.version.after) happened.unshift(change)
+          continue
+        }
+        if (isConvert(change)) {
+          const to = fromVaultPath(vault, change.convert.to)
+          const partial = partialCopy(entry.id, to)
+          yield* Effect.ignore(fs.remove(nativePartial(partial)))
+          yield* Effect.ignore(fs.remove(partial))
+          if (happened.length > 0 || (yield* isAudioOf(to, change.convert.identity))) happened.unshift(change)
+          continue
+        }
+        if (isUnmade(change)) {
+          if (happened.length > 0 || !(yield* fs.exists(fromVaultPath(vault, change.unmake.path)))) {
+            happened.unshift(change)
+          }
+          continue
+        }
         if (isMatch(change)) {
           const now = yield* readSaid(vault.settings, change.match.identity).pipe(
             Effect.map(({ beatport }) => beatport),
@@ -287,13 +366,24 @@ export const openJournal = (vault: Vault, role: Role) =>
         }
       }
       const finished = happened.length === entry.changes.length
-      // A Keeper must not stay in Cold storage when what replaces it never arrived.
-      for (const change of finished ? [] : happened.filter(isMove).toReversed()) {
-        const { from, to } = change.move
-        const isBack = yield* fs.move(fromVaultPath(vault, to), fromVaultPath(vault, from)).pipe(
-          Effect.as(true),
-          Effect.catch(() => Effect.succeed(false)),
-        )
+      // A Keeper must not stay in Cold storage when what replaces it never arrived. An AIFF made from a WAV that is
+      // still in the Inbox goes again: its samples are the WAV's.
+      const undoable = (change: JournalChange) => isMove(change) || isConvert(change)
+      for (const change of finished ? [] : happened.filter(undoable).toReversed()) {
+        const isBack = isMove(change)
+          ? yield* fs.move(fromVaultPath(vault, change.move.to), fromVaultPath(vault, change.move.from)).pipe(
+              Effect.as(true),
+              Effect.catch(() => Effect.succeed(false)),
+            )
+          : yield* Effect.gen(function* () {
+              const { from, to, identity: made } = (change as ConvertChange).convert
+              if (!(yield* isAudioOf(fromVaultPath(vault, from), made))) return false
+              if (!(yield* isAudioOf(fromVaultPath(vault, to), made))) return false
+              return yield* fs.remove(fromVaultPath(vault, to)).pipe(
+                Effect.as(true),
+                Effect.catch(() => Effect.succeed(false)),
+              )
+            })
         if (!isBack) break
         happened.splice(happened.indexOf(change), 1)
       }
@@ -304,7 +394,7 @@ export const openJournal = (vault: Vault, role: Role) =>
         ...planned,
         // An approval that only got as far as the cover or the tags.
         action:
-          entry.action === "undo" || happened.some(isMove)
+          entry.action === "undo" || happened.some(isMove) || happened.some(isVersion)
             ? entry.action
             : happened.some(isCover)
               ? ("set cover" as const)
@@ -384,16 +474,20 @@ export const openJournal = (vault: Vault, role: Role) =>
       // A file that has moved on is put back by undoing that move first. Tags count too: a Processed
       // track's name and Required fields came from them.
       entry.changes.filter(isMove).every(({ move }) => follow(all, entry.id, move.to) === move.to) &&
+      entry.changes.filter(isConvert).every(({ convert }) => follow(all, entry.id, convert.to) === convert.to) &&
       (entry.changes.some(isMove) ||
         entry.changes
-          .filter((change) => isTags(change) || isMatch(change))
+          .filter((change) => isTags(change) || isMatch(change) || isVersion(change))
           .every((change) => follow(all, entry.id, pathOf(change)) === pathOf(change)))
 
     const toHistory = (all: readonly JournalEntry[], entry: JournalEntry): readonly HistoryEntry[] => {
       if (entry.action === "undo" || entry.state === "started") return []
-      // The last move is the track's own. Any before it made way for it.
+      // The last move is the track's own. Any before it made way for it. A WAV's own is to the AIFF made of it; its
+      // move to Cold storage comes after.
+      const made = entry.changes.find(isConvert)?.convert
       const moves = entry.changes.filter(isMove)
-      const own = moves.at(-1)?.move
+      const own = made ?? moves.at(-1)?.move
+      const others = made ? moves.filter(({ move }) => move.from !== made.from) : moves.slice(0, -1)
       const path = entry.changes.filter((change) => !isMove(change)).map(pathOf)[0] ?? ""
       return [
         {
@@ -402,7 +496,7 @@ export const openJournal = (vault: Vault, role: Role) =>
           action: entry.action,
           from: own?.from ?? path,
           to: own?.to ?? path,
-          replaced: moves.length > 1 ? moves[0]!.move.from : null,
+          replaced: others[0]?.move.from ?? null,
           state: entry.state === "failed" ? "failed" : isUndone(all, entry.id) ? "undone" : "done",
           reason: entry.reason ?? null,
           undoable: isUndoable(all, entry),
@@ -417,6 +511,7 @@ export const openJournal = (vault: Vault, role: Role) =>
       keepEdits,
       keepOwnCover,
       keepMatch,
+      keepVersion,
       keptCover: (id: string) => fs.readBytes(coverPath(id)),
 
       /** Records the plan, runs it, then records how it ended. */

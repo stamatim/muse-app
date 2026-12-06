@@ -110,6 +110,18 @@ export const useCommands = ({
           run: inbox(() => triage.askTrash()),
         },
         { id: "swap", label: "Swap the Keeper", disabled: !can.resolve, run: () => triage.resolve("swap") },
+        {
+          id: "link-version",
+          label: "Link as a new Version",
+          disabled: !can.version,
+          run: () => triage.resolveVersion("link"),
+        },
+        {
+          id: "separate-version",
+          label: "Keep apart, not a new Version",
+          disabled: !can.version,
+          run: () => triage.resolveVersion("separate"),
+        },
         { id: "keep", label: "Keep the current file", disabled: !can.resolve, run: () => triage.resolve("keep") },
       ],
     },

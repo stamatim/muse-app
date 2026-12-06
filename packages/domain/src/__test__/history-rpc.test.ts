@@ -12,7 +12,7 @@ import { picture } from "./pictures.ts"
 
 const TAGS: AudioTags = { title: "Oxbow", artist: "Noor Hask", hasCover: false }
 const TONE = new URL("../../../../crates/identity/tests/fixtures/tone.mp3", import.meta.url)
-const IN_LIBRARY = "Library/Noor Hask - Oxbow.wav"
+const IN_LIBRARY = "Library/Noor Hask - Oxbow.aiff"
 
 type Options = { readonly title?: string; readonly freq?: number; readonly cover?: number | null }
 
@@ -56,13 +56,13 @@ describe("undo", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/raw name.wav")
-        const before = readFileSync(muse.abs("Inbox/WIP/raw name.wav"))
-        const { entry } = yield* muse.client.Approve({ path: "Inbox/WIP/raw name.wav" })
+        yield* arrive(muse, "Inbox/WIP/raw name.aiff")
+        const before = readFileSync(muse.abs("Inbox/WIP/raw name.aiff"))
+        const { entry } = yield* muse.client.Approve({ path: "Inbox/WIP/raw name.aiff" })
         expect(yield* undoLast(muse)).toMatchObject({ id: entry, action: "approve", state: "undone", undoable: false })
-        expect(files(muse)).toEqual(["Inbox/WIP/raw name.wav"])
-        expect(readFileSync(muse.abs("Inbox/WIP/raw name.wav")).equals(before)).toBe(true)
-        expect((yield* seen(muse, "Inbox/WIP/raw name.wav")).lane).toBe("ready")
+        expect(files(muse)).toEqual(["Inbox/WIP/raw name.aiff"])
+        expect(readFileSync(muse.abs("Inbox/WIP/raw name.aiff")).equals(before)).toBe(true)
+        expect((yield* seen(muse, "Inbox/WIP/raw name.aiff")).lane).toBe("ready")
       }),
     ),
   )
@@ -128,15 +128,15 @@ describe("undo", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav", { title: "A", freq: 300 })
-        yield* arrive(muse, "Inbox/WIP/b.wav", { title: "B", freq: 310 })
-        const a = yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" })
-        yield* muse.client.Approve({ path: "Inbox/WIP/b.wav" })
+        yield* arrive(muse, "Inbox/WIP/a.aiff", { title: "A", freq: 300 })
+        yield* arrive(muse, "Inbox/WIP/b.aiff", { title: "B", freq: 310 })
+        const a = yield* muse.client.Approve({ path: "Inbox/WIP/a.aiff" })
+        yield* muse.client.Approve({ path: "Inbox/WIP/b.aiff" })
         yield* muse.client.Unprocess({ path: a.path })
         const undone: string[] = []
         for (let n = 0; n < 3; n++) undone.push((yield* undoLast(muse)).from)
-        expect(undone).toEqual([a.path, "Inbox/WIP/b.wav", "Inbox/WIP/a.wav"])
-        expect(files(muse)).toEqual(["Inbox/WIP/a.wav", "Inbox/WIP/b.wav"])
+        expect(undone).toEqual([a.path, "Inbox/WIP/b.aiff", "Inbox/WIP/a.aiff"])
+        expect(files(muse)).toEqual(["Inbox/WIP/a.aiff", "Inbox/WIP/b.aiff"])
         expect(yield* Effect.flip(undoLast(muse))).toMatchObject({ _tag: "NotReady", reason: "Nothing to undo." })
       }),
     ),
@@ -146,11 +146,11 @@ describe("undo", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav")
-        yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" })
+        yield* arrive(muse, "Inbox/WIP/a.aiff")
+        yield* muse.client.Approve({ path: "Inbox/WIP/a.aiff" })
         yield* muse.restart
         yield* undoLast(muse)
-        expect(files(muse)).toEqual(["Inbox/WIP/a.wav"])
+        expect(files(muse)).toEqual(["Inbox/WIP/a.aiff"])
         yield* muse.restart
         expect((yield* Effect.flip(undoLast(muse)))._tag).toBe("NotReady")
         expect(yield* summary(muse)).toEqual([["approve", "undone", false]])
@@ -162,12 +162,12 @@ describe("undo", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav")
-        yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" })
-        muse.place("Inbox/WIP/a.wav", "new")
+        yield* arrive(muse, "Inbox/WIP/a.aiff")
+        yield* muse.client.Approve({ path: "Inbox/WIP/a.aiff" })
+        muse.place("Inbox/WIP/a.aiff", "new")
         yield* undoLast(muse)
-        expect(files(muse)).toEqual(["Inbox/WIP/a (2).wav", "Inbox/WIP/a.wav"])
-        expect(muse.read("Inbox/WIP/a.wav")).toBe("new")
+        expect(files(muse)).toEqual(["Inbox/WIP/a (2).aiff", "Inbox/WIP/a.aiff"])
+        expect(muse.read("Inbox/WIP/a.aiff")).toBe("new")
       }),
     ),
   )
@@ -192,8 +192,8 @@ describe("undo", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav")
-        yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" })
+        yield* arrive(muse, "Inbox/WIP/a.aiff")
+        yield* muse.client.Approve({ path: "Inbox/WIP/a.aiff" })
         change(muse.abs(IN_LIBRARY))
         const left = files(muse)
         const error = yield* Effect.flip(undoLast(muse))
@@ -207,12 +207,12 @@ describe("undo", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        const path = "Inbox/WIP/a.wav"
+        const path = "Inbox/WIP/a.aiff"
         yield* arrive(muse, path)
         yield* muse.client.SetCover({ path, image: yield* picture("png", 900, 900) })
         yield* muse.engine.writeCover(muse.abs(path), "image/jpeg", yield* picture("jpeg", 700, 700))
         const mine = yield* coverOf(muse, path)
-        expect(yield* Effect.flip(undoLast(muse))).toMatchObject({ reason: "a.wav has a different cover now." })
+        expect(yield* Effect.flip(undoLast(muse))).toMatchObject({ reason: "a.aiff has a different cover now." })
         expect(yield* coverOf(muse, path)).toBe(mine)
       }),
     ),
@@ -222,7 +222,7 @@ describe("undo", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        const path = "Inbox/WIP/a.wav"
+        const path = "Inbox/WIP/a.aiff"
         yield* arrive(muse, path)
         const old = yield* picture("jpeg", 800, 800)
         yield* muse.client.SetCover({ path, image: yield* picture("png", 900, 900) })
@@ -238,14 +238,14 @@ describe("undo", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav")
-        yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" })
+        yield* arrive(muse, "Inbox/WIP/a.aiff")
+        yield* muse.client.Approve({ path: "Inbox/WIP/a.aiff" })
         muse.onMove((from, to) => Effect.fail(new FileMoveFailed({ from, to, cause: "disk full" })))
         expect(yield* Effect.flip(undoLast(muse))).toMatchObject({ _tag: "ChangeFailed", reason: "disk full" })
         expect(files(muse)).toEqual([IN_LIBRARY])
         muse.onMove(() => Effect.void)
         yield* undoLast(muse)
-        expect(files(muse)).toEqual(["Inbox/WIP/a.wav"])
+        expect(files(muse)).toEqual(["Inbox/WIP/a.aiff"])
       }),
     ),
   )
@@ -254,12 +254,12 @@ describe("undo", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav", { title: "A", freq: 300 })
-        yield* arrive(muse, "Inbox/WIP/b.wav", { title: "B", freq: 310 })
-        yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" })
-        yield* muse.client.Approve({ path: "Inbox/WIP/b.wav" })
+        yield* arrive(muse, "Inbox/WIP/a.aiff", { title: "A", freq: 300 })
+        yield* arrive(muse, "Inbox/WIP/b.aiff", { title: "B", freq: 310 })
+        yield* muse.client.Approve({ path: "Inbox/WIP/a.aiff" })
+        yield* muse.client.Approve({ path: "Inbox/WIP/b.aiff" })
         yield* Effect.all([undoLast(muse), undoLast(muse)], { concurrency: "unbounded" })
-        expect(files(muse)).toEqual(["Inbox/WIP/a.wav", "Inbox/WIP/b.wav"])
+        expect(files(muse)).toEqual(["Inbox/WIP/a.aiff", "Inbox/WIP/b.aiff"])
       }),
     ),
   )
@@ -279,22 +279,22 @@ describe("History", () => {
       Effect.gen(function* () {
         yield* muse.open
         expect(yield* muse.history).toEqual([])
-        yield* arrive(muse, "Inbox/WIP/a.wav", { title: "A", freq: 300 })
-        yield* arrive(muse, "Inbox/WIP/b.wav", { title: "B", freq: 310 })
-        const a = yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" })
-        yield* muse.client.Approve({ path: "Inbox/WIP/b.wav" })
+        yield* arrive(muse, "Inbox/WIP/a.aiff", { title: "A", freq: 300 })
+        yield* arrive(muse, "Inbox/WIP/b.aiff", { title: "B", freq: 310 })
+        const a = yield* muse.client.Approve({ path: "Inbox/WIP/a.aiff" })
+        yield* muse.client.Approve({ path: "Inbox/WIP/b.aiff" })
         expect(yield* muse.history).toMatchObject([
           {
             action: "approve",
-            from: "Inbox/WIP/b.wav",
-            to: "Library/Noor Hask - B.wav",
+            from: "Inbox/WIP/b.aiff",
+            to: "Library/Noor Hask - B.aiff",
             state: "done",
             undoable: true,
           },
-          { id: a.entry, action: "approve", from: "Inbox/WIP/a.wav", to: a.path, state: "done", undoable: true },
+          { id: a.entry, action: "approve", from: "Inbox/WIP/a.aiff", to: a.path, state: "done", undoable: true },
         ])
         yield* muse.client.Undo({ entry: a.entry })
-        expect(files(muse)).toEqual(["Inbox/WIP/a.wav", "Library/Noor Hask - B.wav"])
+        expect(files(muse)).toEqual(["Inbox/WIP/a.aiff", "Library/Noor Hask - B.aiff"])
         expect((yield* muse.history)[1]).toMatchObject({ id: a.entry, state: "undone", undoable: false })
         expect((yield* Effect.flip(muse.client.Undo({ entry: a.entry })))._tag).toBe("NotReady")
       }),
@@ -305,15 +305,15 @@ describe("History", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav", { title: "A", freq: 300 })
-        yield* arrive(muse, "Inbox/WIP/b.wav", { title: "B", freq: 310 })
-        yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" })
+        yield* arrive(muse, "Inbox/WIP/a.aiff", { title: "A", freq: 300 })
+        yield* arrive(muse, "Inbox/WIP/b.aiff", { title: "B", freq: 310 })
+        yield* muse.client.Approve({ path: "Inbox/WIP/a.aiff" })
         yield* muse.restart
         yield* TestClock.setTime(0)
-        yield* seen(muse, "Inbox/WIP/b.wav")
+        yield* seen(muse, "Inbox/WIP/b.aiff")
         yield* TestClock.setTime(0)
-        yield* muse.client.Approve({ path: "Inbox/WIP/b.wav" })
-        expect((yield* undoLast(muse)).from).toBe("Inbox/WIP/b.wav")
+        yield* muse.client.Approve({ path: "Inbox/WIP/b.aiff" })
+        expect((yield* undoLast(muse)).from).toBe("Inbox/WIP/b.aiff")
       }),
     ),
   )
@@ -322,8 +322,8 @@ describe("History", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav")
-        const approved = yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" })
+        yield* arrive(muse, "Inbox/WIP/a.aiff")
+        const approved = yield* muse.client.Approve({ path: "Inbox/WIP/a.aiff" })
         yield* muse.client.Unprocess({ path: approved.path })
         expect(yield* summary(muse)).toEqual([
           ["unprocess", "done", true],
@@ -342,7 +342,7 @@ describe("History", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        const path = "Inbox/WIP/a.wav"
+        const path = "Inbox/WIP/a.aiff"
         yield* arrive(muse, path)
         const before = yield* coverOf(muse, path)
         yield* muse.client.SetCover({ path, image: yield* picture("png", 900, 900) })
@@ -360,9 +360,9 @@ describe("History", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav")
+        yield* arrive(muse, "Inbox/WIP/a.aiff")
         muse.onMove((from, to) => Effect.fail(new FileMoveFailed({ from, to, cause: "disk full" })))
-        yield* Effect.flip(muse.client.Approve({ path: "Inbox/WIP/a.wav" }))
+        yield* Effect.flip(muse.client.Approve({ path: "Inbox/WIP/a.aiff" }))
         expect(yield* muse.history).toMatchObject([{ state: "failed", reason: "disk full", undoable: false }])
       }),
     ),
@@ -392,8 +392,8 @@ describe("History", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav")
-        yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" })
+        yield* arrive(muse, "Inbox/WIP/a.aiff")
+        yield* muse.client.Approve({ path: "Inbox/WIP/a.aiff" })
         muse.place("other/x.txt", "x")
         yield* muse.client.OpenVault({ path: muse.abs("other") })
         yield* muse.breathe(20)
@@ -413,8 +413,8 @@ describe("History", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav")
-        yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" })
+        yield* arrive(muse, "Inbox/WIP/a.aiff")
+        yield* muse.client.Approve({ path: "Inbox/WIP/a.aiff" })
         const [name] = muse.list(".muse/journal")
         const file = muse.abs(`.muse/journal/${name}`)
         writeFileSync(file, typeof contents === "string" ? contents : contents(readFileSync(file, "utf8")))
@@ -432,18 +432,18 @@ describe("after a crash", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav")
+        yield* arrive(muse, "Inbox/WIP/a.aiff")
         muse.crashAfterWrites(1)
-        yield* Effect.forkDetach(muse.client.Approve({ path: "Inbox/WIP/a.wav" }))
+        yield* Effect.forkDetach(muse.client.Approve({ path: "Inbox/WIP/a.aiff" }))
         while (!muse.hasCrashed()) yield* muse.breathe()
         yield* muse.breathe(50)
         expect(muse.list(".muse/journal")).toHaveLength(1)
         yield* muse.recover
-        expect((yield* seen(muse, "Inbox/WIP/a.wav")).lane).toBe("ready")
+        expect((yield* seen(muse, "Inbox/WIP/a.aiff")).lane).toBe("ready")
         expect(yield* muse.history).toMatchObject([
           { state: "failed", reason: "Muse quit before this finished.", undoable: false },
         ])
-        yield* muse.client.Approve({ path: "Inbox/WIP/a.wav" })
+        yield* muse.client.Approve({ path: "Inbox/WIP/a.aiff" })
         expect(files(muse)).toEqual([IN_LIBRARY])
       }),
     ),
@@ -453,14 +453,14 @@ describe("after a crash", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav")
+        yield* arrive(muse, "Inbox/WIP/a.aiff")
         muse.crashAfterWrites(2)
-        yield* Effect.forkDetach(muse.client.Approve({ path: "Inbox/WIP/a.wav" }))
+        yield* Effect.forkDetach(muse.client.Approve({ path: "Inbox/WIP/a.aiff" }))
         while (!muse.hasCrashed() || !muse.exists(IN_LIBRARY)) yield* muse.breathe()
         yield* muse.recover
         expect(yield* summary(muse)).toEqual([["approve", "done", true]])
         yield* undoLast(muse)
-        expect(files(muse)).toEqual(["Inbox/WIP/a.wav"])
+        expect(files(muse)).toEqual(["Inbox/WIP/a.aiff"])
       }),
     ),
   )
@@ -469,11 +469,11 @@ describe("after a crash", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav")
+        yield* arrive(muse, "Inbox/WIP/a.aiff")
         muse.crashAfterWrites(1)
-        yield* Effect.forkDetach(muse.client.Approve({ path: "Inbox/WIP/a.wav" }))
+        yield* Effect.forkDetach(muse.client.Approve({ path: "Inbox/WIP/a.aiff" }))
         while (!muse.hasCrashed()) yield* muse.breathe()
-        linkSync(muse.abs("Inbox/WIP/a.wav"), muse.abs(IN_LIBRARY))
+        linkSync(muse.abs("Inbox/WIP/a.aiff"), muse.abs(IN_LIBRARY))
         yield* muse.recover
         expect(files(muse)).toEqual([IN_LIBRARY])
         expect(yield* summary(muse)).toEqual([["approve", "done", true]])
@@ -487,9 +487,9 @@ describe("after a crash", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        yield* arrive(muse, "Inbox/WIP/a.wav")
+        yield* arrive(muse, "Inbox/WIP/a.aiff")
         muse.crashAfterWrites(1)
-        yield* Effect.forkDetach(muse.client.Approve({ path: "Inbox/WIP/a.wav" }))
+        yield* Effect.forkDetach(muse.client.Approve({ path: "Inbox/WIP/a.aiff" }))
         while (!muse.hasCrashed()) yield* muse.breathe()
         const [name] = muse.list(".muse/journal")
         const started = muse.read(`.muse/journal/${name}`)
@@ -497,13 +497,13 @@ describe("after a crash", () => {
         writeFileSync(muse.abs(`.muse/journal/${name}`), started)
         yield* muse.recover
         expect(yield* summary(muse)).toEqual([["approve", "failed", false]])
-        expect(files(muse)).toEqual(["Inbox/WIP/a.wav"])
+        expect(files(muse)).toEqual(["Inbox/WIP/a.aiff"])
       }),
     ),
   )
 
   type Change = (muse: Harness) => Effect.Effect<unknown, unknown>
-  const path = "Inbox/WIP/tone.wav"
+  const path = "Inbox/Other/tone.wav"
   const approve: Change = (muse) => muse.client.Approve({ path })
   const setCover: Change = (muse) =>
     Effect.flatMap(picture("png", 900, 900), (image) => muse.client.SetCover({ path, image }))
@@ -572,7 +572,7 @@ describe("audio is never permanently deleted", () => {
     withHarness((muse) =>
       Effect.gen(function* () {
         yield* muse.open
-        const inbox = ["a", "b", "c"].map((name) => `Inbox/WIP/${name}.wav`)
+        const inbox = ["a", "b", "c"].map((name) => `Inbox/WIP/${name}.aiff`)
         for (const [n, path] of inbox.entries()) {
           yield* arrive(muse, path, {
             title: n === 0 ? "A" : "Same name",

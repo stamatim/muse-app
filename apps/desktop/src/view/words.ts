@@ -121,6 +121,7 @@ export const errorText = (error: unknown): string => {
 
 /** Which card a track is on. Whatever is missing can wait until there is a match. */
 export const cardBadge = (track: InboxTrack): string => {
+  if (track.version) return "Version link"
   if (track.swap) return swapBadge(track.swap)
   if (track.match?.state === "pick") return "Pick a match"
   return isUnmatched(track) ? "No match" : missingBadge(track.missing)
@@ -130,6 +131,7 @@ export const cardBadge = (track: InboxTrack): string => {
 const isUnmatched = (track: InboxTrack): boolean => track.match?.state === "none" && track.spotify?.state !== "matched"
 
 export const cardSentence = (track: InboxTrack): string | null => {
+  if (track.version) return versionSentence(track)
   if (track.swap) return swapSentence(track)
   const needs = track.missing.length > 0 ? `${missingSentence(track.missing)}` : null
   if (track.match?.state === "pick") return "Beatport has something like it. Which one is it?"
@@ -141,6 +143,11 @@ export const cardSentence = (track: InboxTrack): string | null => {
   }
   return needs && `Needs ${needs}.`
 }
+
+/** What a Version link card asks. */
+export const versionSentence = ({ version }: InboxTrack): string | null =>
+  version &&
+  `Is this a new Version of ${storedName({ ...version, fileName: fileName(version.path) })}? Linked, it replaces ${fileName(version.path)} in the Library, which goes to Cold storage.`
 
 /** What tells one candidate from another. */
 export const candidateDetail = ({ label, date, durationSecs }: MatchCandidate): string =>
@@ -251,6 +258,8 @@ const ATTEMPTS = {
   restore: "Restore from Cold storage",
   keep: "Keep the current file",
   trash: "Move to the Trash",
+  link: "Link a new Version",
+  separate: "Keep apart from a Version",
 }
 const ACTIONS = {
   approve: "Approved",
@@ -263,6 +272,8 @@ const ACTIONS = {
   restore: "Restored from Cold storage",
   keep: "Moved to Cold storage, kept the Keeper",
   trash: "Moved to the Trash",
+  link: "Linked as a new Version",
+  separate: "Kept apart from a Version",
 }
 
 export const actionText = ({ action, state }: HistoryEntry): string => (state === "failed" ? ATTEMPTS : ACTIONS)[action]
@@ -280,6 +291,10 @@ export const undoneText = ({ action, from, replaced, count }: Undone): string =>
   if (action === "edit") return `${fileName(from)} has its old tags again`
   if (action === "match") return `${fileName(from)} has the match it had before`
   if (action === "restore") return `${fileName(from)} is back in Cold storage`
+  if (action === "separate") return `Muse asks again whether ${fileName(from)} is a new Version`
+  if (action === "link" && from.startsWith("Inbox/") && !replaced) {
+    return `Muse asks again whether ${fileName(from)} is a new Version`
+  }
   return replaced
     ? `${fileName(from)} is back in the Inbox, ${fileName(replaced)} in the Library`
     : `${fileName(from)} is back in the Inbox`
@@ -366,6 +381,7 @@ export const unreadableText = (machines: readonly string[]): string =>
   `rekordbox’s database can’t be read on ${LIST.format(machines)}`
 
 export const coldSentence = ({ reason, keeper }: ColdTrack): string => {
+  if (reason === "version") return "A newer Version replaced it in the Library"
   if (keeper) return `${reason === "replaced" ? "Replaced by" : "Same recording as"} ${keeper.path}`
   if (reason === "duplicate") return "The file it was a Duplicate of isn’t in the Library now"
   return reason === "replaced" ? "What replaced it isn’t in the Library now" : "Not moved here by Muse"

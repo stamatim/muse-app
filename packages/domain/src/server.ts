@@ -197,12 +197,14 @@ export const MuseServerLayer = MuseRpcs.toLayer(
         Stream.runForEach((status) => SubscriptionRef.set(enrichmentStatus, status)),
         Effect.forkIn(scope),
       )
-      yield* Stream.zipLatestAll(inbox.changes, duplicates.keepers, duplicates.libraryLeft).pipe(
-        Stream.runForEach(([tracks, keepers, libraryLeft]) =>
+      yield* Stream.zipLatestAll(inbox.changes, duplicates.keepers, duplicates.versions, duplicates.libraryLeft).pipe(
+        Stream.runForEach(([tracks, keepers, versions, libraryLeft]) =>
           SubscriptionRef.set(state, {
             vault: vaultInfo(vault),
             unavailable: null,
-            tracks: tracks.map((track) => besideKeeper(track, keepers.get(track.path) ?? null)),
+            tracks: tracks.map((track) =>
+              besideKeeper(track, keepers.get(track.path) ?? null, versions.get(track.path) ?? null),
+            ),
             libraryLeft,
           }),
         ),
@@ -369,6 +371,8 @@ export const MuseServerLayer = MuseRpcs.toLayer(
       OpenedInbox: () => Effect.suspend(() => open?.rooms.enrichment.opened ?? Effect.void),
       ResolveCard: ({ path, choice, keeper }) =>
         Effect.flatMap(asWriter(path), (open) => open.resolveCard(path, choice, keeper)),
+      ResolveVersion: ({ path, choice, version }) =>
+        Effect.flatMap(asWriter(path), (open) => open.resolveVersion(path, choice, version)),
       WatchRekordboxMacs: () => SubscriptionRef.changes(macs).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
       ForgetMac: ({ id }) => forgetMac(id),
       Unprocess: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.unprocess(path)),

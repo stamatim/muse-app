@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Context, Effect, Layer } from "effect"
 
 import { formatFromPath } from "../audio.ts"
 import { makeNodeFs, MuseFs } from "../fs.ts"
+import { IdentityFailed } from "../errors.ts"
 import { IdentityEngine } from "../identity.ts"
 import type { AudioTags, ProbeResult } from "../types.ts"
 
@@ -56,6 +57,10 @@ const makeFakeIdentity = () => {
     }
   }
 
+  /** Files the fake refuses to convert, as the native module does a float WAV. */
+  const unconvertible = new Set<string>()
+  let conversions = 0
+
   const engine = IdentityEngine.of({
     probe: (path) => Effect.sync(() => probePath(path)),
     sameWork: (a, b) =>
@@ -88,11 +93,27 @@ const makeFakeIdentity = () => {
         covers.delete(hash)
         tags.set(hash, { ...tags.get(hash), hasCover: false })
       }),
+    // The samples alone, so the AIFF is the same audio. Tags are keyed by audio here, so it has the WAV's at once.
+    convertWavToAiff: (source, dest) =>
+      Effect.suspend(() => {
+        if (existsSync(dest))
+          return Effect.fail(new IdentityFailed({ path: source, cause: "destination already exists" }))
+        const buf = readFileSync(source)
+        if (unconvertible.has(pcmHash(source)) || buf.subarray(0, 4).toString("ascii") !== "RIFF") {
+          return Effect.fail(new IdentityFailed({ path: source, cause: "convert: unsupported WAV" }))
+        }
+        conversions += 1
+        writeFileSync(dest, buf.subarray(44))
+        return Effect.void
+      }),
   })
 
   return {
     engine,
     probeCalls: () => probeCalls,
+    conversions: () => conversions,
+    /** Makes converting this file fail, as a float WAV would. */
+    refuseToConvert: (path: string): void => void unconvertible.add(pcmHash(path)),
     /** Makes two files sound like one recording although their samples differ. */
     makeAlike: (left: string, right: string): void => {
       alike.add(pairKey(probePath(left).fingerprint.join(), probePath(right).fingerprint.join()))

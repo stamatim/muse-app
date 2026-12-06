@@ -11,8 +11,8 @@ import { type Harness, withHarness } from "./harness.ts"
 import { picture } from "./pictures.ts"
 
 const LOCK = ".muse/writer.yaml"
-const SONG = "Inbox/WIP/song.wav"
-const IN_LIBRARY = "Library/Noor Hask - Oxbow.wav"
+const SONG = "Inbox/WIP/song.aiff"
+const IN_LIBRARY = "Library/Noor Hask - Oxbow.aiff"
 
 type Lock = { term: number; id: string; name: string; session: string; claimed: string; released: boolean }
 
@@ -258,7 +258,7 @@ describe("letting go", () => {
         let heldDuringMove: boolean | null = null
         muse.onMove((from) =>
           Effect.gen(function* () {
-            if (!from.endsWith("song.wav")) return
+            if (!from.endsWith("song.aiff")) return
             yield* muse.breathe(200)
             heldDuringMove = !lockOf(muse).released
           }),
@@ -385,7 +385,7 @@ describe("being taken over from", () => {
         yield* muse.open
         yield* arrive(muse)
         muse.place("Library/Other.wav", { freq: 700 })
-        muse.onMove((from) => (from.endsWith("song.wav") ? muse.breathe(150) : Effect.void))
+        muse.onMove((from) => (from.endsWith("song.aiff") ? muse.breathe(150) : Effect.void))
         const first = yield* Effect.forkChild(muse.client.Approve({ path: SONG }))
         yield* muse.breathe(40)
         const second = yield* Effect.forkChild(Effect.flip(muse.client.Unprocess({ path: "Library/Other.wav" })))

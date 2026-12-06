@@ -205,6 +205,7 @@ const makeHarness = Effect.fnUntraced(function* (options: HarnessOptions) {
               .pipe(Effect.tap(() => Effect.sync(afterCoverWrite))),
           ),
         removeCover: (path) => write(engine.removeCover(path)),
+        convertWavToAiff: (source, dest) => write(engine.convertWavToAiff(source, dest)),
         writeTags: (path, tags) =>
           write(Effect.tap(engine.writeTags(path, tags), () => (damagesAudio ? appendDamage(path) : Effect.void))),
       }),

@@ -18,5 +18,10 @@ export class IdentityEngine extends Context.Service<
     writeCover(path: string, mime: string, bytes: Uint8Array): Effect.Effect<void, IdentityFailed>
     /** Other pictures in the file stay. */
     removeCover(path: string): Effect.Effect<void, IdentityFailed>
+    /**
+     * The same samples in an AIFF, without tags or cover. Fails for a WAV it can't carry over bit for bit, and when
+     * `dest` exists.
+     */
+    convertWavToAiff(source: string, dest: string): Effect.Effect<void, IdentityFailed>
   }
 >()("muse/IdentityEngine") {}
