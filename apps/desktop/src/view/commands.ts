@@ -111,6 +111,33 @@ export const useCommands = ({
         },
         { id: "swap", label: "Swap the Keeper", disabled: !can.resolve, run: () => triage.resolve("swap") },
         {
+          id: "keep-original",
+          label: "Keep the original",
+          disabled: !can.settle,
+          run: () => triage.resolveConflict("original"),
+        },
+        {
+          id: "keep-conflict-copy",
+          label: "Keep the conflict copy",
+          disabled: !can.settle,
+          run: () => triage.resolveConflict("copy"),
+        },
+        // A Library file's Sync conflict is no track that can be selected, so each has its own.
+        ...triage.shown.conflicts.flatMap((conflict) => [
+          {
+            id: `keep-original-${conflict.path}`,
+            label: `Keep the original of ${fileName(conflict.original)}`,
+            disabled: !triage.canChange,
+            run: () => triage.resolveConflictOf(conflict, "original"),
+          },
+          {
+            id: `keep-conflict-copy-${conflict.path}`,
+            label: `Keep the conflict copy of ${fileName(conflict.original)}`,
+            disabled: !triage.canChange,
+            run: () => triage.resolveConflictOf(conflict, "copy"),
+          },
+        ]),
+        {
           id: "link-version",
           label: "Link as a new Version",
           disabled: !can.version,

@@ -78,7 +78,7 @@ The one machine currently allowed to change the vault. Every other machine runni
 _Avoid_: primary, host, master
 
 **Sync conflict**:
-A Syncthing conflict copy of a vault file. It is never treated as an arrival; the user picks which version to keep.
+A Syncthing conflict copy of a vault file. It is never treated as an arrival; the user picks which version to keep. The file Syncthing kept under its own name is the **original**, the other the **conflict copy**; whichever is kept takes the original's name, and the other goes to Cold storage.
 
 ### Rooms
 

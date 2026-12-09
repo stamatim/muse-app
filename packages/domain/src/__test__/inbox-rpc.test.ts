@@ -17,7 +17,13 @@ describe("opening a vault", () => {
   it.effect("starts with no vault", () =>
     withHarness((muse) =>
       Effect.gen(function* () {
-        expect(yield* muse.currentInbox).toEqual({ vault: null, unavailable: null, tracks: [], libraryLeft: null })
+        expect(yield* muse.currentInbox).toEqual({
+          vault: null,
+          unavailable: null,
+          tracks: [],
+          conflicts: [],
+          libraryLeft: null,
+        })
       }),
     ),
   )

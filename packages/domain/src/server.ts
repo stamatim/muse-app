@@ -19,6 +19,7 @@ import {
 import { MuseFs } from "./fs.ts"
 import { IdentityEngine } from "./identity.ts"
 import { recordedTrack } from "./catalog-record.ts"
+import { besideConflict, openConflicts } from "./conflicts.ts"
 import { besideKeeper, openDuplicates } from "./duplicates.ts"
 import { isEnriching, openEnrichment } from "./enrichment.ts"
 import { NO_GENRES, openGenres, ownGenreEdits } from "./genres.ts"
@@ -84,7 +85,7 @@ export const machineStateLayer = (file: string, { name, session, isRunning }: Ru
     }),
   )
 
-const NO_VAULT: InboxState = { vault: null, unavailable: null, tracks: [], libraryLeft: null }
+const NO_VAULT: InboxState = { vault: null, unavailable: null, tracks: [], conflicts: [], libraryLeft: null }
 
 /** The RPC handlers: the one way in and out of the domain. */
 export const MuseServerLayer = MuseRpcs.toLayer(
@@ -135,8 +136,9 @@ export const MuseServerLayer = MuseRpcs.toLayer(
           ([fromBeatport, fromSpotify]) => isEnriching(role, fromBeatport, fromSpotify),
         )
         const genres = yield* openGenres(vault)
-        const inbox = yield* openInbox(vault, role, tracks, enriching, SubscriptionRef.get(genres.book))
-        const stored = yield* openStored(vault, tracks)
+        const conflicts = yield* openConflicts(vault, tracks)
+        const inbox = yield* openInbox(vault, role, tracks, enriching, SubscriptionRef.get(genres.book), conflicts.look)
+        const stored = yield* openStored(vault, tracks, conflicts.look)
         const works = yield* openWorks(vault, tracks)
         const processing = yield* openProcessing(
           vault,
@@ -147,6 +149,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
           journal,
           rekordbox,
           beatport,
+          conflicts,
           writer.ensure,
         )
         const duplicates = yield* openDuplicates(vault, role, tracks, stored, inbox, works, processing, rekordbox)
@@ -172,7 +175,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
           Stream.runForEach(() => inbox.refresh),
           Effect.forkIn(scope),
         )
-        return { role, scope, inbox, journal, processing, duplicates, settings, enrichment, genres, tracks }
+        return { role, scope, inbox, journal, processing, duplicates, conflicts, settings, enrichment, genres, tracks }
       }).pipe(
         Scope.provide(scope),
         Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
@@ -182,7 +185,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
 
     const show = Effect.fnUntraced(function* (
       vault: Vault,
-      { inbox, journal, duplicates, enrichment, genres, tracks, scope }: Rooms,
+      { inbox, journal, duplicates, conflicts, enrichment, genres, tracks, scope }: Rooms,
     ) {
       // A file read or written, or a different genre list. Both include an edit, which ends by reading the file.
       yield* Stream.merge(SubscriptionRef.changes(tracks.version), SubscriptionRef.changes(genres.book)).pipe(
@@ -197,14 +200,24 @@ export const MuseServerLayer = MuseRpcs.toLayer(
         Stream.runForEach((status) => SubscriptionRef.set(enrichmentStatus, status)),
         Effect.forkIn(scope),
       )
-      yield* Stream.zipLatestAll(inbox.changes, duplicates.keepers, duplicates.versions, duplicates.libraryLeft).pipe(
-        Stream.runForEach(([tracks, keepers, versions, libraryLeft]) =>
+      yield* Stream.zipLatestAll(
+        inbox.changes,
+        duplicates.keepers,
+        duplicates.versions,
+        duplicates.libraryLeft,
+        conflicts.changes,
+      ).pipe(
+        Stream.runForEach(([tracks, keepers, versions, libraryLeft, found]) =>
           SubscriptionRef.set(state, {
             vault: vaultInfo(vault),
             unavailable: null,
             tracks: tracks.map((track) =>
-              besideKeeper(track, keepers.get(track.path) ?? null, versions.get(track.path) ?? null),
+              besideConflict(
+                besideKeeper(track, keepers.get(track.path) ?? null, versions.get(track.path) ?? null),
+                found,
+              ),
             ),
+            conflicts: found,
             libraryLeft,
           }),
         ),
@@ -283,7 +296,7 @@ export const MuseServerLayer = MuseRpcs.toLayer(
           )
           open = { vault, scope, writer, rekordbox, rooms }
           if (previous) yield* Scope.close(previous.scope, Exit.void)
-          yield* SubscriptionRef.set(state, { vault: info, unavailable: null, tracks: [], libraryLeft: null })
+          yield* SubscriptionRef.set(state, { ...NO_VAULT, vault: info })
           yield* show(vault, rooms)
           yield* writer.changes.pipe(
             Stream.runForEach((status) => SubscriptionRef.set(writerStatus, status)),
@@ -373,6 +386,8 @@ export const MuseServerLayer = MuseRpcs.toLayer(
         Effect.flatMap(asWriter(path), (open) => open.resolveCard(path, choice, keeper)),
       ResolveVersion: ({ path, choice, version }) =>
         Effect.flatMap(asWriter(path), (open) => open.resolveVersion(path, choice, version)),
+      ResolveConflict: ({ path, keep, conflict }) =>
+        Effect.flatMap(asWriter(path), (open) => open.resolveConflict(path, keep, conflict)),
       WatchRekordboxMacs: () => SubscriptionRef.changes(macs).pipe(Stream.buffer({ capacity: 1, strategy: "sliding" })),
       ForgetMac: ({ id }) => forgetMac(id),
       Unprocess: ({ path }) => Effect.flatMap(asWriter(path), (open) => open.unprocess(path)),

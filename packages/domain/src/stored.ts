@@ -12,7 +12,12 @@ import { toVaultPath, type Vault } from "./vault.ts"
  * Reads everything in the Library and Cold storage, in the background, and keeps up with changes
  * made outside Muse. Moves nothing, so a reader does it too.
  */
-export const openStored = (vault: Vault, tracks: Tracks) =>
+export const openStored = (
+  vault: Vault,
+  tracks: Tracks,
+  /** Told of every path of the Library or Cold storage that is ignored, as a Sync conflict copy is one (#69). */
+  ignored: (path: string) => Effect.Effect<void>,
+) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
     const watcher = yield* VaultWatcher
@@ -64,7 +69,8 @@ export const openStored = (vault: Vault, tracks: Tracks) =>
       isSpelled = false,
     ) {
       const room = [vault.library, vault.coldStorage].find((room) => path === room || path.startsWith(room + sep))
-      if (!room || isIgnoredPath(path === room ? [] : path.slice(room.length + 1).split(sep))) return
+      if (!room) return
+      if (isIgnoredPath(path === room ? [] : path.slice(room.length + 1).split(sep))) return yield* ignored(path)
       const vaultPath = toVaultPath(vault, path)
       const info = yield* fs.stat(path).pipe(Effect.catch(() => Effect.succeed(null)))
       if (!info) return yield* forget((other) => isUnder(other, vaultPath))

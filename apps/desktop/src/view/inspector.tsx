@@ -1,12 +1,14 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react"
 import { type InboxTrack, MAX_TAG_LENGTH, type Origin, type TagField, type TagValue } from "@muse/contract"
 
+import { ConflictButtons, ConflictDifferences } from "./conflict.tsx"
 import { Cover } from "./cover.tsx"
 import { GenreField, GenreMapping } from "./genres.tsx"
 import { Button, inputClass, Kbd } from "./ui.tsx"
 import type { TriageState } from "./use-triage.ts"
 import {
   candidateDetail,
+  conflictSentence,
   declineLabel,
   FIELD_NAMES,
   keeperSentence,
@@ -175,6 +177,12 @@ const Details = ({ track, triage, onSettings }: { track: InboxTrack; triage: Tri
           <p className="text-body-sm text-warning-fg">{track.swap ? swapSentence(track) : keeperSentence(track)}</p>
         )
       )}
+      {track.conflict && (
+        <div className="flex flex-col gap-1">
+          <p className="text-body-sm text-warning-fg">{conflictSentence(track.conflict)}</p>
+          <ConflictDifferences conflict={track.conflict} />
+        </div>
+      )}
 
       {track.match?.state === "pick" && (
         <div className="flex flex-col gap-2">
@@ -220,6 +228,8 @@ const Details = ({ track, triage, onSettings }: { track: InboxTrack; triage: Tri
           >
             Move to Trash… <Kbd>⌘⌫</Kbd>
           </Button>
+        ) : track.conflict ? (
+          <ConflictButtons conflict={track.conflict} disabled={!can.settle} onKeep={triage.resolveConflict} />
         ) : track.version ? (
           <>
             <Button

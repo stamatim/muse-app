@@ -28,8 +28,12 @@ const fingerprintOf = (hash: string): number[] => {
   return numbers
 }
 
+const fileHash = (path: string): string => createHash("sha256").update(readFileSync(path)).digest("hex")
+
 const makeFakeIdentity = () => {
   const tags = new Map<string, AudioTags>()
+  /** By the whole file's hash: tags of one file only, as a Sync conflict copy has. */
+  const ownTags = new Map<string, AudioTags>()
   const covers = new Map<string, { mime: string; bytes: Uint8Array }>()
   const similarities = new Map<string, number>()
   const alike = new Set<string>()
@@ -40,7 +44,9 @@ const makeFakeIdentity = () => {
     const buf = readFileSync(path)
     const unplayable = buf.toString("utf8").startsWith("not audio")
     const hash = unplayable ? "" : pcmHash(path)
-    const stored = (hash && tags.get(hash)) || { hasCover: Boolean(hash && covers.has(hash)) }
+    const stored = (hash && (ownTags.get(fileHash(path)) ?? tags.get(hash))) || {
+      hasCover: Boolean(hash && covers.has(hash)),
+    }
     return {
       playable: !unplayable && buf.length > 16,
       unplayableReason: unplayable ? "test fixture" : null,
@@ -77,7 +83,10 @@ const makeFakeIdentity = () => {
     readTags: (path) => Effect.sync(() => probePath(path).tags),
     writeTags: (path, next) =>
       Effect.sync(() => {
-        tags.set(pcmHash(path), { ...next, hasCover: next.hasCover || covers.has(pcmHash(path)) })
+        const written = { ...next, hasCover: next.hasCover || covers.has(pcmHash(path)) }
+        const file = fileHash(path)
+        if (ownTags.has(file)) ownTags.set(file, written)
+        else tags.set(pcmHash(path), written)
       }),
     readCover: (path) => Effect.sync(() => covers.get(pcmHash(path)) ?? null),
     writeCover: (path, mime, bytes) =>
@@ -118,11 +127,19 @@ const makeFakeIdentity = () => {
     makeAlike: (left: string, right: string): void => {
       alike.add(pairKey(probePath(left).fingerprint.join(), probePath(right).fingerprint.join()))
     },
+    /**
+     * Gives one file tags of its own, which other files of the same audio don't share, as when the same file was
+     * tagged differently on two machines. Its copies have them too.
+     */
+    tagFile: (path: string, next: AudioTags): void => {
+      ownTags.set(fileHash(path), next)
+    },
     setSimilarity: (leftHash: string, rightHash: string, similarity: number): void => {
       similarities.set(pairKey(leftHash, rightHash), similarity)
     },
     reset: (): void => {
       tags.clear()
+      ownTags.clear()
       covers.clear()
       similarities.clear()
       probeCalls = 0

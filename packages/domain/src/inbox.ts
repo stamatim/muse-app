@@ -9,7 +9,7 @@ import { COVER_MIN } from "./cover.ts"
 import { libraryFilename } from "./filename.ts"
 import { MuseFs, type FileInfo } from "./fs.ts"
 import { withOwnGenres } from "./genres.ts"
-import { isArrival, isIgnoredPath, sourceFromFolder } from "./inbox-files.ts"
+import { isArrival, isConflictCopy, isIgnoredPath, sourceFromFolder } from "./inbox-files.ts"
 import { type Enriching, isEnriched, isOnSpotify } from "./enrichment-rules.ts"
 import { isSpotifyUnasked, isUnasked, queryFor, spotifyQueryFor } from "./matching.ts"
 import { readSaid, readSources, rememberSource, type WorkSaid } from "./muse-system.ts"
@@ -44,6 +44,8 @@ export const openInbox = (
   isEnriching: Effect.Effect<Enriching>,
   /** The user's genres, the only ones a track can have. */
   genres: Effect.Effect<Genres>,
+  /** Told of every path the Inbox ignores, as a Sync conflict copy is one (#69). */
+  ignored: (path: string) => Effect.Effect<void>,
 ) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs
@@ -93,6 +95,7 @@ export const openInbox = (
       swap: null,
       version: null,
       unmappedGenre: null,
+      conflict: null,
     })
 
     const see = (read: CachedRead, source: Source, work: WorkSaid, enriching: Enriching, book: Genres): Seen => {
@@ -255,7 +258,7 @@ export const openInbox = (
     const look: (path: string) => Effect.Effect<void> = Effect.fnUntraced(function* (path: string) {
       const parts = path === vault.inbox ? [] : partsOf(path)
       // Also rules out `..`, so nothing outside the Inbox gets in.
-      if (isIgnoredPath(parts)) return
+      if (isIgnoredPath(parts)) return yield* ignored(path)
       const info = yield* fs.stat(path).pipe(Effect.catch(() => Effect.succeed(null)))
       if (!info) {
         yield* FiberMap.remove(work, path)
@@ -297,6 +300,8 @@ export const openInbox = (
     /** Shows a file Muse has just written, without waiting for it to settle, before whatever comes next. */
     const accept = Effect.fnUntraced(function* (read: CachedRead) {
       const path = fromVaultPath(vault, read.path)
+      // An undo can put a Sync conflict copy back. It is never a track of any room.
+      if (isConflictCopy(basename(path))) return yield* files.forget([read.path])
       const info = yield* files.stampOf(read.path)
       const fresh = info ? { ...read, size: info.size, mtimeMs: info.mtimeMs } : read
       yield* files.remember(fresh)

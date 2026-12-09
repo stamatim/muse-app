@@ -13,6 +13,7 @@ const GROUPS = [
   ["Duplicates", "duplicate"],
   ["Replaced", "replaced"],
   ["Old versions", "version"],
+  ["Conflicts", "conflict"],
   ["Other files", null],
 ] as const
 
@@ -62,7 +63,8 @@ export const ColdStorage = ({ onUndo }: { onUndo: (entry: string) => Promise<voi
           <div className="flex max-w-sm flex-col gap-1">
             <p className="text-heading-sm">Cold storage is empty</p>
             <p className="text-fg-secondary">
-              Duplicates, replaced files and old Versions go here instead of being deleted.
+              Duplicates, replaced files, old Versions and the losing side of Sync conflicts go here instead of being
+              deleted.
             </p>
           </div>
         </div>

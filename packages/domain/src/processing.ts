@@ -4,6 +4,7 @@ import {
   ChangeFailed,
   type ApprovedAll,
   type ColdReason,
+  type ConflictChoice,
   CoverRejected,
   type HistoryEntry,
   type InboxKeeper,
@@ -16,6 +17,7 @@ import {
   type RekordboxUse,
   type Origin,
   type SwapChoice,
+  type SyncConflict,
   type TagEdits,
   type TagField,
   type Undone,
@@ -24,6 +26,7 @@ import {
 
 import { formatFromPath, isAudioFile } from "./audio.ts"
 import { type CatalogRecord, type RecordedTrack, NO_RECORD, withAsked } from "./catalog-record.ts"
+import type { Conflicts } from "./conflicts.ts"
 import { normaliseCover, thumbnail } from "./cover.ts"
 import { MuseFs } from "./fs.ts"
 import { type Enriching, isEnriched } from "./enrichment-rules.ts"
@@ -78,6 +81,7 @@ export const COLD_FOLDERS: Record<ColdReason, string> = {
   duplicate: "Duplicates",
   replaced: "Replaced",
   version: "Old versions",
+  conflict: "Conflicts",
 }
 
 /** Both lists, without a second file at the same path. */
@@ -121,6 +125,7 @@ export const openProcessing = (
   journal: Journal,
   rekordbox: Rekordbox,
   beatport: Pick<Beatport["Service"], "cover">,
+  conflicts: Conflicts,
   /** Asked before each change. */
   mayChange: Effect.Effect<void, NotWriter>,
 ) =>
@@ -274,6 +279,17 @@ export const openProcessing = (
     const moveTrack = Effect.fnUntraced(function* (read: CachedRead, to: string) {
       yield* fs.move(fromVaultPath(vault, read.path), fromVaultPath(vault, to)).pipe(failed(read.path))
       yield* inbox.moved(read.path, { ...read, path: to })
+      yield* conflicts.moved(read.path, { ...read, path: to })
+    })
+
+    /**
+     * Refuses to move a file that has a Sync conflict copy beside it (#69), which the move would leave behind with
+     * nothing to be a copy of.
+     */
+    const noConflict = Effect.fnUntraced(function* (path: string, about: string = path) {
+      if (!(yield* conflicts.isConflicted(path))) return
+      const whose = path === about ? "It has" : `${basename(path)} has`
+      return yield* new NotReady({ path: about, reason: `${whose} a Sync conflict. Keep one version first.` })
     })
 
     /** Moves several files, or none of them. */
@@ -449,6 +465,8 @@ export const openProcessing = (
       if (track.lane !== "ready" || !track.targetName) {
         return yield* new NotReady({ path, reason: notReadyReason(track) })
       }
+      yield* noConflict(path)
+      for (const copy of copies) yield* noConflict(copy.path, path)
       const target = join(vault.library, track.targetName)
       const to = toVaultPath(vault, target)
       const makesWay = copies.some((copy) => copy.path === to)
@@ -748,6 +766,7 @@ export const openProcessing = (
             return yield* Effect.asVoid(admit(found, copies, "replace"))
           }
           if (isBetter && !(yield* hasBetterTwin(found))) return
+          if (yield* conflicts.isConflicted(path)) return
           yield* toDuplicates(read, yield* journal.newId, "duplicate")
         }),
       )
@@ -762,6 +781,7 @@ export const openProcessing = (
           if (!isAudioFile(path)) return yield* notThere
           const info = yield* fs.stat(fromVaultPath(vault, path)).pipe(Effect.mapError(() => notThere))
           if (info.isDirectory) return yield* notThere
+          yield* noConflict(path)
 
           const read = yield* tracks.readAt(path, info)
           const recorded = read.identity
@@ -812,6 +832,41 @@ export const openProcessing = (
       )
 
     const restore = (path: string) => toInbox(path, vault.coldStorage, "restore")
+
+    /**
+     * The user's answer to a Sync conflict card (#69). The version kept ends up at the original's path; the other goes
+     * to Cold storage, named as the original is.
+     */
+    const resolveConflict = (path: string, keep: ConflictChoice, shown: SyncConflict) =>
+      asOneChange(
+        Effect.gen(function* () {
+          const found = yield* conflicts.find(path)
+          if (!found) return yield* new NotReady({ path, reason: "That Sync conflict isn’t there any more." })
+          const { conflict, copy, original } = found
+          const isCurrent = (yield* tracks.isCurrent(copy)) && (yield* tracks.isCurrent(original))
+          if (!isCurrent || !Bun.deepEquals(conflict, shown)) {
+            yield* conflicts.look(fromVaultPath(vault, path))
+            return yield* new NotReady({
+              path,
+              reason: "One of the versions changed since you saw the card. Look at it again.",
+            })
+          }
+          const aside = yield* coldPlace("conflict", original.path)
+          const moves =
+            keep === "original"
+              ? [{ read: copy, to: aside }]
+              : [
+                  { read: original, to: aside },
+                  { read: copy, to: original.path },
+                ]
+          const [first, ...rest] = moves.map(({ read, to }) => ({
+            move: { from: read.path, to, identity: read.identity },
+          }))
+          const id = yield* journal.newId
+          yield* journaled(path, id, { action: "conflict", changes: [first!, ...rest] }, moveAll(moves))
+          return { path: original.path, entry: id }
+        }),
+      )
 
     /** The Inbox and Cold storage take any name, so a clash only needs a number. */
     const freeName = Effect.fnUntraced(function* (folder: string, name: string, taken: readonly string[] = []) {
@@ -1116,7 +1171,8 @@ export const openProcessing = (
             ...entry.changes.filter(isMove).map(({ move }) => move.to),
             ...(made ? [made.to] : []),
           ].filter((to) => to.startsWith(`${basename(vault.library)}/`))
-          if (!isNamed && leaving.length > 0) {
+          // Keeping one version of a Sync conflict changes no path, so rekordbox loses nothing either way.
+          if (!isNamed && leaving.length > 0 && entry.action !== "conflict") {
             yield* rekordbox.check
             const use = yield* rekordbox.useOf(leaving.map((path) => ({ path, since: 0 })))
             if (use.state === "imported" || use.unreadable.length > 0) {
@@ -1152,7 +1208,8 @@ export const openProcessing = (
               const read = yield* left(move.to, move.identity)
               const { identity } = read
               let to = move.from
-              if (to.startsWith(`${basename(vault.library)}/`)) {
+              // Both versions of a Sync conflict are files of one Work, beside each other, until one is kept again.
+              if (to.startsWith(`${basename(vault.library)}/`) && entry.action !== "conflict") {
                 const others = (yield* works.inLibrary()(read)).filter(
                   ({ path }) => moved.every((other) => other.move.to !== path) && path !== made?.to,
                 )
@@ -1268,6 +1325,7 @@ export const openProcessing = (
       resolveVersion,
       versionsOf,
       copiesOf,
+      resolveConflict,
       unprocess,
       trashUnplayable,
       restore,

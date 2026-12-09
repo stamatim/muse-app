@@ -134,6 +134,31 @@ export type VersionCandidate = typeof VersionCandidate.Type
 export const VersionChoice = Schema.Literals(["link", "separate"])
 export type VersionChoice = typeof VersionChoice.Type
 
+/** A tag the two versions of a Sync conflict disagree on. */
+export const TagDifference = Schema.Struct({ field: TagField, original: Text, copy: Text })
+export type TagDifference = typeof TagDifference.Type
+
+/**
+ * A Syncthing conflict copy of an Inbox or Library file (#69): the version another machine saved, beside the original
+ * in the same folder. It is never an arrival. The user keeps one; the other goes to Cold storage.
+ */
+export const SyncConflict = Schema.Struct({
+  /** The conflict copy. */
+  path: Schema.String,
+  /** The file it is a copy of. */
+  original: Schema.String,
+  /** The short ID of the Syncthing device whose version lost, when the name says. */
+  device: Schema.NullOr(Schema.String),
+  /** When Syncthing made the copy, as its name says: `YYYY-MM-DD HH:MM:SS`, in that machine's time. */
+  savedAt: Schema.String,
+  isSameAudio: Schema.Boolean,
+  /** The tags that differ, in the order of `TAG_FIELDS`. */
+  differing: Schema.Array(TagDifference),
+  /** Changes whenever either file does. */
+  revision: Schema.String,
+})
+export type SyncConflict = typeof SyncConflict.Type
+
 /** One Mac that shares what its rekordbox has. */
 export const RekordboxMac = Schema.Struct({
   id: Schema.String,
@@ -194,6 +219,8 @@ export const InboxTrack = Schema.Struct({
    * track has no genre from Beatport.
    */
   unmappedGenre: Schema.NullOr(Schema.String),
+  /** The Sync conflict card, when another machine saved a version of this file too. It waits until one is kept. */
+  conflict: Schema.NullOr(SyncConflict),
 })
 export type InboxTrack = typeof InboxTrack.Type
 
@@ -203,13 +230,15 @@ export const InboxState = Schema.Struct({
   /** The vault from last time, when it could not be opened again. */
   unavailable: Schema.NullOr(Schema.Struct({ path: Schema.String, reason: Schema.String })),
   tracks: Schema.Array(InboxTrack),
+  /** Every Sync conflict in the Inbox and the Library. One in the Inbox is on its original's track too. */
+  conflicts: Schema.Array(SyncConflict),
   /** Library files not read yet. Nothing can be approved until it is 0. Null before Muse has counted them. */
   libraryLeft: Schema.NullOr(Schema.Number),
 })
 export type InboxState = typeof InboxState.Type
 
-/** `version` is an old Version of a WIP, replaced by a newer one the user linked to it. */
-export const ColdReason = Schema.Literals(["duplicate", "replaced", "version"])
+/** `version` is an old Version of a WIP, replaced by a newer one the user linked to it. `conflict` is the version of a Sync conflict that wasn't kept. */
+export const ColdReason = Schema.Literals(["duplicate", "replaced", "version", "conflict"])
 export type ColdReason = typeof ColdReason.Type
 
 export const ColdTrack = Schema.Struct({
@@ -378,7 +407,8 @@ export const MAX_COVER_BYTES = 25_000_000
 
 /**
  * `duplicate` and `replace` are Muse's own doing. `keep` is the user turning a swap down. `trash` sends an Unplayable
- * file to the OS Trash, which only the Trash can put back. `link` and `separate` answer a Version link card.
+ * file to the OS Trash, which only the Trash can put back. `link` and `separate` answer a Version link card. `conflict`
+ * keeps one version of a Sync conflict.
  */
 export const Action = Schema.Literals([
   "approve",
@@ -393,6 +423,7 @@ export const Action = Schema.Literals([
   "trash",
   "link",
   "separate",
+  "conflict",
 ])
 export type Action = typeof Action.Type
 
@@ -416,6 +447,10 @@ export type HistoryEntry = typeof HistoryEntry.Type
 
 export const SwapChoice = Schema.Literals(["swap", "keep"])
 export type SwapChoice = typeof SwapChoice.Type
+
+/** Which version of a Sync conflict to keep. Either way it ends up at the original's path. */
+export const ConflictChoice = Schema.Literals(["original", "copy"])
+export type ConflictChoice = typeof ConflictChoice.Type
 
 /** What a move did: the file's new path, and the Journal entry that undoes it. */
 export const Moved = Schema.Struct({ path: Schema.String, entry: Schema.String })
@@ -496,6 +531,15 @@ export class MuseRpcs extends RpcGroup.make(
    */
   Rpc.make("ResolveVersion", {
     payload: { path: Schema.String, choice: VersionChoice, version: Schema.String },
+    success: Moved,
+    error: MoveError,
+  }),
+  /**
+   * Answers a Sync conflict card. The version kept is at the original's path afterwards, and the other is in Cold
+   * storage. `conflict` is what the card showed, and the answer is refused when that has changed.
+   */
+  Rpc.make("ResolveConflict", {
+    payload: { path: Schema.String, keep: ConflictChoice, conflict: SyncConflict },
     success: Moved,
     error: MoveError,
   }),
