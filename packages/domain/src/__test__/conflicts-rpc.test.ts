@@ -198,6 +198,18 @@ describe("keeping one version", () => {
     ),
   )
 
+  it.effect("is undone with ⌘Z even when rekordbox has the file, as its path doesn't change", () =>
+    withHarness((muse) =>
+      Effect.gen(function* () {
+        muse.setRekordbox([IN_LIBRARY])
+        const { copy, card } = yield* inLibrary(muse)
+        yield* muse.client.ResolveConflict({ path: copy, keep: "copy", conflict: card })
+        yield* muse.client.Undo({ entry: null })
+        expect(files(muse)).toEqual([IN_LIBRARY, copy].sort())
+      }),
+    ),
+  )
+
   it.effect("keeping the original is undone too", () =>
     withHarness((muse) =>
       Effect.gen(function* () {

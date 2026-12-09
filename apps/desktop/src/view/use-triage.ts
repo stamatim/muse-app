@@ -397,10 +397,13 @@ export const useTriage = ({
       setAskingTrash(null)
       if (isGone) focusSoon()
     },
-    /** Keeps one version of a Sync conflict: the selected track's, unless another is named. */
-    resolveConflict: (keep: ConflictChoice, conflict?: SyncConflict) => {
-      const settling = conflict ?? selected?.conflict
-      if (settling && canChange && (conflict || can.settle)) void actions.resolveConflict(settling, keep)
+    /** Keeps one version of the selected track's Sync conflict. */
+    resolveConflict: (keep: ConflictChoice) => {
+      if (selected?.conflict && can.settle) void actions.resolveConflict(selected.conflict, keep)
+    },
+    /** Keeps one version of a Sync conflict that has no track of its own, or of a card's that isn't selected. */
+    resolveConflictOf: (conflict: SyncConflict, keep: ConflictChoice) => {
+      if (canChange) void actions.resolveConflict(conflict, keep)
     },
     resolve: (choice: SwapChoice) => {
       if (selected && can.resolve) void actions.resolve(selected, choice)

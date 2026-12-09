@@ -213,7 +213,7 @@ export const Triage = ({
                         conflict={conflict}
                         title={fileName(conflict.original)}
                         canSettle={triage.canChange}
-                        onKeep={(keep) => triage.resolveConflict(keep, conflict)}
+                        onKeep={(keep) => triage.resolveConflictOf(conflict, keep)}
                       />
                     </div>
                   ))}
@@ -236,7 +236,7 @@ export const Triage = ({
                           conflict={track.conflict}
                           title={trackName(track)}
                           canSettle={triage.canChange}
-                          onKeep={(keep) => triage.resolveConflict(keep, track.conflict ?? undefined)}
+                          onKeep={(keep) => triage.resolveConflictOf(track.conflict!, keep)}
                           inRow
                         />
                       ) : track.state === "unplayable" ? (

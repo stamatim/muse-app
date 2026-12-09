@@ -45,7 +45,7 @@ export const openInbox = (
   /** The user's genres, the only ones a track can have. */
   genres: Effect.Effect<Genres>,
   /** Told of every path the Inbox ignores, as a Sync conflict copy is one (#69). */
-  ignored: (path: string) => Effect.Effect<void> = () => Effect.void,
+  ignored: (path: string) => Effect.Effect<void>,
 ) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs

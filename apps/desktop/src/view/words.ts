@@ -3,6 +3,7 @@ import {
   type BeatportRequest,
   type BeatportStatus,
   type ColdTrack,
+  type ConflictChoice,
   type EnrichmentMode,
   type EnrichmentStatus,
   type HistoryEntry,
@@ -314,7 +315,7 @@ export const conflictSentence = ({ device, savedAt, isSameAudio }: SyncConflict)
 }
 
 /** What keeping one version of a Sync conflict did. */
-export const keptText = ({ original }: SyncConflict, keep: "original" | "copy"): string =>
+export const keptText = ({ original }: SyncConflict, keep: ConflictChoice): string =>
   keep === "original"
     ? `Kept ${fileName(original)}. The conflict copy is in Cold storage`
     : `The conflict copy is ${fileName(original)} now. The original is in Cold storage`

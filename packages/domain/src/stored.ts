@@ -16,7 +16,7 @@ export const openStored = (
   vault: Vault,
   tracks: Tracks,
   /** Told of every path of the Library or Cold storage that is ignored, as a Sync conflict copy is one (#69). */
-  ignored: (path: string) => Effect.Effect<void> = () => Effect.void,
+  ignored: (path: string) => Effect.Effect<void>,
 ) =>
   Effect.gen(function* () {
     const fs = yield* MuseFs

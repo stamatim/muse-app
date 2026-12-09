@@ -1171,7 +1171,8 @@ export const openProcessing = (
             ...entry.changes.filter(isMove).map(({ move }) => move.to),
             ...(made ? [made.to] : []),
           ].filter((to) => to.startsWith(`${basename(vault.library)}/`))
-          if (!isNamed && leaving.length > 0) {
+          // Keeping one version of a Sync conflict changes no path, so rekordbox loses nothing either way.
+          if (!isNamed && leaving.length > 0 && entry.action !== "conflict") {
             yield* rekordbox.check
             const use = yield* rekordbox.useOf(leaving.map((path) => ({ path, since: 0 })))
             if (use.state === "imported" || use.unreadable.length > 0) {

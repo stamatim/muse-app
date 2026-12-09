@@ -128,13 +128,13 @@ export const useCommands = ({
             id: `keep-original-${conflict.path}`,
             label: `Keep the original of ${fileName(conflict.original)}`,
             disabled: !triage.canChange,
-            run: () => triage.resolveConflict("original", conflict),
+            run: () => triage.resolveConflictOf(conflict, "original"),
           },
           {
             id: `keep-conflict-copy-${conflict.path}`,
             label: `Keep the conflict copy of ${fileName(conflict.original)}`,
             disabled: !triage.canChange,
-            run: () => triage.resolveConflict("copy", conflict),
+            run: () => triage.resolveConflictOf(conflict, "copy"),
           },
         ]),
         {
