@@ -5,7 +5,14 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react"
-import { type InboxState, type InboxTrack, type Source, SOURCES, type VaultInfo } from "@muse/contract"
+import {
+  type InboxState,
+  type InboxTrack,
+  type Source,
+  SOURCES,
+  type SyncConflict,
+  type VaultInfo,
+} from "@muse/contract"
 
 import { useAutomaticToasts } from "./automatic.ts"
 import { BeatportAccount, SignInDialog, useSignOut } from "./beatport.tsx"
@@ -38,7 +45,7 @@ export const App = () => {
   if (!state.vault) return <Welcome unavailable={state.unavailable} />
   return (
     <Toast.Provider timeout={8000} limit={3}>
-      <Rooms vault={state.vault} tracks={state.tracks} libraryLeft={state.libraryLeft} />
+      <Rooms vault={state.vault} tracks={state.tracks} conflicts={state.conflicts} libraryLeft={state.libraryLeft} />
     </Toast.Provider>
   )
 }
@@ -98,10 +105,12 @@ const Welcome = ({ unavailable }: { unavailable: InboxState["unavailable"] }) =>
 const Rooms = ({
   vault,
   tracks,
+  conflicts,
   libraryLeft,
 }: {
   vault: VaultInfo
   tracks: readonly InboxTrack[]
+  conflicts: readonly SyncConflict[]
   libraryLeft: number | null
 }) => {
   const [place, setPlace] = useState<Place>("All")
@@ -114,7 +123,7 @@ const Rooms = ({
   // Another room leaves the Inbox as it was.
   const [lastSource, setLastSource] = useState<Source | null>(null)
   if (source !== undefined && source !== lastSource) setLastSource(source)
-  const triage = useTriage({ source: source ?? lastSource, all: tracks, libraryLeft, undo })
+  const triage = useTriage({ source: source ?? lastSource, all: tracks, conflicts, libraryLeft, undo })
 
   const leaveTo = (then: () => void) => {
     void triage.leave().then((hasLeft) => {

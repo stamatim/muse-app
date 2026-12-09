@@ -4,6 +4,7 @@ import { ToggleGroup } from "@base-ui/react/toggle-group"
 import { memo, type ReactNode, useEffect, useEffectEvent, useState } from "react"
 import type { InboxTrack, Source } from "@muse/contract"
 
+import { ConflictCard } from "./conflict.tsx"
 import { Cover } from "./cover.tsx"
 import { EnrichmentNotice, isWaitingForYou, useEnrichment } from "./enrichment.tsx"
 import { Inspector } from "./inspector.tsx"
@@ -198,6 +199,27 @@ export const Triage = ({
             aria-label="Inbox tracks"
             className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-8 pt-1 pb-24"
           >
+            {shown.conflicts.length > 0 && (
+              <Lane title="Sync conflicts in the Library" count={shown.conflicts.length}>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
+                  {shown.conflicts.map((conflict) => (
+                    <div
+                      key={conflict.path}
+                      role="group"
+                      aria-label={`Sync conflict of ${fileName(conflict.original)}`}
+                      className={`flex flex-col items-start gap-2 rounded-2xl bg-card p-4 shadow-sm ${conflict.differing.length > 0 ? "col-span-full" : ""}`}
+                    >
+                      <ConflictCard
+                        conflict={conflict}
+                        title={fileName(conflict.original)}
+                        canSettle={triage.canChange}
+                        onKeep={(keep) => triage.resolveConflict(keep, conflict)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </Lane>
+            )}
             {shown.needsYou.length > 0 && (
               <Lane title="Needs you" count={shown.needsYou.length}>
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
@@ -205,11 +227,19 @@ export const Triage = ({
                     <div
                       key={track.path}
                       {...itemProps(track)}
-                      className={`flex flex-col items-start gap-2 rounded-2xl bg-card p-4 ${track.swap ? "col-span-full" : ""} ${
+                      className={`flex flex-col items-start gap-2 rounded-2xl bg-card p-4 ${track.swap || (track.conflict?.differing.length ?? 0) > 0 ? "col-span-full" : ""} ${
                         track === selected ? "shadow-[0_0_0_2px_var(--brand-solid)]" : "shadow-sm"
                       } ${ring(track)}`}
                     >
-                      {track.state === "unplayable" ? (
+                      {track.conflict ? (
+                        <ConflictCard
+                          conflict={track.conflict}
+                          title={trackName(track)}
+                          canSettle={triage.canChange}
+                          onKeep={(keep) => triage.resolveConflict(keep, track.conflict ?? undefined)}
+                          inRow
+                        />
+                      ) : track.state === "unplayable" ? (
                         <UnplayableCard
                           track={track}
                           canTrash={triage.canChange}

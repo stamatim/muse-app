@@ -3,11 +3,13 @@ import { useAtomSet } from "@effect/atom-react"
 import { Cause, Exit } from "effect"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import {
+  type ConflictChoice,
   type InboxTrack,
   MAX_COVER_BYTES,
   type Origin,
   type Source,
   type SwapChoice,
+  type SyncConflict,
   TAG_FIELDS,
   type TagEdits,
   type TagField,
@@ -20,6 +22,7 @@ import {
   editTagsAtom,
   findMatchesAtom,
   resolveCardAtom,
+  resolveConflictAtom,
   resolveMatchAtom,
   resolveVersionAtom,
   setCoverAtom,
@@ -28,7 +31,7 @@ import {
 } from "./client.ts"
 import { useBeatport } from "./beatport.tsx"
 import { useIsWriter } from "./writer.tsx"
-import { approvedAllText, declineLabel, errorText, fileName, refusedText, swappedText } from "./words.ts"
+import { approvedAllText, declineLabel, errorText, fileName, keptText, refusedText, swappedText } from "./words.ts"
 
 /** Every command that changes an Inbox track, and what is said afterwards. */
 const useActions = (undo: (entry: string) => Promise<void>) => {
@@ -39,6 +42,7 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
   const resolveCard = useAtomSet(resolveCardAtom, { mode: "promiseExit" })
   const resolveVersion = useAtomSet(resolveVersionAtom, { mode: "promiseExit" })
   const resolveMatch = useAtomSet(resolveMatchAtom, { mode: "promiseExit" })
+  const resolveConflict = useAtomSet(resolveConflictAtom, { mode: "promiseExit" })
   const findMatches = useAtomSet(findMatchesAtom, { mode: "promiseExit" })
   const takeValue = useAtomSet(takeValueAtom, { mode: "promiseExit" })
   const setCover = useAtomSet(setCoverAtom, { mode: "promiseExit" })
@@ -114,6 +118,10 @@ const useActions = (undo: (entry: string) => Promise<void>) => {
       else if (to === path) offerUndo(entry, `Linked. ${fileName(path)} replaces ${fileName(version.path)} once it can`)
       else offerUndo(entry, `${fileName(to)} is the Keeper now, ${fileName(version.path)} in Cold storage`)
     },
+    resolveConflict: async (conflict: SyncConflict, keep: ConflictChoice) => {
+      const exit = await run(resolveConflict({ payload: { path: conflict.path, keep, conflict } }))
+      if (Exit.isSuccess(exit)) offerUndo(exit.value.entry, keptText(conflict, keep))
+    },
     resolveMatch: async (track: InboxTrack, id: string | null) => {
       const exit = await run(resolveMatch({ payload: { path: track.path, id } }))
       if (Exit.isFailure(exit)) return
@@ -162,11 +170,14 @@ const isRow = (element: Element | null, path: string): boolean =>
 export const useTriage = ({
   source,
   all,
+  conflicts,
   libraryLeft,
   undo,
 }: {
   source: Source | null
   all: readonly InboxTrack[]
+  /** Every Sync conflict. One in the Inbox is on its original's track too. */
+  conflicts: readonly SyncConflict[]
   libraryLeft: number | null
   undo: (entry: string) => Promise<void>
 }) => {
@@ -188,7 +199,10 @@ export const useTriage = ({
   const needsYou = tracks.filter((track) => track.lane === "attention")
   const ready = tracks.filter((track) => track.lane === "ready")
   const reading = tracks.filter((track) => track.lane === null)
+  // A Library file's Sync conflict has no track of its own, so it is a card of the whole Inbox.
+  const libraryConflicts = source ? [] : conflicts.filter(({ original }) => !all.some(({ path }) => path === original))
   const shown = {
+    conflicts: filter === "ready" ? [] : libraryConflicts,
     needsYou: filter === "ready" ? [] : needsYou,
     ready: filter === "attention" ? [] : ready,
     reading: filter === "all" ? reading : [],
@@ -267,6 +281,7 @@ export const useTriage = ({
     setCover: canChange && selected?.state === "read",
     resolve: canApprove && Boolean(selected?.swap) && !isEditing,
     version: canApprove && Boolean(selected?.version) && !isEditing,
+    settle: canChange && Boolean(selected?.conflict) && !isEditing,
     trash: canChange && selected?.state === "unplayable",
     pick: canChange && selected?.match?.state === "pick" && !isEditing,
     decline: canChange && selected !== null && declineLabel(selected) !== null && !isEditing,
@@ -340,11 +355,16 @@ export const useTriage = ({
       void save().then((isSaved) => {
         if (isSaved) setFilter(next)
       }),
-    counts: { all: tracks.length, needsYou: needsYou.length, ready: ready.length, reading: reading.length },
+    counts: {
+      all: tracks.length + libraryConflicts.length,
+      needsYou: needsYou.length + libraryConflicts.length,
+      ready: ready.length,
+      reading: reading.length,
+    },
     shown,
     /** Tracks still being read or enriched, whatever the filter. */
     reading,
-    isEmpty: order.length === 0,
+    isEmpty: order.length === 0 && shown.conflicts.length === 0,
     libraryLeft,
     selected,
     list,
@@ -376,6 +396,11 @@ export const useTriage = ({
       const isGone = await actions.trash(askingTrash)
       setAskingTrash(null)
       if (isGone) focusSoon()
+    },
+    /** Keeps one version of a Sync conflict: the selected track's, unless another is named. */
+    resolveConflict: (keep: ConflictChoice, conflict?: SyncConflict) => {
+      const settling = conflict ?? selected?.conflict
+      if (settling && canChange && (conflict || can.settle)) void actions.resolveConflict(settling, keep)
     },
     resolve: (choice: SwapChoice) => {
       if (selected && can.resolve) void actions.resolve(selected, choice)

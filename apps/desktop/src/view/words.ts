@@ -15,6 +15,7 @@ import {
   type RekordboxUse,
   SOURCES,
   type SpotifyStatus,
+  type SyncConflict,
   type TagField,
   type Undone,
   type WriterStatus,
@@ -121,6 +122,7 @@ export const errorText = (error: unknown): string => {
 
 /** Which card a track is on. Whatever is missing can wait until there is a match. */
 export const cardBadge = (track: InboxTrack): string => {
+  if (track.conflict) return "Sync conflict"
   if (track.version) return "Version link"
   if (track.swap) return swapBadge(track.swap)
   if (track.match?.state === "pick") return "Pick a match"
@@ -131,6 +133,7 @@ export const cardBadge = (track: InboxTrack): string => {
 const isUnmatched = (track: InboxTrack): boolean => track.match?.state === "none" && track.spotify?.state !== "matched"
 
 export const cardSentence = (track: InboxTrack): string | null => {
+  if (track.conflict) return conflictSentence(track.conflict)
   if (track.version) return versionSentence(track)
   if (track.swap) return swapSentence(track)
   const needs = track.missing.length > 0 ? `${missingSentence(track.missing)}` : null
@@ -260,6 +263,7 @@ const ATTEMPTS = {
   trash: "Move to the Trash",
   link: "Link a new Version",
   separate: "Keep apart from a Version",
+  conflict: "Keep one version of a Sync conflict",
 }
 const ACTIONS = {
   approve: "Approved",
@@ -274,6 +278,7 @@ const ACTIONS = {
   trash: "Moved to the Trash",
   link: "Linked as a new Version",
   separate: "Kept apart from a Version",
+  conflict: "Kept one version of a Sync conflict",
 }
 
 export const actionText = ({ action, state }: HistoryEntry): string => (state === "failed" ? ATTEMPTS : ACTIONS)[action]
@@ -284,7 +289,7 @@ export const automaticText = ({ action, from, to, replaced }: HistoryEntry): str
     ? `${fileName(from)} is a Duplicate and moved to Cold storage`
     : `${fileName(to)} replaced ${fileName(replaced ?? "")} in the Library`
 
-export const undoneText = ({ action, from, replaced, count }: Undone): string => {
+export const undoneText = ({ action, from, to, replaced, count }: Undone): string => {
   if (count > 1) return `${count} tracks are back in the Inbox`
   if (action === "unprocess") return `${fileName(from)} is back in the Library`
   if (action === "set cover") return `${fileName(from)} has its old cover again`
@@ -295,10 +300,24 @@ export const undoneText = ({ action, from, replaced, count }: Undone): string =>
   if (action === "link" && from.startsWith("Inbox/") && !replaced) {
     return `Muse asks again whether ${fileName(from)} is a new Version`
   }
+  if (action === "conflict") return `Both versions of ${fileName(replaced ?? to)} are back`
   return replaced
     ? `${fileName(from)} is back in the Inbox, ${fileName(replaced)} in the Library`
     : `${fileName(from)} is back in the Inbox`
 }
+
+/** What a Sync conflict card asks (#69). */
+export const conflictSentence = ({ device, savedAt, isSameAudio }: SyncConflict): string => {
+  const who = device ? `Another Mac (Syncthing device ${device})` : "Another Mac"
+  const audio = isSameAudio ? "" : " Its audio is different too."
+  return `${who} saved its own version of this file, at ${savedAt}.${audio} Keep one; the other goes to Cold storage.`
+}
+
+/** What keeping one version of a Sync conflict did. */
+export const keptText = ({ original }: SyncConflict, keep: "original" | "copy"): string =>
+  keep === "original"
+    ? `Kept ${fileName(original)}. The conflict copy is in Cold storage`
+    : `The conflict copy is ${fileName(original)} now. The original is in Cold storage`
 
 /** The Keeper a track has already, and what becomes of it. */
 export const keeperSentence = ({ keeper, swap }: InboxTrack): string | null =>
@@ -382,6 +401,7 @@ export const unreadableText = (machines: readonly string[]): string =>
 
 export const coldSentence = ({ reason, keeper }: ColdTrack): string => {
   if (reason === "version") return "A newer Version replaced it in the Library"
+  if (reason === "conflict") return "The version of a Sync conflict that wasn’t kept"
   if (keeper) return `${reason === "replaced" ? "Replaced by" : "Same recording as"} ${keeper.path}`
   if (reason === "duplicate") return "The file it was a Duplicate of isn’t in the Library now"
   return reason === "replaced" ? "What replaced it isn’t in the Library now" : "Not moved here by Muse"
