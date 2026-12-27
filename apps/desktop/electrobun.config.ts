@@ -14,5 +14,6 @@ export default {
       "dist/assets": "views/main/assets",
     },
     watchIgnore: ["dist/**"],
+    mac: { icons: "assets/icon/AppIcon.iconset" },
   },
 } satisfies ElectrobunConfig
